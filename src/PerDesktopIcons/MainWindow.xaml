@@ -98,6 +98,19 @@
                                           OffContent="关闭" OnContent="开启" Toggled="AutoStartToggle_Toggled" />
                             <ToggleSwitch x:Name="LogToggle" Header="运行日志（排障用）"
                                           OffContent="关闭" OnContent="开启" Toggled="LogToggle_Toggled" />
+
+                            <TextBlock Text="桌面壁纸（当前桌面）" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <ToggleSwitch x:Name="WallpaperToggle" Header="每桌面独立壁纸"
+                                          OffContent="关闭" OnContent="开启" Toggled="WallpaperToggle_Toggled" />
+                            <TextBlock x:Name="WallpaperPathText" Text="未设置" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="PickWallpaperButton" Content="选图片…" Click="PickWallpaperButton_Click" />
+                                <Button x:Name="ClearWallpaperButton" Content="清除" Click="ClearWallpaperButton_Click" />
+                            </StackPanel>
+                            <ComboBox x:Name="SystemWallpaperCombo" Header="或选系统壁纸"
+                                      SelectionChanged="SystemWallpaperCombo_SelectionChanged"
+                                      HorizontalAlignment="Stretch" PlaceholderText="选择系统自带壁纸" />
                         </StackPanel>
                     </Grid>
                 </Grid>

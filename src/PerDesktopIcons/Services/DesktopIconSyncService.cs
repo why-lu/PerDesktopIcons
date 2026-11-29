@@ -44,6 +44,7 @@ public sealed class DesktopIconSyncService : IDisposable
     private readonly List<UndoEntry> _undoStack = new();
     private readonly SessionJournal _journal;
     private readonly string _undoFilePath;
+    private string _originalWallpaper = string.Empty;
     private Timer? _scanTimer;
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
@@ -64,6 +65,14 @@ public sealed class DesktopIconSyncService : IDisposable
         _journal = new SessionJournal(config.ConfigDirectory);
         _undoFilePath = Path.Combine(config.ConfigDirectory, "undo.json");
         LoadUndoStack();
+
+        // 壁纸：记录当前壁纸作为恢复点（只在下次启动的原壁纸为空时记录，避免被中途换过的壁纸覆盖）
+        if (string.IsNullOrEmpty(_config.Current.OriginalWallpaper))
+        {
+            _config.Current.OriginalWallpaper = WallpaperService.GetCurrent();
+            _config.Save();
+        }
+        _originalWallpaper = _config.Current.OriginalWallpaper;
 
         // 崩溃恢复：上次进程被强制结束时 Dispose 不执行，图标可能滞留在分组文件夹。
         // 必须在启动 watcher 之前恢复，避免恢复过程触发文件监听误判归属。
@@ -842,6 +851,7 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             _currentKey = targetKey;
             _lastSwitchAt = DateTime.UtcNow;
+            ApplyWallpaperFor(targetKey);
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
         }
@@ -854,6 +864,63 @@ public sealed class DesktopIconSyncService : IDisposable
             _switching = false;
         }
     }
+
+    // ---------------------------------------------------------------- 每桌面壁纸
+
+    /// <summary>应用指定桌面的壁纸（若为该桌面配置过且功能启用）。</summary>
+    private void ApplyWallpaperFor(string key)
+    {
+        if (!_config.Current.EnableDesktopWallpaper)
+        {
+            return;
+        }
+        if (_config.Current.DesktopWallpapers.TryGetValue(key, out var path) &&
+            WallpaperService.IsValidImage(path))
+        {
+            WallpaperService.Set(path);
+            AppLogger.Info($"切换壁纸：{Path.GetFileName(path)}");
+        }
+        else
+        {
+            // 该桌面没配壁纸：恢复原壁纸，避免沿用上一个桌面的
+            if (!string.IsNullOrEmpty(_originalWallpaper))
+            {
+                WallpaperService.Set(_originalWallpaper);
+            }
+        }
+    }
+
+    /// <summary>给指定桌面设置壁纸（传 null 清除该桌面的壁纸）。</summary>
+    public bool SetWallpaper(string key, string? path)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+        if (path is null)
+        {
+            _config.Current.DesktopWallpapers.Remove(key);
+        }
+        else
+        {
+            if (!WallpaperService.IsValidImage(path))
+            {
+                return false;
+            }
+            _config.Current.DesktopWallpapers[key] = path;
+            // 若设置的就是当前桌面，立即生效
+            if (key == _currentKey && _config.Current.EnableDesktopWallpaper)
+            {
+                WallpaperService.Set(path);
+            }
+        }
+        _config.Save();
+        return true;
+    }
+
+    /// <summary>读取指定桌面的壁纸路径。</summary>
+    public string? GetWallpaper(string key) =>
+        _config.Current.DesktopWallpapers.TryGetValue(key, out var p) ? p : null;
 
     /// <summary>当前桌面的图标（公共桌面的带“（公共）”后缀以便区分）。</summary>
     public IReadOnlyList<string> GetCurrentFiles()
@@ -1174,6 +1241,12 @@ public sealed class DesktopIconSyncService : IDisposable
             SetFor(baseline, DesktopSource.Public);
             MoveIn(baseline);
             DesktopIconLayout.Refresh();
+        }
+        // 恢复用户原壁纸（退出后不留痕迹）
+        if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
+        {
+            WallpaperService.Set(_originalWallpaper);
+            AppLogger.Info("退出：已恢复原壁纸");
         }
         _config.Save();
         // 正常退出：清除日志，下次启动就知道无需崩溃恢复

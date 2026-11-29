@@ -47,6 +47,15 @@ public sealed class AppConfig
 
     /// <summary>是否写运行日志（app.log），默认开启，排障用。</summary>
     public bool EnableLog { get; set; } = true;
+
+    /// <summary>每个虚拟桌面的壁纸路径（桌面GUID -> 图片文件）。</summary>
+    public Dictionary<string, string> DesktopWallpapers { get; set; } = new();
+
+    /// <summary>程序启动前用户的原壁纸，退出时恢复。</summary>
+    public string OriginalWallpaper { get; set; } = string.Empty;
+
+    /// <summary>是否启用每桌面壁纸功能。</summary>
+    public bool EnableDesktopWallpaper { get; set; }
 }
 
 /// <summary>单个桌面图标的位置。</summary>

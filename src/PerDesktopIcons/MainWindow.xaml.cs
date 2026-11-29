@@ -3,6 +3,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Native;
 using PerDesktopIcons.Services;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -76,6 +77,13 @@ public sealed partial class MainWindow : Window
         LogToggle.IsOn = _host.Config?.Current.EnableLog ?? true;
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
         LibraryCountText.Text = $"共 {_library.Count} 项";
+
+        // 壁纸状态
+        WallpaperToggle.IsOn = _host.Config?.Current.EnableDesktopWallpaper ?? false;
+        var wp = _host.Icons?.GetWallpaper(currentKey);
+        WallpaperPathText.Text = string.IsNullOrEmpty(wp) ? "未设置" : wp;
+        LoadSystemWallpapers();
+
         _loading = false;
     }
 
@@ -334,6 +342,98 @@ public sealed partial class MainWindow : Window
             _host.Config.Current.EnableLog = LogToggle.IsOn;
             _host.Config.Save();
             AppLogger.SetEnabled(LogToggle.IsOn);
+        }
+    }
+
+    // ---------------------------------------------------------------- 每桌面壁纸
+
+    private void WallpaperToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _host.Config is null)
+        {
+            return;
+        }
+        _host.Config.Current.EnableDesktopWallpaper = WallpaperToggle.IsOn;
+        _host.Config.Save();
+        // 开启时立即应用当前桌面的壁纸；关闭时恢复原壁纸
+        var key = _host.Desktops.CurrentKey;
+        if (WallpaperToggle.IsOn)
+        {
+            var wp = _host.Icons?.GetWallpaper(key);
+            if (!string.IsNullOrEmpty(wp))
+            {
+                WallpaperService.Set(wp);
+            }
+        }
+        else
+        {
+            var original = _host.Config.Current.OriginalWallpaper;
+            if (!string.IsNullOrEmpty(original))
+            {
+                WallpaperService.Set(original);
+            }
+        }
+    }
+
+    private void PickWallpaperButton_Click(object sender, RoutedEventArgs e)
+    {
+        const string filter = "图片文件\0*.jpg;*.jpeg;*.png;*.bmp;*.webp\0所有文件\0*.*\0\0";
+        var path = NativeMethods.ShowOpenFileDialog(_hwnd, "选择桌面壁纸", filter);
+        if (string.IsNullOrWhiteSpace(path) || !WallpaperService.IsValidImage(path))
+        {
+            return;
+        }
+        ApplyWallpaperSelection(path);
+    }
+
+    private void ClearWallpaperButton_Click(object sender, RoutedEventArgs e)
+    {
+        var key = _host.Desktops.CurrentKey;
+        _host.Icons?.SetWallpaper(key, null);
+        WallpaperPathText.Text = "未设置";
+        // 清除后立即恢复原壁纸
+        var original = _host.Config?.Current.OriginalWallpaper;
+        if (!string.IsNullOrEmpty(original))
+        {
+            WallpaperService.Set(original);
+        }
+        SystemWallpaperCombo.SelectedItem = null;
+    }
+
+    private void SystemWallpaperCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SystemWallpaperCombo.SelectedItem is not string path)
+        {
+            return;
+        }
+        ApplyWallpaperSelection(path);
+    }
+
+    private void ApplyWallpaperSelection(string path)
+    {
+        var key = _host.Desktops.CurrentKey;
+        if (_host.Icons?.SetWallpaper(key, path) == true)
+        {
+            WallpaperPathText.Text = path;
+            // 未开启功能时，选了壁纸也自动开启
+            if (_host.Config is not null && !_host.Config.Current.EnableDesktopWallpaper)
+            {
+                _host.Config.Current.EnableDesktopWallpaper = true;
+                _host.Config.Save();
+                WallpaperToggle.IsOn = true;
+            }
+        }
+    }
+
+    private void LoadSystemWallpapers()
+    {
+        var wallpapers = WallpaperService.GetSystemWallpapers();
+        SystemWallpaperCombo.ItemsSource = wallpapers.Select(w => (object)w).ToList();
+        var current = _host.Icons?.GetWallpaper(_host.Desktops.CurrentKey);
+        if (!string.IsNullOrEmpty(current))
+        {
+            SystemWallpaperCombo.SelectedItem = wallpapers.FirstOrDefault(
+                w => string.Equals(w, current, StringComparison.OrdinalIgnoreCase));
         }
     }
 }

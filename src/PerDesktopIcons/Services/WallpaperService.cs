@@ -1,0 +1,106 @@
+using System.Runtime.InteropServices;
+
+namespace PerDesktopIcons.Services;
+
+/// <summary>
+/// 壁纸切换：用 Windows 官方 API SystemParametersInfo(SPI_SETDESKWALLPAPER)。
+/// 程序启动时记录原壁纸，切换虚拟桌面时按配置换壁纸，退出时恢复原壁纸。
+/// 不碰未公开接口、不改注册表，随时可回滚。
+/// </summary>
+public static class WallpaperService
+{
+    private const uint SPI_SETDESKWALLPAPER = 0x0014;
+    private const uint SPI_GETDESKWALLPAPER = 0x0073;
+    private const uint SPIF_UPDATEINIFILE = 0x01;
+    private const uint SPIF_SENDCHANGE = 0x02;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfoW(
+        uint uiAction, uint uiParam, string? pvParam, uint fWinIni);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SystemParametersInfoW(
+        uint uiAction, uint uiParam, System.Text.StringBuilder pvParam, uint fWinIni);
+
+    /// <summary>读取当前壁纸路径。</summary>
+    public static string GetCurrent()
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder(1024);
+            return SystemParametersInfoW(SPI_GETDESKWALLPAPER, (uint)sb.Capacity, sb, 0)
+                ? sb.ToString()
+                : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"读取壁纸失败：{ex.Message}");
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 设置壁纸。fWinIni=0 表示只改当前会话、不写注册表（配合"退出恢复"策略）。
+    /// </summary>
+    public static bool Set(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return false;
+        }
+        try
+        {
+            // 只改会话，不写用户配置；程序退出时恢复原壁纸
+            var ok = SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, path, 0);
+            if (!ok)
+            {
+                AppLogger.Info($"设置壁纸失败：{path}");
+            }
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"设置壁纸异常：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>是否是可用的图片文件。</summary>
+    public static bool IsValidImage(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return false;
+        }
+        var ext = Path.GetExtension(path);
+        return ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".bmp", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>系统自带壁纸目录（供设置窗口列出）。</summary>
+    public static IReadOnlyList<string> GetSystemWallpapers()
+    {
+        var result = new List<string>();
+        var roots = new[] { @"C:\Windows\Web\Wallpaper" };
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root)) continue;
+            try
+            {
+                foreach (var file in Directory.GetFiles(root, "*.*", SearchOption.AllDirectories)
+                             .Where(f => IsValidImage(f))
+                             .Take(40))
+                {
+                    result.Add(file);
+                }
+            }
+            catch { /* 权限不足跳过 */ }
+        }
+        return result;
+    }
+}
