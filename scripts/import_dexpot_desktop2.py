@@ -7,9 +7,9 @@ r"""
 计划：docs/Dexpot桌面二导入计划.md
 
 注意：本机 pylnk3 对"中文路径的文件"直接生成 .lnk 有 bug（会截断到父目录），
-file:// 格式的 .url 实测也打不开。最终方案：这类目标用 explorer.exe 作快捷方式目标
-（纯英文路径，避开 bug），把中文文件路径放在 arguments 参数里，由 Explorer 打开。
-图标仍用 icon_file 指向真实文件。
+file:// 格式的 .url、explorer.exe+参数 的 .lnk 实测都打不开或打开错误。
+最终方案：这类目标用 .bat 批处理（GBK 编码，start "" "中文路径"），双击必定能打开。
+代价：图标是默认批处理图标、双击闪一下 cmd 窗口。
 """
 import os
 import sys
@@ -31,7 +31,7 @@ LINKS = {
 }
 
 # explorer.exe 参数方式：目标路径含中文（.lnk 直接指向中文路径有 bug）
-EXPLORER_LINKS = {
+BAT_LINKS = {
     'ffuf 爆破助手': r'D:\CTF\tools\ffuf 爆破助手.bat',
     'Writeup模版.md': r'D:\CTF\资料\Writeup模版.md',
     '图片隐写工具清单.html': r'D:\CTF\stego\图片隐写工具清单.html',
@@ -71,23 +71,17 @@ def make_lnk(name, target):
         print(f'FAIL {name}: {ex}')
 
 
-def make_explorer_lnk(name, target):
-    """中文路径目标：用 explorer.exe 打开，路径放参数里（避开 pylnk3 中文 bug）。"""
+def make_bat(name, target):
+    """中文路径目标：用 GBK 编码的 .bat（start 命令），双击必定能打开。"""
     if not os.path.exists(target):
         print(f'SKIP {name}: 目标不存在')
         return
-    path = unique_path(name, '.lnk')
-    try:
-        pylnk3.for_file(r'C://Windows//explorer.exe', path,
-                        arguments=f'"{target}"', description=name,
-                        icon_file=target)
-        # 验证：目标应是 explorer.exe，参数里的文件应存在
-        lnk = pylnk3.parse(path)
-        arg_path = lnk.arguments.strip('"')
-        ok = lnk.path.lower().endswith('explorer.exe') and os.path.exists(arg_path)
-        print(('OK  ' if ok else 'BAD '), os.path.basename(path), '->', arg_path)
-    except Exception as ex:
-        print(f'FAIL {name}: {ex}')
+    path = unique_path(name, '.bat')
+    workdir = os.path.dirname(target) if os.path.isfile(target) else target
+    content = f'@echo off\r\ncd /d "{workdir}"\r\nstart "" "{target}"\r\n'
+    with open(path, 'w', encoding='gbk') as f:
+        f.write(content)
+    print(f'OK   {os.path.basename(path)} -> {target}')
 
 
 def make_url(name, url):
@@ -102,8 +96,8 @@ def main():
     print('=== 从 Dexpot 桌面二重建 CTF 图标 ===')
     for name, target in LINKS.items():
         make_lnk(name, target)
-    for name, target in EXPLORER_LINKS.items():
-        make_explorer_lnk(name, target)
+    for name, target in BAT_LINKS.items():
+        make_bat(name, target)
     for name, url in WEB_URLS.items():
         make_url(name, url)
     print('=== 完成 ===')
