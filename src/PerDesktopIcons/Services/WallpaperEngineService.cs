@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Win32;
+using PerDesktopIcons.Models;
 
 namespace PerDesktopIcons.Services;
 
@@ -141,6 +142,108 @@ public static class WallpaperEngineService
             }
         }
         return result;
+    }
+
+    /// <summary>
+    /// 列出 WE 壁纸（带预览路径和标题），供设置窗口显示缩略图。
+    /// </summary>
+    public static IReadOnlyList<WallpaperItem> ListWallpaperItems()
+    {
+        var result = new List<WallpaperItem>();
+        var dir = FindInstallDir();
+        if (dir is null) return result;
+
+        var roots = new List<string>
+        {
+            Path.Combine(dir, "projects", "myprojects"),
+            Path.Combine(dir, "projects", "defaultprojects"),
+        };
+        var drive = Path.GetPathRoot(dir);
+        if (!string.IsNullOrEmpty(drive))
+        {
+            roots.Add(Path.Combine(drive, "SteamLibrary", "steamapps", "workshop", "content", SteamAppId));
+        }
+
+        var mediaExts = new[] { ".pkg", ".mp4", ".jpg", ".jpeg", ".png", ".webp", ".gif" };
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root)) continue;
+            try
+            {
+                foreach (var d in Directory.GetDirectories(root))
+                {
+                    var files = Directory.GetFiles(d);
+                    // 主壁纸文件：优先 scene.pkg，其次非 preview 的图片/视频
+                    var main = files.FirstOrDefault(f =>
+                        Path.GetFileName(f).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
+                        ?? files.FirstOrDefault(f =>
+                        {
+                            var ext = Path.GetExtension(f);
+                            return (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                                    ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                                    ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) &&
+                                   !Path.GetFileName(f).StartsWith("preview", StringComparison.OrdinalIgnoreCase);
+                        });
+                    if (main is null) continue;
+
+                    // 预览图
+                    var preview = files.FirstOrDefault(f =>
+                        Path.GetFileName(f).Equals("preview.gif", StringComparison.OrdinalIgnoreCase))
+                        ?? files.FirstOrDefault(f =>
+                        Path.GetFileName(f).Equals("preview.jpg", StringComparison.OrdinalIgnoreCase))
+                        ?? files.FirstOrDefault(f =>
+                        Path.GetFileName(f).Equals("preview.png", StringComparison.OrdinalIgnoreCase))
+                        ?? string.Empty;
+
+                    // 标题：优先 project.json 的 title
+                    var title = ReadProjectTitle(Path.Combine(d, "project.json"))
+                                ?? Path.GetFileName(d);
+
+                    result.Add(new WallpaperItem
+                    {
+                        Path = main,
+                        PreviewPath = preview,
+                        FileName = title,
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"列 WE 壁纸失败 {root}：{ex.Message}");
+            }
+        }
+        return result;
+    }
+
+    /// <summary>读 project.json 的 title（编码容错）。</summary>
+    private static string? ReadProjectTitle(string path)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            var json = File.ReadAllText(path, System.Text.Encoding.UTF8);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("title", out var title))
+            {
+                var t = title.GetString();
+                if (!string.IsNullOrWhiteSpace(t)) return t;
+            }
+        }
+        catch
+        {
+            // 编码不标准时尝试 GBK
+            try
+            {
+                var json = File.ReadAllText(path, System.Text.Encoding.GetEncoding("GBK"));
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.TryGetProperty("title", out var title))
+                {
+                    return title.GetString();
+                }
+            }
+            catch { /* 忽略 */ }
+        }
+        return null;
     }
 
     /// <summary>

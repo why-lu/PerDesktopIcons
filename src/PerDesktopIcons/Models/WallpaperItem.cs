@@ -12,6 +12,9 @@ public sealed class WallpaperItem : INotifyPropertyChanged
     public string Path { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
 
+    /// <summary>预览图文件路径（WE 壁纸用 preview.gif/jpg）；为空则直接用 Path 生成缩略图。</summary>
+    public string PreviewPath { get; set; } = string.Empty;
+
     public ImageSource? Preview
     {
         get => _preview;

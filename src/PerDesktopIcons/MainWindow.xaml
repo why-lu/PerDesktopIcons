@@ -187,14 +187,28 @@
                             <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="给当前桌面设 WE 壁纸：" FontSize="12" VerticalAlignment="Center" />
-                                <ComboBox x:Name="WeWallpaperCombo" Header="从 WE 壁纸库选择"
-                                          SelectionChanged="WeWallpaperCombo_SelectionChanged"
-                                          MinWidth="260" MaxWidth="500"
-                                          PlaceholderText="选择一张 WE 壁纸" />
+                                <TextBlock Text="给当前桌面设 WE 壁纸（点击列表项）：" FontSize="12" VerticalAlignment="Center" />
                                 <Button x:Name="WeClearButton" Content="清除当前桌面的 WE 壁纸"
-                                        Click="WeClearButton_Click" VerticalAlignment="Bottom" />
+                                        Click="WeClearButton_Click" />
                             </StackPanel>
+                            <ListView x:Name="WeWallpaperList" Height="220"
+                                      SelectionChanged="WeWallpaperList_SelectionChanged"
+                                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <ListView.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="5" />
+                                    </ItemsPanelTemplate>
+                                </ListView.ItemsPanel>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Width="120" Padding="4" Spacing="4">
+                                            <Image Source="{Binding Preview}" Height="64" Stretch="UniformToFill" />
+                                            <TextBlock Text="{Binding FileName}" FontSize="11" TextWrapping="Wrap"
+                                                       MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
                             <TextBlock TextWrapping="Wrap" FontSize="11"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="需 Wallpaper Engine 正在运行；命令由 WE 官方 CLI 发送，切换后约 1-2 秒生效。" />
