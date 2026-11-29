@@ -25,6 +25,8 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>删除撤销栈：记录被删图标的备份和原始槽位/位置/来源。</summary>
     private sealed class UndoEntry
     {
+        /// <summary>同一次批量删除共享一个批次号，Ctrl+Z 一次恢复整批。</summary>
+        public string BatchId { get; set; } = string.Empty;
         public string DesktopKey { get; set; } = string.Empty;
         [System.Text.Json.Serialization.JsonIgnore]
         public DesktopSource Source { get; set; }
@@ -802,14 +804,13 @@ public sealed class DesktopIconSyncService : IDisposable
     // ---------------------------------------------------------------- 对外接口
 
     /// <summary>
-    /// 图标库：汇总所有虚拟桌面、两个来源下被纳入管理的图标，按"来源+文件名"去重。
-    /// SourcePath 指向当前真实存在的文件（桌面上的优先，否则分组文件夹里的），可直接拖放。
+    /// 图标库：以"物理上还存在的文件"为准，汇总所有虚拟桌面、两个来源下的图标，
+    /// 按"来源+文件名"去重并合并桌面标签。扫描真实桌面（当前桌面）+ 每个桌面的分组
+    /// 文件夹，因此即便某图标还没被清单登记、或清单残留但文件已删，结果都与磁盘一致。
+    /// SourcePath 指向找到的真实文件（真实桌面优先），可直接拖放。
     /// </summary>
     public IReadOnlyList<ManagedIconInfo> GetManagedIcons()
     {
-        var result = new List<ManagedIconInfo>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
         // 桌面序号映射：<桌面GUID> -> "桌面 N"
         var idToLabel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var ids = _desktops.GetDesktopIds();
@@ -817,40 +818,56 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             idToLabel[ids[i].ToString("N")] = $"桌面 {i + 1}";
         }
+        string LabelFor(string key) =>
+            idToLabel.TryGetValue(key, out var l) ? l : key[..Math.Min(8, key.Length)];
 
+        var candidates = new List<IconSyncMath.IconCandidate>();
+
+        // 1) 真实桌面上的文件属于当前桌面（用户桌面 / 公共桌面分别扫描）。
+        //    放在最前，合并时 SourcePath 会优先指向这里，拖放体验最好。
+        var currentLabel = LabelFor(_currentKey);
+        foreach (var name in ScanDesktop(UserDesktop))
+        {
+            candidates.Add(new IconSyncMath.IconCandidate(
+                name, false, currentLabel, Path.Combine(UserDesktop, name)));
+        }
+        foreach (var name in ScanDesktop(PublicDesktop))
+        {
+            candidates.Add(new IconSyncMath.IconCandidate(
+                name, true, currentLabel, Path.Combine(PublicDesktop, name)));
+        }
+
+        // 2) 每个桌面分组文件夹里的文件属于该桌面。
         foreach (var key in AllKeys())
         {
-            var label = idToLabel.TryGetValue(key, out var l) ? l : key[..Math.Min(8, key.Length)];
+            var label = LabelFor(key);
             foreach (var source in new[] { DesktopSource.User, DesktopSource.Public })
             {
-                foreach (var name in SetFor(key, source))
+                var isPublic = source == DesktopSource.Public;
+                var folder = FolderFor(key, source);
+                if (!Directory.Exists(folder))
                 {
-                    var dedupeKey = IconLayoutMath.DedupeKey(source == DesktopSource.Public, name);
-                    var origin = source == DesktopSource.User ? "用户桌面" : "公共桌面";
-                    if (seen.Add(dedupeKey))
-                    {
-                        result.Add(new ManagedIconInfo
-                        {
-                            Name = name,
-                            OriginLabel = origin,
-                            DesktopsLabel = label,
-                            SourcePath = ResolveSourcePath(name, source, key),
-                        });
-                    }
-                    else
-                    {
-                        var existing = result.First(r =>
-                            r.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
-                            r.OriginLabel == origin);
-                        if (!existing.DesktopsLabel.Contains(label, StringComparison.Ordinal))
-                        {
-                            existing.DesktopsLabel += "、" + label;
-                        }
-                    }
+                    continue;
+                }
+                foreach (var name in ScanDesktop(folder))
+                {
+                    candidates.Add(new IconSyncMath.IconCandidate(
+                        name, isPublic, label, Path.Combine(folder, name)));
                 }
             }
         }
-        return result;
+
+        return IconSyncMath.MergePhysicalIcons(candidates)
+            .Select(m => new ManagedIconInfo
+            {
+                Name = m.Name,
+                FileName = m.Name,
+                IsPublic = m.IsPublic,
+                OriginLabel = m.IsPublic ? "公共桌面" : "用户桌面",
+                DesktopsLabel = m.DesktopLabel,
+                SourcePath = m.SourcePath,
+            })
+            .ToList();
     }
 
     /// <summary>找出某个图标当前真实存在的文件路径，供拖放使用。</summary>
@@ -1056,6 +1073,8 @@ public sealed class DesktopIconSyncService : IDisposable
             result.Add(new ManagedIconInfo
             {
                 Name = name + (isPublic ? PublicSuffix : string.Empty),
+                FileName = name,
+                IsPublic = isPublic,
                 SourcePath = ResolveSourcePath(name, source, _currentKey),
                 OriginLabel = isPublic ? "公共桌面" : "用户桌面",
                 DesktopsLabel = "当前桌面",
@@ -1124,7 +1143,22 @@ public sealed class DesktopIconSyncService : IDisposable
         shortcut.Save();
     }
 
-    public void RemoveIcon(string displayedName)
+    /// <summary>删除单个图标（自成一个撤销单元）。</summary>
+    public void RemoveIcon(string displayedName) => RemoveIcons(new[] { displayedName });
+
+    /// <summary>
+    /// 批量删除：同一次调用里的所有图标共享一个批次号，Ctrl+Z 一次整批恢复。
+    /// </summary>
+    public void RemoveIcons(IEnumerable<string> displayedNames)
+    {
+        var batchId = Guid.NewGuid().ToString("N");
+        foreach (var displayedName in displayedNames)
+        {
+            RemoveOne(displayedName, batchId);
+        }
+    }
+
+    private void RemoveOne(string displayedName, string batchId)
     {
         var isPublic = displayedName.EndsWith(PublicSuffix, StringComparison.Ordinal);
         var name = isPublic
@@ -1140,6 +1174,7 @@ public sealed class DesktopIconSyncService : IDisposable
         // 删除前先备份文件，并记录原始槽位/位置，供 Ctrl+Z 撤销恢复。
         var entry = new UndoEntry
         {
+            BatchId = batchId,
             DesktopKey = _currentKey,
             Source = source,
             Name = name,
@@ -1184,59 +1219,74 @@ public sealed class DesktopIconSyncService : IDisposable
         }
     }
 
-    /// <summary>撤销上一次删除：恢复文件、槽位、位置和图标集合。返回是否成功撤销。</summary>
+    /// <summary>
+    /// 撤销上一次删除：恢复整批（一次批量删除的所有图标一起还原）。
+    /// 兼容旧数据：批次号为空的历史记录只恢复栈顶一条。
+    /// </summary>
     public async Task<bool> UndoLastRemoveAsync()
     {
         if (_undoStack.Count == 0 || _disposed)
         {
             return false;
         }
-        var entry = _undoStack[^1];
+        var indexes = IconSyncMath.SelectUndoBatchIndexes(
+            _undoStack.Select(e => (string?)e.BatchId).ToList());
+        var batch = indexes.Select(i => _undoStack[i]).ToList();
+        var restored = 0;
         try
         {
-            // 只在文件确实来自备份时才恢复原文件；否则恢复清单/槽位/位置（文件可能已不在，退化为图标库项）
-            if (!string.IsNullOrEmpty(entry.BackupPath) && File.Exists(entry.BackupPath))
+            foreach (var entry in batch)
             {
-                var realDesktop = entry.Source == DesktopSource.User ? UserDesktop : PublicDesktop;
-                var folder = FolderFor(entry.DesktopKey, entry.Source);
-                Directory.CreateDirectory(folder);
-                File.Copy(entry.BackupPath, Path.Combine(folder, entry.Name), true);
-
-                // 若撤销的正是当前桌面，把文件放回真实桌面
-                if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+                // 只在文件确实来自备份时才恢复原文件；否则恢复清单/槽位/位置（文件可能已不在，退化为图标库项）
+                if (!string.IsNullOrEmpty(entry.BackupPath) && File.Exists(entry.BackupPath))
                 {
-                    var target = Path.Combine(realDesktop, entry.Name);
-                    if (!File.Exists(target))
+                    var realDesktop = entry.Source == DesktopSource.User ? UserDesktop : PublicDesktop;
+                    var folder = FolderFor(entry.DesktopKey, entry.Source);
+                    Directory.CreateDirectory(folder);
+                    File.Copy(entry.BackupPath, Path.Combine(folder, entry.Name), true);
+
+                    // 若撤销的正是当前桌面，把文件放回真实桌面
+                    if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
                     {
-                        File.Copy(entry.BackupPath, target, true);
+                        var target = Path.Combine(realDesktop, entry.Name);
+                        if (!File.Exists(target))
+                        {
+                            File.Copy(entry.BackupPath, target, true);
+                        }
                     }
                 }
+
+                var names = SetFor(entry.DesktopKey, entry.Source);
+                if (!names.Contains(entry.Name))
+                {
+                    names.Add(entry.Name);
+                }
+                if (entry.Slot >= 0)
+                {
+                    SlotsFor(entry.DesktopKey)[entry.Name] = entry.Slot;
+                }
+                if (entry.Position is not null)
+                {
+                    PositionsFor(entry.DesktopKey)[entry.Name] =
+                        new IconPosition { X = entry.Position.X, Y = entry.Position.Y };
+                }
+                restored++;
             }
 
-            var names = SetFor(entry.DesktopKey, entry.Source);
-            if (!names.Contains(entry.Name))
+            // 从栈中移除已恢复的整批（按引用精确移除，避免误删其它批次）
+            foreach (var entry in batch)
             {
-                names.Add(entry.Name);
+                _undoStack.Remove(entry);
             }
-            if (entry.Slot >= 0)
-            {
-                SlotsFor(entry.DesktopKey)[entry.Name] = entry.Slot;
-            }
-            if (entry.Position is not null)
-            {
-                PositionsFor(entry.DesktopKey)[entry.Name] =
-                    new IconPosition { X = entry.Position.X, Y = entry.Position.Y };
-            }
-
-            _undoStack.RemoveAt(_undoStack.Count - 1);
             SaveUndoStack();
             DesktopIconLayout.Refresh();
-            if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+            if (batch.Any(e => string.Equals(e.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase)) && IsVisible)
             {
                 await ApplyPositions(_currentKey);
             }
             _config.Save();
-            return true;
+            AppLogger.Info($"撤销删除：恢复 {restored} 个图标");
+            return restored > 0;
         }
         catch (Exception ex)
         {
@@ -1247,6 +1297,123 @@ public sealed class DesktopIconSyncService : IDisposable
 
     /// <summary>是否还有可撤销的删除操作。</summary>
     public bool CanUndo => _undoStack.Count > 0 && !_disposed;
+
+    /// <summary>
+    /// 把图标移动到目标桌面：从其它所有桌面移除，最终只属于目标桌面。
+    /// 同步清单、槽位、位置与物理文件（真实桌面 + 分组文件夹）。
+    /// </summary>
+    /// <param name="fileName">不含“（公共）”后缀的真实文件名。</param>
+    /// <param name="isPublic">图标是否来自公共桌面。</param>
+    /// <param name="targetKey">目标桌面 GUID。</param>
+    public bool MoveIconToDesktop(string fileName, bool isPublic, string targetKey)
+    {
+        if (_disposed || _switching || _movingFiles ||
+            string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(targetKey))
+        {
+            return false;
+        }
+        var source = isPublic ? DesktopSource.Public : DesktopSource.User;
+        var realDesktop = isPublic ? PublicDesktop : UserDesktop;
+        var onDesktop = Path.Combine(realDesktop, fileName);
+        var isTargetCurrent = string.Equals(targetKey, _currentKey, StringComparison.OrdinalIgnoreCase);
+
+        lock (_sync)
+        {
+            try
+            {
+                // 找到可复制的物理文件（真实桌面优先，其次任意分组文件夹）
+                var fromPath = ResolveSourcePath(fileName, source, targetKey);
+                if (string.IsNullOrEmpty(fromPath) || !File.Exists(fromPath))
+                {
+                    AppLogger.Info($"移动图标失败：找不到文件 {fileName}");
+                    return false;
+                }
+
+                // 当前持有该图标的桌面
+                var holders = AllKeys()
+                    .Where(key => SetFor(key, source)
+                        .Any(n => n.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
+                    .ToList();
+
+                // 保留目标桌面原有的槽位/位置（移动到自己时不应改变排版）
+                var slotsTarget = SlotsFor(targetKey);
+                var positionsTarget = PositionsFor(targetKey);
+                var keepSlot = slotsTarget.TryGetValue(fileName, out var oldSlot) ? (int?)oldSlot : null;
+                var keepPos = positionsTarget.TryGetValue(fileName, out var oldPos)
+                    ? new IconPosition { X = oldPos.X, Y = oldPos.Y }
+                    : null;
+
+                // 从所有持有者的清单/槽位/位置中移除
+                foreach (var key in holders)
+                {
+                    SetFor(key, source).RemoveAll(
+                        n => n.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+                    SlotsFor(key).Remove(fileName);
+                    PositionsFor(key).Remove(fileName);
+                }
+
+                // 加入目标桌面（无原槽位时分配末尾槽位）
+                var targetNames = SetFor(targetKey, source);
+                if (!targetNames.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+                {
+                    targetNames.Add(fileName);
+                }
+                var slot = keepSlot ?? NextSlot(slotsTarget);
+                slotsTarget[fileName] = slot;
+                var (x, y) = keepPos is not null ? (keepPos.X, keepPos.Y) : GridFor(slot);
+                positionsTarget[fileName] = new IconPosition { X = x, Y = y };
+
+                // 文件处置：先复制到目标分组文件夹，再删除其它位置的副本。
+                var stored = Path.Combine(FolderFor(targetKey, source), fileName);
+                var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { stored };
+                if (isTargetCurrent)
+                {
+                    keep.Add(onDesktop);
+                }
+                var oldLocations = new List<string> { onDesktop };
+                oldLocations.AddRange(holders.Select(key => Path.Combine(FolderFor(key, source), fileName)));
+                oldLocations.Add(fromPath);
+
+                _movingFiles = true;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(stored)!);
+                    var plan = IconSyncMath.ComputeMovePlan(oldLocations, stored);
+                    if (plan.NeedsCopy)
+                    {
+                        File.Copy(plan.SourcePath, stored, true);
+                    }
+                    foreach (var old in plan.PathsToDelete.Where(p => !keep.Contains(p)))
+                    {
+                        if (File.Exists(old))
+                        {
+                            File.Delete(old);
+                        }
+                    }
+                    if (isTargetCurrent && !File.Exists(onDesktop))
+                    {
+                        File.Copy(stored, onDesktop, true);
+                    }
+                }
+                finally
+                {
+                    _movingFiles = false;
+                }
+
+                _config.Save();
+                DesktopIconLayout.Refresh();
+                var label = targetKey[..Math.Min(8, targetKey.Length)];
+                AppLogger.Info($"移动图标：{fileName} -> {label}（{(isPublic ? "公共桌面" : "用户桌面")}）");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _movingFiles = false;
+                AppLogger.Info($"移动图标失败：{ex.Message}");
+                return false;
+            }
+        }
+    }
 
     public void MoveIcon(int oldIndex, int newIndex)
     {

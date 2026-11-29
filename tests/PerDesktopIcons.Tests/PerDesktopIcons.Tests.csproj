@@ -14,5 +14,6 @@
   <ItemGroup>
     <Compile Include="../../src/PerDesktopIcons/Models/IconLayoutMath.cs" Link="IconLayoutMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconSyncMath.cs" Link="IconSyncMath.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Models/UpdateInfo.cs" Link="UpdateInfo.cs" />
   </ItemGroup>
 </Project>

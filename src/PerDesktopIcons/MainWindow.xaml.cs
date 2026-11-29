@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
     private bool _loading = true;
     private int _libraryLoading; // 防重入：避免并发加载写乱 _library
     private (bool Available, int Count, string Error)? _supportProbe; // 虚拟桌面支持探测结果（缓存）
+    private UpdateInfo? _availableUpdate;   // 检查到的新版本（null 表示当前已是最新/未知）
 
     public MainWindow()
     {
@@ -46,6 +47,10 @@ public sealed partial class MainWindow : Window
             _host.Icons.IconsChanged += OnIconsChanged;
         }
         Closed += OnWindowClosed;
+
+        // 顶部显示当前版本；启动时后台静默检查一次更新（失败静默，不影响主程序）
+        VersionText.Text = $"版本 v{UpdateService.CurrentVersion}";
+        _ = CheckUpdateAsync(silent: true);
     }
 
     private void OnWindowClosed(object sender, WindowEventArgs e)
@@ -106,9 +111,22 @@ public sealed partial class MainWindow : Window
 
         _ = LoadLibraryAsync();
 
-        DesktopList.ItemsSource = _desktopIds
+        var desktopLabels = _desktopIds
             .Select((id, i) => $"桌面 {i + 1}{(id.ToString("N") == currentKey ? "（当前）" : string.Empty)}")
             .ToList();
+        DesktopList.ItemsSource = desktopLabels;
+        // 两个“移到该桌面”下拉共用同一份标签；默认选第一个非当前桌面，避免误移到原地。
+        MoveTargetCombo.ItemsSource = desktopLabels;
+        LibraryMoveTargetCombo.ItemsSource = desktopLabels;
+        if (MoveTargetCombo.SelectedIndex < 0 && LibraryMoveTargetCombo.SelectedIndex < 0)
+        {
+            var firstOther = _desktopIds.FindIndex(id => id.ToString("N") != currentKey);
+            if (firstOther >= 0)
+            {
+                MoveTargetCombo.SelectedIndex = firstOther;
+                LibraryMoveTargetCombo.SelectedIndex = firstOther;
+            }
+        }
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
         AutoStartToggle.IsOn = AutostartService.IsEnabled();
@@ -272,14 +290,11 @@ public sealed partial class MainWindow : Window
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
     {
-        // 支持多选：批量删除当前桌面图标
+        // 支持多选：一次删除作为同一个撤销单元，Ctrl+Z 整批还原
         var selected = IconsList.SelectedItems.OfType<ManagedIconInfo>().ToList();
-        foreach (var info in selected)
-        {
-            _host.Icons?.RemoveIcon(info.Name);
-        }
         if (selected.Count > 0)
         {
+            _host.Icons?.RemoveIcons(selected.Select(i => i.Name));
             LoadState();
         }
     }
@@ -322,6 +337,39 @@ public sealed partial class MainWindow : Window
     private void UpButton_Click(object sender, RoutedEventArgs e) => MoveSelected(-1);
 
     private void DownButton_Click(object sender, RoutedEventArgs e) => MoveSelected(1);
+
+    /// <summary>把“当前桌面图标”列表里选中的图标移动到下拉框指定的桌面。</summary>
+    private void MoveToDesktopButton_Click(object sender, RoutedEventArgs e) =>
+        MoveSelectedToDesktop(IconsList.SelectedItems.OfType<ManagedIconInfo>().ToList(),
+            MoveTargetCombo.SelectedIndex);
+
+    /// <summary>把“图标库”里选中的图标移动到下拉框指定的桌面（从其它所有桌面移除）。</summary>
+    private void LibraryMoveToDesktopButton_Click(object sender, RoutedEventArgs e) =>
+        MoveSelectedToDesktop(LibraryList.SelectedItems.OfType<ManagedIconInfo>().ToList(),
+            LibraryMoveTargetCombo.SelectedIndex);
+
+    private void MoveSelectedToDesktop(IReadOnlyList<ManagedIconInfo> selected, int targetIndex)
+    {
+        if (selected.Count == 0 || targetIndex < 0 || targetIndex >= _desktopIds.Count ||
+            _host.Icons is null)
+        {
+            return;
+        }
+        var targetKey = _desktopIds[targetIndex].ToString("N");
+        var moved = 0;
+        foreach (var info in selected)
+        {
+            if (_host.Icons.MoveIconToDesktop(info.FileName, info.IsPublic, targetKey))
+            {
+                moved++;
+            }
+        }
+        if (moved > 0)
+        {
+            AppLogger.Info($"批量移动 {moved} 个图标到桌面 {targetIndex + 1}");
+            LoadState();
+        }
+    }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => LoadState();
 
@@ -569,5 +617,91 @@ public sealed partial class MainWindow : Window
         _host.Icons?.SetWeWallpaper(key, null);
         WeWallpaperList.SelectedItem = null;
         WeCurrentText.Text = "当前桌面未设置 WE 壁纸";
+    }
+
+    // ---------------------------------------------------------------- 更新
+
+    private void CheckUpdateButton_Click(object sender, RoutedEventArgs e) => _ = CheckUpdateAsync(silent: false);
+
+    /// <summary>检查更新；silent=true 时网络失败不显示提示（启动静默检查用）。</summary>
+    private async Task CheckUpdateAsync(bool silent)
+    {
+        if (!silent)
+        {
+            UpdateStatusText.Text = "正在检查…";
+            CheckUpdateButton.IsEnabled = false;
+        }
+        try
+        {
+            var info = await _host.Update.CheckAsync();
+            if (info is null)
+            {
+                _availableUpdate = null;
+                InstallUpdateButton.IsEnabled = false;
+                UpdateStatusText.Text = silent ? string.Empty : "检查失败或已是最新，请稍后重试";
+                return;
+            }
+            if (UpdateMath.IsNewer(info.Version, UpdateService.CurrentVersion))
+            {
+                _availableUpdate = info;
+                InstallUpdateButton.IsEnabled = true;
+                UpdateStatusText.Text = $"发现新版本 v{info.Version}";
+            }
+            else
+            {
+                _availableUpdate = null;
+                InstallUpdateButton.IsEnabled = false;
+                UpdateStatusText.Text = silent ? string.Empty : "已是最新版本";
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"检查更新异常：{ex.Message}");
+            if (!silent)
+            {
+                UpdateStatusText.Text = "检查失败，请稍后重试";
+            }
+        }
+        finally
+        {
+            CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>下载并准备更新，然后启动外部脚本替换文件并退出程序。</summary>
+    private async void InstallUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate is null)
+        {
+            return;
+        }
+        CheckUpdateButton.IsEnabled = false;
+        InstallUpdateButton.IsEnabled = false;
+        UpdateProgressBar.Visibility = Visibility.Visible;
+        UpdateProgressBar.Value = 0;
+        var progress = new Progress<int>(p => UpdateProgressBar.Value = p);
+        try
+        {
+            UpdateStatusText.Text = "正在下载更新…";
+            if (!await _host.Update.PrepareAsync(_availableUpdate, progress))
+            {
+                UpdateStatusText.Text = "下载失败，请稍后重试";
+                return;
+            }
+            UpdateStatusText.Text = "下载完成，正在安装并重启…";
+            _host.Update.LaunchUpdater();
+            _host.Exit();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"安装更新失败：{ex.Message}");
+            UpdateStatusText.Text = "安装失败，请稍后重试";
+        }
+        finally
+        {
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            CheckUpdateButton.IsEnabled = true;
+            InstallUpdateButton.IsEnabled = _availableUpdate is not null;
+        }
     }
 }

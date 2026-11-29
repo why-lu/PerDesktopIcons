@@ -7,6 +7,10 @@
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>PerDesktopIcons</RootNamespace>
     <AssemblyName>PerDesktopIcons</AssemblyName>
+    <!-- 程序版本：更新检测用它判断是否有新版本；发版时只改这里。 -->
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>

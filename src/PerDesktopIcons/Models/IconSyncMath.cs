@@ -34,4 +34,97 @@ public static class IconSyncMath
         }
         return missing;
     }
+
+    /// <summary>物理扫描得到的一个图标候选位置。</summary>
+    public sealed record IconCandidate(string Name, bool IsPublic, string DesktopLabel, string SourcePath);
+
+    /// <summary>合并后的图标库条目：同一图标在多个桌面出现时合并桌面标签。</summary>
+    public sealed record MergedIcon(string Name, bool IsPublic, string DesktopLabel, string SourcePath);
+
+    /// <summary>
+    /// 把来自真实桌面与各桌面分组文件夹的图标候选，按"来源+文件名"去重合并。
+    /// 桌面标签按出现顺序用"、"连接；路径取第一个非空值（真实桌面优先扫描，故优先指向它）。
+    /// </summary>
+    public static IReadOnlyList<MergedIcon> MergePhysicalIcons(IEnumerable<IconCandidate> candidates)
+    {
+        var result = new List<MergedIcon>();
+        var indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(c.Name))
+            {
+                continue;
+            }
+            var key = IconLayoutMath.DedupeKey(c.IsPublic, c.Name);
+            if (!indexByKey.TryGetValue(key, out var idx))
+            {
+                indexByKey[key] = result.Count;
+                result.Add(new MergedIcon(c.Name, c.IsPublic, c.DesktopLabel, c.SourcePath));
+                continue;
+            }
+            var existing = result[idx];
+            var labels = existing.DesktopLabel;
+            if (!string.IsNullOrWhiteSpace(c.DesktopLabel) &&
+                !labels.Contains(c.DesktopLabel, StringComparison.Ordinal))
+            {
+                labels = string.IsNullOrEmpty(labels) ? c.DesktopLabel : labels + "、" + c.DesktopLabel;
+            }
+            var path = string.IsNullOrEmpty(existing.SourcePath) ? c.SourcePath : existing.SourcePath;
+            result[idx] = existing with { DesktopLabel = labels, SourcePath = path };
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 从撤销栈里挑出本次 Ctrl+Z 要恢复的条目索引。
+    /// 栈顶批次有编号时恢复整批；旧数据没有批次编号时只恢复栈顶一条（保持旧行为）。
+    /// </summary>
+    /// <param name="batchIds">撤销栈每条记录的批次编号，最后一个是栈顶。</param>
+    /// <returns>需要恢复的条目在栈中的索引（按入栈顺序）。</returns>
+    public static IReadOnlyList<int> SelectUndoBatchIndexes(IReadOnlyList<string?> batchIds)
+    {
+        if (batchIds is null || batchIds.Count == 0)
+        {
+            return Array.Empty<int>();
+        }
+        var topBatch = batchIds[^1];
+        if (string.IsNullOrEmpty(topBatch))
+        {
+            return new[] { batchIds.Count - 1 };
+        }
+        var indexes = new List<int>();
+        for (var i = 0; i < batchIds.Count; i++)
+        {
+            if (string.Equals(batchIds[i], topBatch, StringComparison.Ordinal))
+            {
+                indexes.Add(i);
+            }
+        }
+        return indexes;
+    }
+
+    /// <summary>跨桌面移动时的文件处置计划。</summary>
+    public sealed record MovePlan(
+        string SourcePath,
+        string TargetPath,
+        bool NeedsCopy,
+        IReadOnlyList<string> PathsToDelete);
+
+    /// <summary>
+    /// 计算移动图标时要从哪里复制、删除哪些旧位置。目标已存在时不复制；
+    /// 只有目标之外的旧位置才删除，避免误删目标文件。
+    /// </summary>
+    public static MovePlan ComputeMovePlan(IReadOnlyList<string> existingPaths, string targetPath)
+    {
+        var paths = existingPaths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var targetExists = paths.Contains(targetPath, StringComparer.OrdinalIgnoreCase);
+        var source = targetExists ? targetPath : paths.FirstOrDefault() ?? string.Empty;
+        var toDelete = paths
+            .Where(p => !p.Equals(targetPath, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return new MovePlan(source, targetPath, !targetExists && paths.Count > 0, toDelete);
+    }
 }

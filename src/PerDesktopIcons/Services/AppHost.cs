@@ -15,6 +15,7 @@ public sealed class AppHost
     public DesktopService Desktops { get; } = new();
     public DesktopIconSyncService? Icons { get; private set; }
     public TrayHost? Tray { get; private set; }
+    public UpdateService Update { get; } = new();
 
     private MainWindow? _settingsWindow;
 

@@ -69,4 +69,129 @@ public sealed class IconSyncMathTests
 
         Assert.Equal(new[] { "dup.lnk" }, result);
     }
+
+    [Fact]
+    public void MergePhysicalIcons_SameNameOnTwoDesktops_MergesLabels()
+    {
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("微信.lnk", true, "桌面 1", @"C:\Desktop\微信.lnk"),
+            new IconSyncMath.IconCandidate("微信.lnk", true, "桌面 3", @"D:\Store\微信.lnk"),
+            new IconSyncMath.IconCandidate("笔记.lnk", false, "桌面 2", @"C:\Desktop\笔记.lnk"),
+        };
+
+        var result = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Equal(2, result.Count);
+        var wechat = result.Single(m => m.Name == "微信.lnk");
+        Assert.Equal("桌面 1、桌面 3", wechat.DesktopLabel);
+        Assert.True(wechat.IsPublic);
+        Assert.Equal(@"C:\Desktop\微信.lnk", wechat.SourcePath); // 真实桌面优先
+        Assert.False(result.Single(m => m.Name == "笔记.lnk").IsPublic);
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_SameNameDifferentSource_KeptSeparate()
+    {
+        // 用户桌面与公共桌面同名文件必须分成两项（桌面不允许同一目录重名，但来源不同）
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("readme.txt", false, "桌面 1", @"C:\U\readme.txt"),
+            new IconSyncMath.IconCandidate("readme.txt", true, "桌面 1", @"C:\P\readme.txt"),
+            new IconSyncMath.IconCandidate("", false, "桌面 1", @"C:\U\.lnk"),
+        };
+
+        var result = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(new[] { false, true }, result.Select(m => m.IsPublic).OrderBy(b => b));
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_DuplicateLabelOnSameDesktop_NotRepeated()
+    {
+        // 真实桌面与分组文件夹都扫到同一个当前桌面图标时，标签不应重复
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 1", @"C:\Desktop\a.lnk"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 1", @"D:\Store\a.lnk"),
+        };
+
+        var result = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Single(result);
+        Assert.Equal("桌面 1", result[0].DesktopLabel);
+    }
+
+    [Fact]
+    public void ComputeMovePlan_TargetAbsent_CopiesFromSourceDeletesOld()
+    {
+        var plan = IconSyncMath.ComputeMovePlan(
+            new[] { @"C:\Desktop\a.lnk", @"D:\Store1\a.lnk" },
+            @"D:\Store2\a.lnk");
+
+        Assert.Equal(@"C:\Desktop\a.lnk", plan.SourcePath);
+        Assert.True(plan.NeedsCopy);
+        Assert.Equal(2, plan.PathsToDelete.Count);
+        Assert.DoesNotContain(@"D:\Store2\a.lnk", plan.PathsToDelete);
+    }
+
+    [Fact]
+    public void ComputeMovePlan_TargetAlreadyExists_NoCopyKeepTarget()
+    {
+        var plan = IconSyncMath.ComputeMovePlan(
+            new[] { @"C:\Desktop\a.lnk", @"D:\Store1\a.lnk" },
+            @"D:\Store1\a.lnk");
+
+        Assert.Equal(@"D:\Store1\a.lnk", plan.SourcePath);
+        Assert.False(plan.NeedsCopy);
+        Assert.Equal(new[] { @"C:\Desktop\a.lnk" }, plan.PathsToDelete);
+    }
+
+    [Fact]
+    public void ComputeMovePlan_NoExistingFile_DoesNotCopy()
+    {
+        var plan = IconSyncMath.ComputeMovePlan(Array.Empty<string>(), @"D:\Store2\a.lnk");
+
+        Assert.False(plan.NeedsCopy);
+        Assert.Empty(plan.PathsToDelete);
+    }
+
+    [Fact]
+    public void SelectUndoBatchIndexes_OneBatch_RestoresWholeBatch()
+    {
+        // 一次批量删除 15 个：15 条共享批次号，Ctrl+Z 应一次全部恢复
+        var batchIds = Enumerable.Repeat<string?>("batch-A", 15).ToList();
+
+        var indexes = IconSyncMath.SelectUndoBatchIndexes(batchIds);
+
+        Assert.Equal(Enumerable.Range(0, 15), indexes);
+    }
+
+    [Fact]
+    public void SelectUndoBatchIndexes_MultipleBatches_RestoresOnlyTopBatch()
+    {
+        var batchIds = new string?[] { "old-1", "old-1", "batch-B", "batch-B", "batch-B" };
+
+        var indexes = IconSyncMath.SelectUndoBatchIndexes(batchIds);
+
+        Assert.Equal(new[] { 2, 3, 4 }, indexes);
+    }
+
+    [Fact]
+    public void SelectUndoBatchIndexes_LegacyNoBatchId_RestoresOnlyTopOne()
+    {
+        // 旧版撤销记录没有批次号，保持原来的“一次撤销一个”行为
+        var batchIds = new string?[] { null, "", null };
+
+        var indexes = IconSyncMath.SelectUndoBatchIndexes(batchIds);
+
+        Assert.Equal(new[] { 2 }, indexes);
+    }
+
+    [Fact]
+    public void SelectUndoBatchIndexes_EmptyStack_ReturnsEmpty()
+    {
+        Assert.Empty(IconSyncMath.SelectUndoBatchIndexes(Array.Empty<string?>()));
+    }
 }

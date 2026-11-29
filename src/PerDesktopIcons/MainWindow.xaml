@@ -23,6 +23,18 @@
             <TextBlock x:Name="CurrentDesktopText" Text="当前桌面：-" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <TextBlock x:Name="SupportStatusText" Text="系统支持检测中…" FontSize="12" TextWrapping="Wrap"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                <TextBlock x:Name="VersionText" Text="版本：-" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="UpdateStatusText" Text="" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdateButton_Click"
+                        Padding="10,2" FontSize="12" />
+                <Button x:Name="InstallUpdateButton" Content="下载并安装" Click="InstallUpdateButton_Click"
+                        Padding="10,2" FontSize="12" IsEnabled="False" />
+            </StackPanel>
+            <ProgressBar x:Name="UpdateProgressBar" Height="3" Minimum="0" Maximum="100" Value="0"
+                         IsIndeterminate="False" Visibility="Collapsed" />
         </StackPanel>
 
         <TabView Grid.Row="1" x:Name="MainTabView" IsAddTabButtonVisible="False" TabWidthMode="Equal">
@@ -40,6 +52,9 @@
                         <Button x:Name="UpButton" Content="上移" Click="UpButton_Click" />
                         <Button x:Name="DownButton" Content="下移" Click="DownButton_Click" />
                         <Button x:Name="RefreshButton" Content="刷新" Click="RefreshButton_Click" />
+                        <ComboBox x:Name="MoveTargetCombo" Width="120"
+                                  PlaceholderText="目标桌面" />
+                        <Button x:Name="MoveToDesktopButton" Content="移到该桌面" Click="MoveToDesktopButton_Click" />
                     </StackPanel>
 
                     <Grid Grid.Row="1" ColumnSpacing="18">
@@ -121,6 +136,9 @@
 
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
                         <Button x:Name="AddFromLibraryButton" Content="添加选中到当前桌面" Click="AddFromLibraryButton_Click" />
+                        <ComboBox x:Name="LibraryMoveTargetCombo" Width="120"
+                                  PlaceholderText="目标桌面" />
+                        <Button x:Name="LibraryMoveToDesktopButton" Content="移到该桌面" Click="LibraryMoveToDesktopButton_Click" />
                         <Button x:Name="SelectAllLibraryButton" Content="全选" Click="SelectAllLibraryButton_Click" />
                         <TextBlock x:Name="LibraryCountText" Text="共 0 项" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

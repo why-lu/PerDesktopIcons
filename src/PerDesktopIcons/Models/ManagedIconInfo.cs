@@ -14,6 +14,12 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>不含“（公共）”后缀的真实文件名，供移动等操作使用。</summary>
+    public string FileName { get; set; } = string.Empty;
+
+    /// <summary>图标来源：true 为公共桌面，false 为用户桌面。</summary>
+    public bool IsPublic { get; set; }
+
     /// <summary>可用于拖放的真实文件路径。</summary>
     public string SourcePath { get; set; } = string.Empty;
 
