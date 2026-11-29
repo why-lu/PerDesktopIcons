@@ -14,7 +14,16 @@ public sealed class DesktopIconLayout
     private const int SWC_DESKTOP = 8;
     private const int SWFO_NEEDDISPATCH = 1;
     private static readonly Guid SID_STopLevelBrowser = new("4c96be40-915c-11cf-99d3-00aa004ae837");
-    private const int SVSI_POSITIONITEM = 0x00000020;
+    private const int SVSI_POSITIONITEM = 0x00000080;
+
+    /// <summary>
+    /// 桌面上的 Shell 虚拟项（非真实文件），本工具永不读写它们的位置。
+    /// GetPath 对这些项返回 null，这里再显式列一次作为双保险。
+    /// </summary>
+    private static readonly HashSet<string> VirtualItems = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "此电脑", "This PC", "我的电脑", "回收站", "Recycle Bin", "Network", "网络",
+    };
 
     [ComImport]
     [Guid("6D5140C1-7436-11CE-8034-00AA006009FA")]
@@ -126,10 +135,15 @@ public sealed class DesktopIconLayout
                 var path = GetPath(pidl);
                 if (path is null)
                 {
+                    continue; // 虚拟项（此电脑/回收站等）没有文件系统路径，跳过
+                }
+                var name = Path.GetFileName(path);
+                if (VirtualItems.Contains(name))
+                {
                     continue;
                 }
                 view.GetItemPosition(pidl, out var pt);
-                result[Path.GetFileName(path)] = pt;
+                result[name] = pt;
             }
         }
         catch (Exception ex)
@@ -173,6 +187,69 @@ public sealed class DesktopIconLayout
             System.Diagnostics.Debug.WriteLine($"设置图标位置失败：{ex.Message}");
         }
         return false;
+    }
+
+    /// <summary>
+    /// 一次性把多个图标移动到各自目标位置。相比逐个调用 SetPosition，
+    /// 批量提交可避免 Shell 在每次调用后重排导致的连锁错位。
+    /// 返回实际找到并设置的图标数量。
+    /// </summary>
+    public int SetPositions(IReadOnlyList<(string Name, int X, int Y)> items)
+    {
+        if (items.Count == 0)
+        {
+            return 0;
+        }
+        var view = GetDesktopFolderView();
+        if (view is null)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var wanted = new Dictionary<string, (int X, int Y)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in items)
+            {
+                wanted[item.Name] = (item.X, item.Y);
+            }
+
+            var pidls = new List<IntPtr>();
+            var points = new List<NativeMethods.POINT>();
+            var count = view.ItemCount(0);
+            for (var i = 0; i < count; i++)
+            {
+                var pidl = view.Item(i);
+                if (pidl == IntPtr.Zero)
+                {
+                    continue;
+                }
+                var path = GetPath(pidl);
+                if (path is null)
+                {
+                    continue;
+                }
+                var name = Path.GetFileName(path);
+                if (!wanted.TryGetValue(name, out var target))
+                {
+                    continue;
+                }
+                pidls.Add(pidl);
+                points.Add(new NativeMethods.POINT(target.X, target.Y));
+            }
+
+            if (pidls.Count == 0)
+            {
+                return 0;
+            }
+            view.SelectAndPositionItems(pidls.Count, pidls.ToArray(), points.ToArray(), SVSI_POSITIONITEM);
+            return pidls.Count;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"批量设置图标位置失败：{ex.Message}");
+            return 0;
+        }
     }
 
     /// <summary>通知 Explorer 刷新桌面图标。</summary>

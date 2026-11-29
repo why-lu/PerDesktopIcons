@@ -25,11 +25,19 @@ public sealed class AppConfig
     /// <summary>动作 -&gt; 虚拟键码（RegisterHotKey 使用）。</summary>
     public Dictionary<string, int> Hotkeys { get; set; } = new();
 
-    /// <summary>A2 模式：每个桌面管理的图标文件名（相对于桌面文件夹）。</summary>
+    /// <summary>A2 模式：每个桌面管理的用户桌面图标文件名。</summary>
     public Dictionary<string, List<string>> DesktopIconSets { get; set; } = new();
+
+    /// <summary>A2 模式：每个桌面管理的公共桌面图标文件名。</summary>
+    public Dictionary<string, List<string>> PublicDesktopIconSets { get; set; } = new();
 
     /// <summary>A2 模式：每个桌面、每个图标的保存位置（虚拟屏幕像素）。</summary>
     public Dictionary<string, Dictionary<string, IconPosition>> IconPositions { get; set; } = new();
+
+    /// <summary>
+    /// A2 模式：每个图标的稳定槽位（0 起）。新图标追加到末尾，不重排已有图标。
+    /// </summary>
+    public Dictionary<string, Dictionary<string, int>> IconSlots { get; set; } = new();
 
     /// <summary>A2 模式：首次启用时的桌面，退出时恢复它，避免留下改动。</summary>
     public string BaselineDesktopKey { get; set; } = string.Empty;
