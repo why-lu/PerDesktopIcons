@@ -32,8 +32,16 @@ public sealed class AppHost
         Tray.RequestExit += Exit;
     }
 
-    public void OpenSettings()
+    public async void OpenSettings()
     {
+        // 关键：先强制同步图标服务到系统当前桌面，再显示设置窗口。
+        // 管理员进程常收不到虚拟桌面 COM 通知，5 秒轮询有延迟，
+        // 不同步就打开会显示上一个桌面的图标，与真实桌面不一致。
+        if (Icons is not null)
+        {
+            await Icons.EnsureSyncedAsync();
+        }
+
         if (_settingsWindow is null)
         {
             _settingsWindow = new MainWindow();
@@ -42,7 +50,7 @@ public sealed class AppHost
         else
         {
             // 窗口此前创建时可能在别的虚拟桌面；管理员进程窗口不会自动跟随系统切换，
-            // 每次打开都强制移到当前桌面并刷新状态，避免“在桌面二打开却显示桌面一”。
+            // 每次打开都强制移到当前桌面。
             try
             {
                 var hwnd = WindowNative.GetWindowHandle(_settingsWindow);

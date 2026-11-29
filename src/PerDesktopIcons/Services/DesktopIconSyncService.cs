@@ -39,6 +39,7 @@ public sealed class DesktopIconSyncService : IDisposable
     }
     private static readonly string UndoRoot = @"D:\PerDesktopIcons\Undo";
     private readonly List<UndoEntry> _undoStack = new();
+    private readonly SessionJournal _journal;
     private Timer? _scanTimer;
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
@@ -56,6 +57,11 @@ public sealed class DesktopIconSyncService : IDisposable
         UserDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         PublicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
         Directory.CreateDirectory(StoreRoot);
+        _journal = new SessionJournal(config.ConfigDirectory);
+
+        // 崩溃恢复：上次进程被强制结束时 Dispose 不执行，图标可能滞留在分组文件夹。
+        // 必须在启动 watcher 之前恢复，避免恢复过程触发文件监听误判归属。
+        RecoverFromCrashIfNeeded();
 
         _currentKey = _desktops.CurrentKey;
         if (!_config.Current.DesktopIconSets.ContainsKey(_currentKey))
@@ -84,8 +90,76 @@ public sealed class DesktopIconSyncService : IDisposable
 
         _desktops.CurrentChanged += OnDesktopChanged;
 
+        // 本次启动进入稳定运行状态
+        _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
+
         // 启动时补登记此前直接加入桌面、尚未归属的文件。
         AdoptNewDesktopFiles();
+    }
+
+    // ---------------------------------------------------------------- 崩溃恢复
+
+    /// <summary>
+    /// 启动时检测上次是否异常退出（journal 文件还在 = 上次没走正常 Dispose），
+    /// 并把当时涉及的桌面图标从分组文件夹移回真实桌面，避免图标"消失"。
+    /// </summary>
+    private void RecoverFromCrashIfNeeded()
+    {
+        var last = _journal.Read();
+        if (last is null)
+        {
+            // 首次运行或上次正常退出，无需恢复
+            return;
+        }
+
+        var (currentKey, targetKey, phase, _) = last.Value;
+        System.Diagnostics.Debug.WriteLine(
+            $"检测到上次异常退出：phase={phase} current={currentKey[..Math.Min(8, currentKey.Length)]}");
+
+        // 把切换涉及的桌面图标都移回真实桌面（幂等：目标已存在则跳过）
+        var keys = new[] { currentKey, targetKey }
+            .Where(k => !string.IsNullOrEmpty(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
+        {
+            RestoreIconsToDesktop(key);
+        }
+        // 恢复后清掉旧日志，下面会写本次的 Running 状态
+        _journal.Clear();
+    }
+
+    /// <summary>把某个桌面的图标从分组文件夹复制回真实桌面（不覆盖已有文件）。</summary>
+    private void RestoreIconsToDesktop(string key)
+    {
+        foreach (var source in new[] { DesktopSource.User, DesktopSource.Public })
+        {
+            var names = source == DesktopSource.User
+                ? _config.Current.DesktopIconSets.GetValueOrDefault(key, new List<string>())
+                : _config.Current.PublicDesktopIconSets.GetValueOrDefault(key, new List<string>());
+            var folder = FolderFor(key, source);
+            var realDesktop = source == DesktopSource.User ? UserDesktop : PublicDesktop;
+            if (!Directory.Exists(folder))
+            {
+                continue;
+            }
+            foreach (var name in names)
+            {
+                try
+                {
+                    var stored = Path.Combine(folder, name);
+                    var target = Path.Combine(realDesktop, name);
+                    if (File.Exists(stored) && !File.Exists(target))
+                    {
+                        File.Move(stored, target);
+                        System.Diagnostics.Debug.WriteLine($"崩溃恢复：{name} 已移回桌面");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"崩溃恢复 {name} 失败：{ex.Message}");
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- 实时同步
@@ -550,44 +624,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private async void SwitchTo(string targetKey)
     {
-        if (_disposed || targetKey == _currentKey || _switching)
-        {
-            return;
-        }
-        AdoptNewDesktopFiles();
-        _switching = true;
-        try
-        {
-            SavePositions(_currentKey);
-            MoveOut(_currentKey);
-            EnsureFolder(targetKey, DesktopSource.User);
-            EnsureFolder(targetKey, DesktopSource.Public);
-            SetFor(targetKey, DesktopSource.User);
-            SetFor(targetKey, DesktopSource.Public);
-            if (IsVisible)
-            {
-                MoveIn(targetKey);
-            }
-            DesktopIconLayout.Refresh();
-            await Task.Delay(800); // 等 Explorer 建立新的桌面项
-            if (IsVisible)
-            {
-                await ApplyPositions(targetKey);
-            }
-            _currentKey = targetKey;
-            // 冷却期开始：3 秒内不保存位置（Explorer 仍可能在异步重排，
-            // 此时保存会把默认槽位当成真实布局存下来，导致切换后乱序）。
-            _lastSwitchAt = DateTime.UtcNow;
-            _config.Save();
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"切换桌面图标失败：{ex.Message}");
-        }
-        finally
-        {
-            _switching = false;
-        }
+        await SwitchToAsync(targetKey);
     }
 
     // ---------------------------------------------------------------- 对外接口
@@ -664,6 +701,70 @@ public sealed class DesktopIconSyncService : IDisposable
             }
         }
         return string.Empty;
+    }
+
+    /// <summary>
+    /// 强制把内部状态同步到系统当前虚拟桌面（供设置窗口打开时调用）。
+    /// 管理员进程常收不到 COM 切换通知，轮询又有延迟，导致设置窗口可能显示上一个桌面的图标。
+    /// 返回同步后稳定的桌面 key。
+    /// </summary>
+    public async Task<string> EnsureSyncedAsync()
+    {
+        if (_disposed)
+        {
+            return _currentKey;
+        }
+        var actual = _desktops.CurrentKey;
+        if (!string.IsNullOrEmpty(actual) && actual != _currentKey && !_switching)
+        {
+            System.Diagnostics.Debug.WriteLine($"打开设置时强制同步桌面：{_currentKey[..8]} -> {actual[..8]}");
+            await SwitchToAsync(actual);
+        }
+        return _currentKey;
+    }
+
+    /// <summary>切换桌面的可等待版本（SwitchTo 的 async void 包装改为返回 Task）。</summary>
+    private async Task SwitchToAsync(string targetKey)
+    {
+        if (_disposed || targetKey == _currentKey || _switching)
+        {
+            return;
+        }
+        AdoptNewDesktopFiles();
+        _switching = true;
+        _journal.Write(_currentKey, targetKey, SessionJournal.Phase.SwitchingOut);
+        try
+        {
+            SavePositions(_currentKey);
+            MoveOut(_currentKey);
+            _journal.Write(_currentKey, targetKey, SessionJournal.Phase.SwitchingIn);
+            EnsureFolder(targetKey, DesktopSource.User);
+            EnsureFolder(targetKey, DesktopSource.Public);
+            SetFor(targetKey, DesktopSource.User);
+            SetFor(targetKey, DesktopSource.Public);
+            if (IsVisible)
+            {
+                MoveIn(targetKey);
+            }
+            DesktopIconLayout.Refresh();
+            await Task.Delay(800);
+            if (IsVisible)
+            {
+                await ApplyPositions(targetKey);
+            }
+            _currentKey = targetKey;
+            _lastSwitchAt = DateTime.UtcNow;
+            _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
+            _config.Save();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"同步桌面失败：{ex.Message}");
+        }
+        finally
+        {
+            _switching = false;
+        }
     }
 
     /// <summary>当前桌面的图标（公共桌面的带“（公共）”后缀以便区分）。</summary>
@@ -964,5 +1065,7 @@ public sealed class DesktopIconSyncService : IDisposable
             DesktopIconLayout.Refresh();
         }
         _config.Save();
+        // 正常退出：清除日志，下次启动就知道无需崩溃恢复
+        _journal.Clear();
     }
 }
