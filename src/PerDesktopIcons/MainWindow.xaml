@@ -147,7 +147,9 @@
             </TabViewItem>
 
             <TabViewItem Header="桌面壁纸" IsClosable="False">
-                <Grid Padding="4,10,4,4">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Padding="4,10,4,4">
+                <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -244,6 +246,7 @@
                         </Border>
                     </StackPanel>
                 </Grid>
+                </ScrollViewer>
             </TabViewItem>
         </TabView>
     </Grid>
