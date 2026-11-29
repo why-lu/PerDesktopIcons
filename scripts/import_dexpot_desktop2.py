@@ -6,13 +6,13 @@ r"""
 来源：D:\Tools\dexpot\icons.dxi 的 [Icons2] 段
 计划：docs/Dexpot桌面二导入计划.md
 
-注意：本机 pylnk3 对"中文路径的文件"生成 .lnk 有 bug（会截断到父目录），
-因此这类目标改用 .url 的 file:// 格式（百分号编码），Windows 原生支持。
-英文/数字路径的 .lnk 用 pylnk3.for_file 正常。
+注意：本机 pylnk3 对"中文路径的文件"直接生成 .lnk 有 bug（会截断到父目录），
+file:// 格式的 .url 实测也打不开。最终方案：这类目标用 explorer.exe 作快捷方式目标
+（纯英文路径，避开 bug），把中文文件路径放在 arguments 参数里，由 Explorer 打开。
+图标仍用 icon_file 指向真实文件。
 """
 import os
 import sys
-from urllib.parse import quote
 
 sys.path.insert(0, r'D:\Tools\pylnk3')
 import pylnk3
@@ -30,8 +30,8 @@ LINKS = {
     'Yakit': r'D:\CTF\tools\Yakit.bat',
 }
 
-# .url 快捷方式：目标路径含中文（pylnk3 .lnk 不可靠，用 file:// 编码）
-FILE_URLS = {
+# explorer.exe 参数方式：目标路径含中文（.lnk 直接指向中文路径有 bug）
+EXPLORER_LINKS = {
     'ffuf 爆破助手': r'D:\CTF\tools\ffuf 爆破助手.bat',
     'Writeup模版.md': r'D:\CTF\资料\Writeup模版.md',
     '图片隐写工具清单.html': r'D:\CTF\stego\图片隐写工具清单.html',
@@ -71,6 +71,25 @@ def make_lnk(name, target):
         print(f'FAIL {name}: {ex}')
 
 
+def make_explorer_lnk(name, target):
+    """中文路径目标：用 explorer.exe 打开，路径放参数里（避开 pylnk3 中文 bug）。"""
+    if not os.path.exists(target):
+        print(f'SKIP {name}: 目标不存在')
+        return
+    path = unique_path(name, '.lnk')
+    try:
+        pylnk3.for_file(r'C://Windows//explorer.exe', path,
+                        arguments=f'"{target}"', description=name,
+                        icon_file=target)
+        # 验证：目标应是 explorer.exe，参数里的文件应存在
+        lnk = pylnk3.parse(path)
+        arg_path = lnk.arguments.strip('"')
+        ok = lnk.path.lower().endswith('explorer.exe') and os.path.exists(arg_path)
+        print(('OK  ' if ok else 'BAD '), os.path.basename(path), '->', arg_path)
+    except Exception as ex:
+        print(f'FAIL {name}: {ex}')
+
+
 def make_url(name, url):
     path = unique_path(name, '.url')
     content = f'[InternetShortcut]\r\nURL={url}\r\nIconIndex=0\r\n'
@@ -83,12 +102,8 @@ def main():
     print('=== 从 Dexpot 桌面二重建 CTF 图标 ===')
     for name, target in LINKS.items():
         make_lnk(name, target)
-    for name, target in FILE_URLS.items():
-        if os.path.exists(target):
-            file_url = 'file:///' + quote(target.replace('\\', '/'), safe='/:')
-            make_url(name, file_url)
-        else:
-            print(f'SKIP {name}: 目标不存在')
+    for name, target in EXPLORER_LINKS.items():
+        make_explorer_lnk(name, target)
     for name, url in WEB_URLS.items():
         make_url(name, url)
     print('=== 完成 ===')
