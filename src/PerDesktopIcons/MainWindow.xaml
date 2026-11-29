@@ -78,9 +78,8 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <Button x:Name="AddFromLibraryButton" Content="加入当前桌面" Click="AddFromLibraryButton_Click" HorizontalAlignment="Stretch" />
                 <ListView x:Name="LibraryList" Height="260"
-                          CanDragItems="True"
-                          DragItemsStarting="LibraryList_DragItemsStarting"
                           SelectionMode="Single"
+                          PointerPressed="LibraryList_PointerPressed"
                           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                           BorderThickness="1">
                     <ListView.ItemTemplate>

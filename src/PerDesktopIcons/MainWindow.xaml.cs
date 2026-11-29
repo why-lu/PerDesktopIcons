@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
     private readonly ObservableCollection<ManagedIconInfo> _library = new();
     private readonly Dictionary<string, StorageFile> _fileCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Guid> _desktopIds = new();
+    private readonly IntPtr _hwnd;
     private bool _loading = true;
 
     public MainWindow()
@@ -27,6 +28,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
 
         var hwnd = WindowNative.GetWindowHandle(this);
+        _hwnd = hwnd;
         var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Resize(new Windows.Graphics.SizeInt32(960, 680));
@@ -104,20 +106,39 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 从图标库拖出：直接用预缓存的 StorageFile（无异步），
-    /// 用户拖到真实桌面后由 Explorer 创建文件副本，随后被实时监听纳入当前桌面。
+    /// 鼠标在图标库项上按下时，用 Win32 原生 SHDoDragDrop 把文件以 CF_HDROP 拖出到 Explorer 桌面。
+    /// 这是 Explorer 原生支持的格式，绕过 WinUI DataPackage 跨进程拖放不可靠的问题。
+    /// 调用会阻塞到用户放开鼠标；放到桌面后由实时监听纳入当前桌面。
     /// </summary>
-    private void LibraryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    private void LibraryList_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (e.Items.FirstOrDefault() is not ManagedIconInfo info ||
-            string.IsNullOrEmpty(info.Name) ||
-            !_fileCache.TryGetValue(info.Name, out var file))
+        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
         {
-            e.Cancel = true;
             return;
         }
-        e.Data.SetStorageItems(new[] { file });
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
+        var point = e.GetCurrentPoint(LibraryList);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+        // 找到鼠标下的图标库项
+        var element = e.OriginalSource as Microsoft.UI.Xaml.DependencyObject;
+        ManagedIconInfo? info = null;
+        while (element is not null)
+        {
+            if (element is Microsoft.UI.Xaml.FrameworkElement fe && fe.DataContext is ManagedIconInfo mi)
+            {
+                info = mi;
+                break;
+            }
+            element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element);
+        }
+        if (info is null || string.IsNullOrWhiteSpace(info.SourcePath) ||
+            !System.IO.File.Exists(info.SourcePath))
+        {
+            return;
+        }
+        ShellDragDrop.DragFiles(_hwnd, new[] { info.SourcePath });
     }
 
     /// <summary>
