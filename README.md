@@ -1,84 +1,83 @@
 # PerDesktopIcons
 
-让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**，切换桌面时图标自动更换，位置与顺序保持不变。
+让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**——切换桌面时图标自动更换，位置与顺序保持不变。类似 Dexpot 的"每桌面不同图标"功能。
 
-- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署。
-- 图标模式：**A2 原生桌面图标**（Dexpot 思路）——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动。
-- 位置还原：通过 Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原每个图标坐标；失败时退化为固定网格顺序。
-- 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测。
-- 只参考 Dexpot 的**功能行为**；Dexpot 为闭源软件，本项目不包含也不复制其任何代码。
+- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署
+- 图标模式：**原生桌面图标**——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动
+- 位置还原：Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原坐标，批量提交 + 回读校验
+- 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测
+- Dexpot 是闭源软件，本项目**只参考其功能行为**，不包含也不复制其任何代码
 
-## 重要：备份与回滚
-
-启用 A2 前已完整备份桌面（逐文件 SHA-256 校验通过）：
-
-- 备份位置：`D:\PerDesktopIcons_Backup\Desktop_20261129_1112\`
-- 内容：用户桌面 24 项 + 公共桌面 6 项，共 297 MB
-- 恢复方法：把备份里的 `UserDesktop\*` 复制回 `C:\Users\LENOVO\Desktop\`，`PublicDesktop\*` 复制回 `C:\Users\Public\Desktop\`
-
-最新备份：`D:\PerDesktopIcons_Backup\Desktop_20261129_1147\`（纳入公共桌面管理前）。
-
-程序同时管理**用户桌面**和**公共桌面** `C:\Users\Public\Desktop`；“此电脑 / 回收站 / 网络”等 Shell 虚拟项不是文件，永不改动。退出程序时会把最初的桌面图标恢复回去。
-
-**注意**：公共桌面 `C:\Users\Public\Desktop` 只有管理员可写，因此程序在 `app.manifest` 中声明了 `requireAdministrator`，启动时会弹 UAC。请点“是”，否则公共桌面图标无法随桌面切换移入/移回。
+> **风险提示**：项目依赖 Windows 未公开的虚拟桌面 COM 接口。系统大版本更新后可能失效，届时需升级依赖库。使用前请阅读下方"备份与回滚"。
 
 ## 功能
 
-- [x] 托盘常驻、全局热键切换虚拟桌面（Ctrl+Alt+1~4 / ← / →）
-- [x] 每个桌面独立图标集合，切换桌面自动换图标
-- [x] 保存并还原每个桌面图标的坐标/顺序（Explorer 原生图标）
-- [x] 设置窗口添加 `.lnk` / `.exe`（`.exe` 自动生成快捷方式）、删除、上下调整顺序
-- [x] Ctrl+Alt+S 显示/隐藏当前桌面图标
-- [x] 误删图标可撤销：设置窗口“撤销删除 (Ctrl+Z)”按钮或 Ctrl+Z（删除时自动备份到 `D:\PerDesktopIcons\Undo`，撤销记录持久化，重启后仍可撤销；超过 7 天的备份自动清理）
-- [x] 开机自启开关：设置窗口“桌面管理”页（写 HKCU Run 项，不影响系统配置）
-- [x] 托盘右键“切换桌面”子菜单，直接切换到桌面 1/2/3（当前桌面带勾选标记）
-- [x] 实时自动同步：往桌面拖入/新建文件，约 1 秒内自动归入当前桌面（5 秒定时兜底）
-- [x] 图标库：独立分页，汇总所有被管理的图标，用 `SHGetFileInfo` 显示**文件的真实图标**（含 .lnk/.url/.exe 及快捷方式箭头）；支持多选，选中后点“加入当前桌面”批量复制过去
-- [x] 公共桌面图标纳入管理（需管理员权限）
-- [x] 关闭设置窗口只隐藏窗口，程序继续在托盘运行；仅托盘菜单“退出”结束进程
-- [x] 运行日志（可选开关，写 `%LOCALAPPDATA%\PerDesktopIcons\app.log`，超过 1MB 自动轮转）
-- [x] 核心布局逻辑单元测试（16 个用例，`dotnet test tests/PerDesktopIcons.Tests`）
-- [ ] 每桌面壁纸（计划中）
-- [x] ~~MSIX 打包与签名~~ —— **决定不做**：MSIX 应用不能以管理员权限运行，而本项目必须提权才能管理公共桌面 `C:\Users\Public\Desktop`。为保留公共桌面功能，继续采用未打包部署（启动弹 UAC 是预期行为）。
+**桌面图标**
+- [x] 托盘常驻，全局热键切换桌面（Ctrl+Alt+1~4 / ← / →），Ctrl+Alt+S 显示/隐藏图标
+- [x] 每个虚拟桌面独立图标集合，切换自动换图标并还原位置/顺序
+- [x] 用户桌面 + 公共桌面图标都纳入管理（"此电脑/回收站"等虚拟项不动）
+- [x] 拖入/新建文件到桌面自动归入当前桌面（文件系统监听 + 定时兜底）
+- [x] 图标库：汇总所有被管理图标，显示真实文件图标，多选批量加入当前桌面
+- [x] 误删撤销："撤销删除"按钮或 Ctrl+Z（备份到 `D:\PerDesktopIcons\Undo`，重启后仍可撤销，7 天自动清理）
+- [x] 设置窗口多选删除、上移/下移排版、开机自启开关、托盘快速切桌面、运行日志开关
 
-## 目录结构
+**每桌面壁纸**
+- [x] 每个虚拟桌面可设不同壁纸（自选自选图片或系统自带壁纸，带缩略图），切换时自动换
+- [x] Wallpaper Engine 集成：检测安装状态、WE 壁纸库带缩略图、按桌面绑定 WE 壁纸、切换时通过官方 CLI 同步
+- [x] 程序退出时自动恢复原壁纸，不留痕迹
 
-```
-src/PerDesktopIcons/
-  App.xaml(.cs)         WinUI 应用入口
-  MainWindow.xaml(.cs)  设置窗口
-  Models/               配置模型（含 IconPosition）
-  Services/
-    AppHost.cs                 总装配
-    ConfigService.cs           %LOCALAPPDATA%\PerDesktopIcons\config.json
-    DesktopService.cs          虚拟桌面封装 + 官方 IVirtualDesktopManager
-    DesktopIconSyncService.cs  A2：按桌面移动图标文件
-    DesktopIconLayout.cs       IFolderView 读写桌面图标位置
-    TrayHost.cs                托盘 + 全局热键
-    DesktopOverlay.cs          旧版 A1 覆盖层实现（保留备用，当前不启用）
-  Native/NativeMethods.cs      Win32 P/Invoke
-```
+**其他**
+- [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
+- [x] 核心布局逻辑单元测试（16 个用例）
 
-图标分组文件夹：`D:\PerDesktopIcons\DesktopIcons\<桌面GUID>\User\` 与 `\Public\`（按来源分开，避免同名冲突）
+## 安装与运行
 
-## 环境与构建
+**环境要求**
+- Windows 11 64 位（推荐 22H2+；Win10 支持未经验证）
+- .NET SDK 8 或更高（项目当前用 net8.0-windows10.0.26100.0）
+- Windows 11 SDK 10.0.26100（或调整 csproj 的 TargetFramework 到本机已有版本）
+- Visual Studio 2026/2022（可选，命令行也行）
 
-- Visual Studio 2026（已验证 18.12.1）或 .NET SDK 8+/11+
-- Windows 11 SDK 10.0.26100.9457（已安装到 `D:\Windows Kits\10\`）
-- Windows 11 64 位
-
+**构建**
 ```bash
 dotnet restore src/PerDesktopIcons/PerDesktopIcons.csproj
-dotnet build src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug
-dotnet run --project src/PerDesktopIcons/PerDesktopIcons.csproj
+dotnet build  src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug
+dotnet run    --project src/PerDesktopIcons/PerDesktopIcons.csproj
 ```
+
+**运行**
+- 程序以管理员身份启动（公共桌面 `C:\Users\Public\Desktop` 只有管理员可写），UAC 弹窗请点"是"
+- 启动后无主窗口，托盘出现图标；双击托盘或右键 → "设置…" 打开设置窗口
+- 关闭设置窗口程序仍在托盘运行；"退出"请用托盘菜单
+
+**测试**
+```bash
+dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
+```
+
+## 备份与回滚
+
+程序首次管理桌面图标前，请**自行备份桌面**（本仓库不含你的个人数据）：
+- 用户桌面：`%USERPROFILE%\Desktop\`
+- 公共桌面：`C:\Users\Public\Desktop\`
+
+程序退出时会把初始桌面图标恢复回去；误删可通过 Ctrl+Z 撤销。若程序被强制结束，下次启动会根据会话日志自动归位图标。
+
+## 工作原理
+
+1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到 `D:\PerDesktopIcons\DesktopIcons\<桌面GUID>\User|Public\`
+2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件；管理员进程收不到通知时用 5 秒轮询兜底
+3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置；因 Explorer 会异步重排，设置后回读校验并重试到连续两轮无差异
+4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper`
+5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
 
 ## 已知限制
 
-- Windows 没有公开的虚拟桌面管理 API；枚举/切换依赖未公开 COM 接口，系统大版本更新后可能需要升级 `Slions.VirtualDesktop`。
-- 本工具不会自动创建或删除系统虚拟桌面；只接管已存在的桌面。
-- 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；图标位置用 Shell 接口还原，若系统不支持则退化为固定网格。
-- 未打包应用不会自动开机自启；开机自启 UI 会在后续版本提供。
+- Windows 未公开虚拟桌面管理 API；枚举/切换依赖内部 COM，系统大版本更新后可能需要升级 `Slions.VirtualDesktop`
+- 不自动创建/删除系统虚拟桌面，只接管已存在的桌面
+- 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；壁纸切换最多约 5 秒生效
+- 公共桌面需要管理员权限，因此 MSIX 打包不可行（MSIX 应用不能提权）
+- 设置窗口打开时的强制同步会等待桌面切换完成（约 1 秒）
 
 ## 第三方依赖与许可证
 
@@ -89,4 +88,4 @@ dotnet run --project src/PerDesktopIcons/PerDesktopIcons.csproj
 | Slions.VirtualDesktop | MIT | 虚拟桌面枚举/切换/事件 |
 | Dexpot | 专有软件（仅功能参考） | 未使用其代码 |
 
-本项目源码采用 MIT 许可证。
+本项目源码采用 [MIT 许可证](LICENSE)。
