@@ -114,23 +114,6 @@ public sealed partial class MainWindow : Window
     /// 调用会阻塞到用户放开鼠标；放到桌面后由实时监听纳入当前桌面。
     /// </summary>
     /// <summary>
-    /// 图标库项开始拖动：用预缓存的 StorageFile 填充 DataPackage。
-    /// 拖到左侧“当前桌面图标”列表由 Drop 事件处理；拖到 Explorer 桌面由系统按 CF_HDROP 处理。
-    /// </summary>
-    private void LibraryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
-    {
-        if (e.Items.FirstOrDefault() is not ManagedIconInfo info ||
-            string.IsNullOrEmpty(info.Name) ||
-            !_fileCache.TryGetValue(info.Name, out var file))
-        {
-            e.Cancel = true;
-            return;
-        }
-        e.Data.SetStorageItems(new[] { file });
-        e.Data.RequestedOperation = DataPackageOperation.Copy;
-    }
-
-    /// <summary>
     /// 也支持把图标库项目拖进左侧“当前桌面图标”列表：直接调用服务加入当前桌面。
     /// </summary>
     private void IconsList_DragOver(object sender, DragEventArgs e)

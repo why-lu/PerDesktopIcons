@@ -64,31 +64,6 @@ public sealed class DesktopIconLayout
             int dwFlags);
     }
 
-    // IFolderView2 用于关闭/查询“自动排列图标”。
-    // 官方 vtable：IFolderView 的 18 个方法之后，SetCurrentFolderFlags 是第 19 个（索引 18）。
-    [ComImport]
-    [Guid("1af3a467-214f-4298-908e-06b03e0b39f9")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IFolderView2
-    {
-        // ---- IFolderView 的 18 个方法（用 gap 跳过）----
-        void _VtblGap_IFolderView_18();
-
-        // ---- IFolderView2 追加方法，从索引 18 开始 ----
-        void SetSortColumn(int iColumn);
-        void GetSortColumn(out int piColumn);
-        void SetSortColumnDirection(int iDirection);
-        void GetSortColumnDirection(out int piDirection);
-        void GetSortColumnPixel(out int piColumn);
-        void SetCurrentViewMode(uint viewMode);
-        void GetCurrentViewMode(out uint pViewMode);
-        void SetFolderFlags(uint dwFlags, uint dwMask);
-        void GetFolderFlags(out uint pdwFlags);
-        void SetCurrentFolderFlags(uint dwFlags, uint dwMask);
-        void GetCurrentFolderFlags(out uint pdwFlags);
-        void _VtblGap2_Rest();
-    }
-
     private static IFolderView? GetDesktopFolderView()
     {
         try
@@ -274,42 +249,6 @@ public sealed class DesktopIconLayout
         {
             System.Diagnostics.Debug.WriteLine($"批量设置图标位置失败：{ex.Message}");
             return 0;
-        }
-    }
-
-    private const uint FWF_AUTOARRANGE = 0x00000001;
-
-    /// <summary>
-    /// 关闭桌面的“自动排列图标”。自动排列开启时 Explorer 会忽略程序设置的坐标，
-    /// 导致跨虚拟桌面还原位置后乱序。用 IFolderView2::SetCurrentFolderFlags 只影响当前会话，
-    /// 不写注册表，异常时静默跳过。
-    /// </summary>
-    public void DisableAutoArrange()
-    {
-        try
-        {
-            var shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType is null) return;
-            dynamic shell = Activator.CreateInstance(shellType)!;
-            var windows = shell.Windows;
-            var hwnd = 0;
-            var dispatch = windows.FindWindowSW(
-                Type.Missing, Type.Missing, SWC_DESKTOP, ref hwnd, SWFO_NEEDDISPATCH);
-            if (dispatch is not IServiceProvider provider) return;
-            var browser = provider.QueryService(SID_STopLevelBrowser, typeof(IShellBrowser).GUID) as IShellBrowser;
-            var view = browser?.QueryActiveShellView() as IFolderView2;
-            if (view is null) return;
-            view.GetCurrentFolderFlags(out var flags);
-            if ((flags & FWF_AUTOARRANGE) != 0)
-            {
-                // dwMask 指定要修改的位：清除 AUTOARRANGE
-                view.SetCurrentFolderFlags(0, FWF_AUTOARRANGE);
-                System.Diagnostics.Debug.WriteLine("已关闭桌面自动排列图标");
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"关闭自动排列失败（不影响主功能）：{ex.Message}");
         }
     }
 

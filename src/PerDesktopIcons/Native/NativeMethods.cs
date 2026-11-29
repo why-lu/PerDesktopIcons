@@ -233,6 +233,13 @@ public static class NativeMethods
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
 
+    [DllImport("msimg32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AlphaBlend(
+        IntPtr hdcDest, int xoriginDest, int yoriginDest, int wDest, int hDest,
+        IntPtr hdcSrc, int xoriginSrc, int yoriginSrc, int wSrc, int hSrc,
+        BLENDFUNCTION pblend);
+
     [DllImport("user32.dll")]
     public static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
 

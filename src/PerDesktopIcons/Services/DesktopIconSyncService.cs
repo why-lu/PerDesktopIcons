@@ -59,8 +59,8 @@ public sealed class DesktopIconSyncService : IDisposable
         EnsureFolder(_currentKey, DesktopSource.User);
         EnsureFolder(_currentKey, DesktopSource.Public);
 
-        // 关闭“自动排列图标”，否则 Explorer 会忽略还原的坐标导致跨桌面乱序。
-        _layout.DisableAutoArrange();
+        // 注意：关闭“自动排列图标”的 IFolderView2 COM 调用会导致本机 WinUI XAML 崩溃，
+        // 已移除。图标坐标仍按保存值还原；若系统自动排列开启，需用户手动关闭以获得稳定位置。
 
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
         _scanTimer = new Timer(_ => TimerTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
