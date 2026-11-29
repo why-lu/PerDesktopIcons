@@ -1,5 +1,7 @@
 # PerDesktopIcons
 
+![PerDesktopIcons](assets/app-icon.png)
+
 让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**——切换桌面时图标自动更换，位置与顺序保持不变。类似 Dexpot 的"每桌面不同图标"功能。
 
 - 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署

@@ -53,8 +53,17 @@ public sealed class TrayHost : IDisposable
         RegisterHotKeys();
     }
 
+    private IntPtr _customIcon = IntPtr.Zero;
+
     private void AddTrayIcon()
     {
+        // 优先加载 exe 旁的自定义图标（Release 发布时随包携带），失败则用系统默认
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "app-icon.ico");
+        if (File.Exists(iconPath))
+        {
+            _customIcon = NativeMethods.LoadImageW(IntPtr.Zero, iconPath,
+                NativeMethods.IMAGE_ICON, 32, 32, NativeMethods.LR_LOADFROMFILE);
+        }
         var data = new NativeMethods.NOTIFYICONDATAW
         {
             cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
@@ -62,7 +71,9 @@ public sealed class TrayHost : IDisposable
             uID = 1,
             uFlags = NativeMethods.NIF_MESSAGE | NativeMethods.NIF_ICON | NativeMethods.NIF_TIP,
             uCallbackMessage = NativeMethods.WM_TRAYICON,
-            hIcon = NativeMethods.LoadIconW(IntPtr.Zero, new IntPtr(IDI_APPLICATION)),
+            hIcon = _customIcon != IntPtr.Zero
+                ? _customIcon
+                : NativeMethods.LoadIconW(IntPtr.Zero, new IntPtr(IDI_APPLICATION)),
             szTip = "PerDesktopIcons - 分桌面图标",
         };
         NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_ADD, ref data);
@@ -209,6 +220,10 @@ public sealed class TrayHost : IDisposable
             uID = 1,
         };
         NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_DELETE, ref data);
+        if (_customIcon != IntPtr.Zero)
+        {
+            NativeMethods.DestroyIcon(_customIcon);
+        }
 
         for (var id = 1; id <= 7; id++)
         {
