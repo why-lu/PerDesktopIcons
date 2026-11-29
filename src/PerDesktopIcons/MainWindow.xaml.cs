@@ -113,28 +113,21 @@ public sealed partial class MainWindow : Window
     /// 这是 Explorer 原生支持的格式，绕过 WinUI DataPackage 跨进程拖放不可靠的问题。
     /// 调用会阻塞到用户放开鼠标；放到桌面后由实时监听纳入当前桌面。
     /// </summary>
-    /// <summary>图标库项的图标上按下鼠标：直接触发原生拖放（DataContext 就是该项）。</summary>
-    private void LibraryItem_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    /// <summary>
+    /// 图标库项开始拖动：用预缓存的 StorageFile 填充 DataPackage。
+    /// 拖到左侧“当前桌面图标”列表由 Drop 事件处理；拖到 Explorer 桌面由系统按 CF_HDROP 处理。
+    /// </summary>
+    private void LibraryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
+        if (e.Items.FirstOrDefault() is not ManagedIconInfo info ||
+            string.IsNullOrEmpty(info.Name) ||
+            !_fileCache.TryGetValue(info.Name, out var file))
         {
+            e.Cancel = true;
             return;
         }
-        if (sender is Microsoft.UI.Xaml.FrameworkElement fe && fe.DataContext is ManagedIconInfo info)
-        {
-            TryStartNativeDrag(info);
-        }
-    }
-
-    private void TryStartNativeDrag(ManagedIconInfo info)
-    {
-        if (string.IsNullOrWhiteSpace(info.SourcePath) || !System.IO.File.Exists(info.SourcePath))
-        {
-            System.Diagnostics.Debug.WriteLine($"拖放跳过：路径无效 {info.Name} -> {info.SourcePath}");
-            return;
-        }
-        var ok = ShellDragDrop.DragFiles(_hwnd, new[] { info.SourcePath });
-        System.Diagnostics.Debug.WriteLine($"原生拖放 {info.Name}：结果={ok}");
+        e.Data.SetStorageItems(new[] { file });
+        e.Data.RequestedOperation = DataPackageOperation.Copy;
     }
 
     /// <summary>

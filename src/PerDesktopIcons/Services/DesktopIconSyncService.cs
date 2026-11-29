@@ -59,6 +59,9 @@ public sealed class DesktopIconSyncService : IDisposable
         EnsureFolder(_currentKey, DesktopSource.User);
         EnsureFolder(_currentKey, DesktopSource.Public);
 
+        // 关闭“自动排列图标”，否则 Explorer 会忽略还原的坐标导致跨桌面乱序。
+        _layout.DisableAutoArrange();
+
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
         _scanTimer = new Timer(_ => TimerTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         // 文件系统事件到来后延迟合并处理，等文件写入完成、Explorer 稳定。

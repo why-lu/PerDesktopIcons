@@ -79,12 +79,13 @@
                 <Button x:Name="AddFromLibraryButton" Content="加入当前桌面" Click="AddFromLibraryButton_Click" HorizontalAlignment="Stretch" />
                 <ListView x:Name="LibraryList" Height="260"
                           SelectionMode="Single"
+                          CanDragItems="True"
+                          DragItemsStarting="LibraryList_DragItemsStarting"
                           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                           BorderThickness="1">
                     <ListView.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10"
-                                        PointerPressed="LibraryItem_PointerPressed">
+                            <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10">
                                 <Image Source="{Binding Icon}" Width="32" Height="32"
                                        Stretch="Uniform" VerticalAlignment="Center" />
                                 <StackPanel Spacing="2" VerticalAlignment="Center">
