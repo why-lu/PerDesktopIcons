@@ -16,7 +16,11 @@
 - 内容：用户桌面 24 项 + 公共桌面 6 项，共 297 MB
 - 恢复方法：把备份里的 `UserDesktop\*` 复制回 `C:\Users\LENOVO\Desktop\`，`PublicDesktop\*` 复制回 `C:\Users\Public\Desktop\`
 
-程序**只管理用户桌面**，`C:\Users\Public\Desktop` 从不改动。退出程序时会把最初的桌面图标恢复回去。
+最新备份：`D:\PerDesktopIcons_Backup\Desktop_20261129_1147\`（纳入公共桌面管理前）。
+
+程序同时管理**用户桌面**和**公共桌面** `C:\Users\Public\Desktop`；“此电脑 / 回收站 / 网络”等 Shell 虚拟项不是文件，永不改动。退出程序时会把最初的桌面图标恢复回去。
+
+**注意**：公共桌面 `C:\Users\Public\Desktop` 只有管理员可写，因此程序在 `app.manifest` 中声明了 `requireAdministrator`，启动时会弹 UAC。请点“是”，否则公共桌面图标无法随桌面切换移入/移回。
 
 ## 功能
 
@@ -25,6 +29,10 @@
 - [x] 保存并还原每个桌面图标的坐标/顺序（Explorer 原生图标）
 - [x] 设置窗口添加 `.lnk` / `.exe`（`.exe` 自动生成快捷方式）、删除、上下调整顺序
 - [x] Ctrl+Alt+S 显示/隐藏当前桌面图标
+- [x] 实时自动同步：往桌面拖入/新建文件，约 1 秒内自动归入当前桌面（5 秒定时兜底）
+- [x] 图标库：设置窗口汇总所有被管理的图标；可直接从设置窗口拖到真实桌面，加入当前桌面
+- [x] 公共桌面图标纳入管理（需管理员权限）
+- [x] 关闭设置窗口只隐藏窗口，程序继续在托盘运行；仅托盘菜单“退出”结束进程
 - [ ] 每桌面壁纸、开机自启开关的 UI（计划中）
 - [ ] MSIX 打包与签名（计划中）
 
@@ -46,7 +54,7 @@ src/PerDesktopIcons/
   Native/NativeMethods.cs      Win32 P/Invoke
 ```
 
-图标分组文件夹：`D:\PerDesktopIcons\DesktopIcons\<桌面GUID>\`
+图标分组文件夹：`D:\PerDesktopIcons\DesktopIcons\<桌面GUID>\User\` 与 `\Public\`（按来源分开，避免同名冲突）
 
 ## 环境与构建
 
