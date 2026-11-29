@@ -36,16 +36,26 @@
                 <ColumnDefinition Width="260" />
             </Grid.ColumnDefinitions>
 
-            <ListView x:Name="IconsList" Grid.Column="0"
-                      SelectionMode="Single"
-                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                      BorderThickness="1">
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}" Padding="8,6" FontWeight="SemiBold" />
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+            <Grid Grid.Column="0" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <TextBlock Grid.Row="0" Text="当前桌面图标（可用上移/下移排版）" FontWeight="SemiBold" />
+                <TextBlock Grid.Row="1" Text="提示：在真实桌面上直接拖动图标，位置会被保存并在切换桌面后还原。"
+                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ListView x:Name="IconsList" Grid.Row="2"
+                          SelectionMode="Single"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" Padding="8,6" FontWeight="SemiBold" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
 
             <StackPanel Grid.Column="1" Spacing="14">
                 <TextBlock Text="虚拟桌面" FontWeight="SemiBold" />
@@ -58,11 +68,33 @@
                 </ListView>
 
                 <ToggleSwitch x:Name="OverlayToggle" Header="显示本桌面图标" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
+
+                <TextBlock Text="图标库" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Text="把这里的项目拖到真实桌面，即可加入当前桌面。"
+                           FontSize="12" TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ListView x:Name="LibraryList" Height="230"
+                          CanDragItems="True"
+                          DragItemsStarting="LibraryList_DragItemsStarting"
+                          SelectionMode="Single"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Padding="6,5" Spacing="2">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                    <Run Text="{Binding OriginLabel}" /><Run Text=" · " /><Run Text="{Binding DesktopsLabel}" />
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
             </StackPanel>
         </Grid>
 
         <TextBlock Grid.Row="3" Margin="0,12,0,0" TextWrapping="Wrap"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                   Text="原生桌面图标模式：图标文件按虚拟桌面分组存放，切换桌面会自动换图标并还原位置。快捷键：Ctrl+Alt+1~4 切换桌面，Ctrl+Alt+←/→ 相邻切换，Ctrl+Alt+S 显示/隐藏本桌面图标。退出程序时会恢复最初的桌面。" />
+                   Text="原生桌面图标模式：图标文件按虚拟桌面分组存放，切换桌面会自动换图标并还原位置。快捷键：Ctrl+Alt+1~4 切换桌面，Ctrl+Alt+←/→ 相邻切换，Ctrl+Alt+S 显示/隐藏本桌面图标。关闭本窗口只隐藏窗口，程序仍在托盘运行；退出请用托盘菜单。" />
     </Grid>
 </Window>
