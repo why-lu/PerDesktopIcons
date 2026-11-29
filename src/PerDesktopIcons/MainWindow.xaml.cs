@@ -4,6 +4,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Services;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.FileProperties;
 using WinRT.Interop;
 
 namespace PerDesktopIcons;
@@ -16,6 +19,7 @@ public sealed partial class MainWindow : Window
     private readonly AppHost _host = App.Host;
     private readonly ObservableCollection<string> _icons = new();
     private readonly ObservableCollection<ManagedIconInfo> _library = new();
+    private readonly Dictionary<string, StorageFile> _fileCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Guid> _desktopIds = new();
     private bool _loading = true;
 
@@ -44,11 +48,7 @@ public sealed partial class MainWindow : Window
             _icons.Add(name);
         }
 
-        _library.Clear();
-        foreach (var info in _host.Icons?.GetManagedIcons() ?? Array.Empty<ManagedIconInfo>())
-        {
-            _library.Add(info);
-        }
+        _ = LoadLibraryAsync();
 
         _desktopIds.Clear();
         _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
@@ -61,33 +61,99 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 从图标库拖出：把该项对应的真实文件作为 StorageItem 放入 DataPackage，
-    /// 用户拖到真实桌面后由 Explorer 复制/创建，随后被实时监听纳入当前桌面。
+    /// 异步预加载图标库：取每个文件的 StorageFile 和真实图标缩略图。
+    /// 预先缓存后，拖动事件里就不需要任何 await，避免 UI 线程同步等待 WinRT 异步导致拖放被取消。
+    /// </summary>
+    private async Task LoadLibraryAsync()
+    {
+        var infos = _host.Icons?.GetManagedIcons() ?? Array.Empty<ManagedIconInfo>();
+        var snapshot = infos.ToList();
+
+        _library.Clear();
+        _fileCache.Clear();
+
+        foreach (var info in snapshot)
+        {
+            var item = new ManagedIconInfo
+            {
+                Name = info.Name,
+                SourcePath = info.SourcePath,
+                OriginLabel = info.OriginLabel,
+                DesktopsLabel = info.DesktopsLabel,
+            };
+
+            if (!string.IsNullOrWhiteSpace(info.SourcePath) &&
+                System.IO.File.Exists(info.SourcePath))
+            {
+                try
+                {
+                    var file = await StorageFile.GetFileFromPathAsync(info.SourcePath);
+                    _fileCache[item.Name] = file;
+
+                    using var thumbnail = await file.GetThumbnailAsync(
+                        ThumbnailMode.SingleItem, 32, ThumbnailOptions.UseCurrentScale);
+                    if (thumbnail is not null)
+                    {
+                        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
+                        await bitmap.SetSourceAsync(thumbnail);
+                        item.Icon = bitmap;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"加载图标预览失败 {info.Name}：{ex.Message}");
+                }
+            }
+
+            _library.Add(item);
+        }
+    }
+
+    /// <summary>
+    /// 从图标库拖出：直接用预缓存的 StorageFile（无异步），
+    /// 用户拖到真实桌面后由 Explorer 创建文件副本，随后被实时监听纳入当前桌面。
     /// </summary>
     private void LibraryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
     {
-        if (e.Items.FirstOrDefault() is not ManagedIconInfo info)
+        if (e.Items.FirstOrDefault() is not ManagedIconInfo info ||
+            string.IsNullOrEmpty(info.Name) ||
+            !_fileCache.TryGetValue(info.Name, out var file))
         {
             e.Cancel = true;
             return;
         }
-        if (string.IsNullOrEmpty(info.SourcePath) || !System.IO.File.Exists(info.SourcePath))
+        e.Data.SetStorageItems(new[] { file });
+        e.Data.RequestedOperation = DataPackageOperation.Copy;
+    }
+
+    /// <summary>
+    /// 也支持把图标库项目拖进左侧“当前桌面图标”列表：直接调用服务加入当前桌面。
+    /// </summary>
+    private void IconsList_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "加入当前桌面";
+        e.DragUIOverride.IsCaptionVisible = true;
+    }
+
+    private async void IconsList_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
         {
-            e.Cancel = true;
             return;
         }
         try
         {
-            // GetFileFromPathAsync 是本地文件查询，同步等待避免引入异步 deferral 复杂度。
-            var storageFile = Windows.Storage.StorageFile.GetFileFromPathAsync(info.SourcePath)
-                .GetAwaiter().GetResult();
-            e.Data.SetStorageItems(new[] { storageFile });
-            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            var items = await e.DataView.GetStorageItemsAsync();
+            foreach (var item in items.OfType<StorageFile>())
+            {
+                await _host.AddIconAsyncFromFile(item.Path);
+            }
+            LoadState();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"准备拖放图标失败：{ex.Message}");
-            e.Cancel = true;
+            System.Diagnostics.Debug.WriteLine($"拖入当前桌面失败：{ex.Message}");
         }
     }
 

@@ -47,6 +47,9 @@
                            FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <ListView x:Name="IconsList" Grid.Row="2"
                           SelectionMode="Single"
+                          AllowDrop="True"
+                          DragOver="IconsList_DragOver"
+                          Drop="IconsList_Drop"
                           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                           BorderThickness="1">
                     <ListView.ItemTemplate>
@@ -70,10 +73,10 @@
                 <ToggleSwitch x:Name="OverlayToggle" Header="显示本桌面图标" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
 
                 <TextBlock Text="图标库" FontWeight="SemiBold" Margin="0,6,0,0" />
-                <TextBlock Text="把这里的项目拖到真实桌面，即可加入当前桌面。"
+                <TextBlock Text="从这里拖到真实桌面（或拖到左侧列表）即可加入当前桌面。"
                            FontSize="12" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <ListView x:Name="LibraryList" Height="230"
+                <ListView x:Name="LibraryList" Height="260"
                           CanDragItems="True"
                           DragItemsStarting="LibraryList_DragItemsStarting"
                           SelectionMode="Single"
@@ -81,11 +84,16 @@
                           BorderThickness="1">
                     <ListView.ItemTemplate>
                         <DataTemplate>
-                            <StackPanel Padding="6,5" Spacing="2">
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                    <Run Text="{Binding OriginLabel}" /><Run Text=" · " /><Run Text="{Binding DesktopsLabel}" />
-                                </TextBlock>
+                            <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10">
+                                <Image Source="{Binding Icon}" Width="32" Height="32"
+                                       Stretch="Uniform" VerticalAlignment="Center" />
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="150" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                        <Run Text="{Binding OriginLabel}" /><Run Text=" · " /><Run Text="{Binding DesktopsLabel}" />
+                                    </TextBlock>
+                                </StackPanel>
                             </StackPanel>
                         </DataTemplate>
                     </ListView.ItemTemplate>

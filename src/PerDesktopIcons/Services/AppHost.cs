@@ -41,6 +41,15 @@ public sealed class AppHost
         _settingsWindow.Activate();
     }
 
+    /// <summary>把指定文件作为图标加入当前桌面（供拖放调用）。</summary>
+    public async Task AddIconAsyncFromFile(string path)
+    {
+        if (Icons is not null && !string.IsNullOrWhiteSpace(path))
+        {
+            await Icons.AddIconAsync(path);
+        }
+    }
+
     /// <summary>用 WinUI 文件选择器添加图标到当前桌面。</summary>
     public async Task AddIconAsync()
     {
