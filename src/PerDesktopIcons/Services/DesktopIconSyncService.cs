@@ -119,6 +119,18 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private void TimerTick()
     {
+        // 定时轮询兜底：管理员进程可能收不到虚拟桌面切换的 COM 通知（CurrentChanged），
+        // 这里直接比对当前桌面 key，发现变化就同步，确保切换桌面一定能触发图标换套。
+        if (!_disposed && !_switching)
+        {
+            var actual = _desktops.CurrentKey;
+            if (!string.IsNullOrEmpty(actual) && actual != _currentKey)
+            {
+                System.Diagnostics.Debug.WriteLine($"轮询检测到桌面变化：{_currentKey[..8]} -> {actual[..8]}");
+                SwitchTo(actual);
+                return;
+            }
+        }
         AdoptNewDesktopFiles();
         CapturePositionsIfChanged();
     }

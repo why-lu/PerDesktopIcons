@@ -110,35 +110,28 @@ public sealed partial class MainWindow : Window
     /// 这是 Explorer 原生支持的格式，绕过 WinUI DataPackage 跨进程拖放不可靠的问题。
     /// 调用会阻塞到用户放开鼠标；放到桌面后由实时监听纳入当前桌面。
     /// </summary>
-    private void LibraryList_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    /// <summary>图标库项的图标上按下鼠标：直接触发原生拖放（DataContext 就是该项）。</summary>
+    private void LibraryItem_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
         {
             return;
         }
-        var point = e.GetCurrentPoint(LibraryList);
-        if (!point.Properties.IsLeftButtonPressed)
+        if (sender is Microsoft.UI.Xaml.FrameworkElement fe && fe.DataContext is ManagedIconInfo info)
         {
+            TryStartNativeDrag(info);
+        }
+    }
+
+    private void TryStartNativeDrag(ManagedIconInfo info)
+    {
+        if (string.IsNullOrWhiteSpace(info.SourcePath) || !System.IO.File.Exists(info.SourcePath))
+        {
+            System.Diagnostics.Debug.WriteLine($"拖放跳过：路径无效 {info.Name} -> {info.SourcePath}");
             return;
         }
-        // 找到鼠标下的图标库项
-        var element = e.OriginalSource as Microsoft.UI.Xaml.DependencyObject;
-        ManagedIconInfo? info = null;
-        while (element is not null)
-        {
-            if (element is Microsoft.UI.Xaml.FrameworkElement fe && fe.DataContext is ManagedIconInfo mi)
-            {
-                info = mi;
-                break;
-            }
-            element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element);
-        }
-        if (info is null || string.IsNullOrWhiteSpace(info.SourcePath) ||
-            !System.IO.File.Exists(info.SourcePath))
-        {
-            return;
-        }
-        ShellDragDrop.DragFiles(_hwnd, new[] { info.SourcePath });
+        var ok = ShellDragDrop.DragFiles(_hwnd, new[] { info.SourcePath });
+        System.Diagnostics.Debug.WriteLine($"原生拖放 {info.Name}：结果={ok}");
     }
 
     /// <summary>

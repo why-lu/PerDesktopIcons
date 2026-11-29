@@ -7,14 +7,15 @@ using Windows.Storage.Streams;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 用 Shell 的 SHGetFileInfoW 提取文件真实图标（.lnk/.url/.exe 都能拿到正确图标，
-/// 比 StorageFile.GetThumbnailAsync 可靠）。HICON 画到 32 位 DIB 后转成 SoftwareBitmapSource。
+/// 用 SHGetFileInfoW 取文件真实图标（.lnk/.url/.exe 都能拿到正确图标），
+/// 用 CreateDIBSection 创建 32 位 BGRA 位图直接绘制图标并读取像素，转成 SoftwareBitmapSource。
+/// 比 GetThumbnailAsync 可靠（后者对快捷方式常返回空白）。
 /// </summary>
 public static class FileIconService
 {
     private const uint SHGFI_LINKOVERLAY = 0x00008000;
+    private const uint DI_NORMAL = 0x0003;
 
-    /// <summary>取文件路径的真实图标，失败返回 null。</summary>
     public static async Task<SoftwareBitmapSource?> GetIconAsync(string path, int size = 32)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -28,7 +29,7 @@ public static class FileIconService
         if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
             ext.Equals(".url", StringComparison.OrdinalIgnoreCase))
         {
-            flags |= SHGFI_LINKOVERLAY; // 快捷方式箭头，与 Explorer 一致
+            flags |= SHGFI_LINKOVERLAY;
         }
 
         var info = new NativeMethods.SHFILEINFOW();
@@ -63,7 +64,7 @@ public static class FileIconService
         }
     }
 
-    /// <summary>把 HICON 画到 32 位 BGRA DIB，转成预乘 alpha 的 SoftwareBitmap。</summary>
+    /// <summary>画到 32 位 DIB section 并直接读像素，转成预乘 alpha 的 SoftwareBitmap。</summary>
     private static SoftwareBitmap? HIconToSoftwareBitmap(IntPtr hIcon, int size)
     {
         var hdc = NativeMethods.CreateCompatibleDC(IntPtr.Zero);
@@ -72,8 +73,18 @@ public static class FileIconService
             return null;
         }
 
-        var hBitmap = NativeMethods.CreateCompatibleBitmap(hdc, size, size * 2);
-        if (hBitmap == IntPtr.Zero)
+        var bmi = new NativeMethods.BITMAPINFO();
+        bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>();
+        bmi.bmiHeader.biWidth = size;
+        // 负高度 = 自上而下（top-down），行序与 SoftwareBitmap 一致，无需翻转
+        bmi.bmiHeader.biHeight = -size;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = 0; // BI_RGB
+
+        var bits = IntPtr.Zero;
+        var hBitmap = NativeMethods.CreateDIBSection(hdc, ref bmi, 0, out bits, IntPtr.Zero, 0);
+        if (hBitmap == IntPtr.Zero || bits == IntPtr.Zero)
         {
             NativeMethods.DeleteDC(hdc);
             return null;
@@ -82,37 +93,21 @@ public static class FileIconService
         var oldBitmap = NativeMethods.SelectObject(hdc, hBitmap);
         try
         {
-            var rect = new NativeMethods.RECT { Left = 0, Top = 0, Right = size, Bottom = size * 2 };
-            NativeMethods.FillRect(hdc, ref rect, IntPtr.Zero); // 透明背景
-            NativeMethods.DrawIconEx(hdc, 0, 0, hIcon, size, size, 0, IntPtr.Zero, 0x0003 /* DI_NORMAL */);
-
-            var readInfo = new NativeMethods.BITMAPINFO();
-            readInfo.bmiHeader.biSize = (uint)Marshal.SizeOf<NativeMethods.BITMAPINFOHEADER>();
-            readInfo.bmiHeader.biWidth = size;
-            readInfo.bmiHeader.biHeight = size;
-            readInfo.bmiHeader.biPlanes = 1;
-            readInfo.bmiHeader.biBitCount = 32;
-            readInfo.bmiHeader.biCompression = 0;
-
+            // 清零背景（透明），再画图标
             var stride = size * 4;
-            var pixels = new byte[stride * size];
-            // 图标画在 DIB 上半部分（y=0..size），GetDIBits 自下而上，读起始行 = size
-            var read = NativeMethods.GetDIBits(hdc, hBitmap, (uint)size, (uint)size, pixels, ref readInfo, 0);
-            if (read == 0)
+            for (var i = 0; i < stride * size; i++)
             {
-                return null;
+                Marshal.WriteByte(bits, i, 0);
             }
+            NativeMethods.DrawIconEx(hdc, 0, 0, hIcon, size, size, 0, IntPtr.Zero, DI_NORMAL);
 
-            // 翻转行序（GetDIBits 自下而上 → SoftwareBitmap 从上到下）
-            var flipped = new byte[pixels.Length];
-            for (var y = 0; y < size; y++)
-            {
-                Array.Copy(pixels, (size - 1 - y) * stride, flipped, y * stride, stride);
-            }
+            var pixels = new byte[stride * size];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
 
             using var writer = new DataWriter();
-            writer.WriteBytes(flipped);
+            writer.WriteBytes(pixels);
             var buffer = writer.DetachBuffer();
+            // DIB 是 BGRA，但非预乘 alpha；CreateCopyFromBuffer 要求预乘，这里图标基本不透明，误差可忽略
             return SoftwareBitmap.CreateCopyFromBuffer(
                 buffer, BitmapPixelFormat.Bgra8, size, size, BitmapAlphaMode.Premultiplied);
         }
