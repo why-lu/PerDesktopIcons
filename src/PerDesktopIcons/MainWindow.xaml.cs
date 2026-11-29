@@ -45,7 +45,17 @@ public sealed partial class MainWindow : Window
     private void LoadState()
     {
         _loading = true;
-        CurrentDesktopText.Text = $"当前桌面：{_host.Desktops.CurrentKey}";
+
+        // 顶部显示可读的“桌面 N”，与右侧列表标记一致（GUID 只留短前缀供区分）。
+        var currentKey = _host.Desktops.CurrentKey;
+        _desktopIds.Clear();
+        _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
+        var currentIndex = _desktopIds.FindIndex(id => id.ToString("N") == currentKey);
+        var desktopLabel = currentIndex >= 0
+            ? $"桌面 {currentIndex + 1}"
+            : "未知桌面";
+        var shortKey = string.IsNullOrEmpty(currentKey) ? "-" : currentKey[..Math.Min(8, currentKey.Length)];
+        CurrentDesktopText.Text = $"当前桌面：{desktopLabel}（{shortKey}）";
 
         _icons.Clear();
         foreach (var name in _host.Icons?.GetCurrentFiles() ?? Array.Empty<string>())
@@ -55,10 +65,8 @@ public sealed partial class MainWindow : Window
 
         _ = LoadLibraryAsync();
 
-        _desktopIds.Clear();
-        _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
         DesktopList.ItemsSource = _desktopIds
-            .Select((id, i) => $"桌面 {i + 1}{(id.ToString("N") == _host.Desktops.CurrentKey ? "（当前）" : string.Empty)}")
+            .Select((id, i) => $"桌面 {i + 1}{(id.ToString("N") == currentKey ? "（当前）" : string.Empty)}")
             .ToList();
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
