@@ -85,6 +85,8 @@
                             </ListView>
                             <ToggleSwitch x:Name="OverlayToggle" Header="显示本桌面图标"
                                           OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
+                            <ToggleSwitch x:Name="AutoStartToggle" Header="开机自动启动"
+                                          OffContent="关闭" OnContent="开启" Toggled="AutoStartToggle_Toggled" />
                         </StackPanel>
                     </Grid>
                 </Grid>

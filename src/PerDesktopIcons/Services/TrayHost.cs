@@ -147,6 +147,24 @@ public sealed class TrayHost : IDisposable
         }
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), "设置…");
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), "显示/隐藏图标层");
+
+        // “切换桌面”子菜单：列出当前所有虚拟桌面
+        var desktopMenu = NativeMethods.CreatePopupMenu();
+        if (desktopMenu != IntPtr.Zero)
+        {
+            var ids = _desktops.GetDesktopIds();
+            var currentId = _desktops.CurrentKey;
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var flags = NativeMethods.MF_STRING |
+                    (ids[i].ToString("N") == currentId ? NativeMethods.MF_CHECKED : 0);
+                NativeMethods.AppendMenuW(desktopMenu, flags,
+                    new UIntPtr((uint)(100 + i)), $"桌面 {i + 1}");
+            }
+            NativeMethods.AppendMenuW(menu, NativeMethods.MF_POPUP,
+                new UIntPtr((ulong)desktopMenu), "切换桌面");
+        }
+
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(3), "退出");
 
@@ -160,11 +178,18 @@ public sealed class TrayHost : IDisposable
 
         if (command != 0)
         {
-            switch ((int)command)
+            if (command >= 100)
             {
-                case 1: RequestSettings?.Invoke(); break;
-                case 2: RequestToggleOverlay?.Invoke(); break;
-                case 3: RequestExit?.Invoke(); break;
+                _desktops.SwitchTo((int)(command - 100));
+            }
+            else
+            {
+                switch ((int)command)
+                {
+                    case 1: RequestSettings?.Invoke(); break;
+                    case 2: RequestToggleOverlay?.Invoke(); break;
+                    case 3: RequestExit?.Invoke(); break;
+                }
             }
         }
     }

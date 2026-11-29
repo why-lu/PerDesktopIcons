@@ -31,15 +31,24 @@ public sealed class DesktopIconSyncService : IDisposable
     private sealed class UndoEntry
     {
         public string DesktopKey { get; set; } = string.Empty;
+        [System.Text.Json.Serialization.JsonIgnore]
         public DesktopSource Source { get; set; }
         public string Name { get; set; } = string.Empty;
         public int Slot { get; set; }
         public IconPosition? Position { get; set; }
         public string BackupPath { get; set; } = string.Empty;
+
+        // 序列化用：枚举转字符串，避免 JSON 枚举值漂移
+        public string SourceName
+        {
+            get => Source == DesktopSource.User ? "User" : "Public";
+            set => Source = value == "Public" ? DesktopSource.Public : DesktopSource.User;
+        }
     }
     private static readonly string UndoRoot = @"D:\PerDesktopIcons\Undo";
     private readonly List<UndoEntry> _undoStack = new();
     private readonly SessionJournal _journal;
+    private readonly string _undoFilePath;
     private Timer? _scanTimer;
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
@@ -58,6 +67,8 @@ public sealed class DesktopIconSyncService : IDisposable
         PublicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
         Directory.CreateDirectory(StoreRoot);
         _journal = new SessionJournal(config.ConfigDirectory);
+        _undoFilePath = Path.Combine(config.ConfigDirectory, "undo.json");
+        LoadUndoStack();
 
         // 崩溃恢复：上次进程被强制结束时 Dispose 不执行，图标可能滞留在分组文件夹。
         // 必须在启动 watcher 之前恢复，避免恢复过程触发文件监听误判归属。
@@ -95,6 +106,90 @@ public sealed class DesktopIconSyncService : IDisposable
 
         // 启动时补登记此前直接加入桌面、尚未归属的文件。
         AdoptNewDesktopFiles();
+    }
+
+    // ---------------------------------------------------------------- 撤销持久化
+
+    private void LoadUndoStack()
+    {
+        try
+        {
+            if (!File.Exists(_undoFilePath))
+            {
+                return;
+            }
+            var json = File.ReadAllText(_undoFilePath);
+            var items = System.Text.Json.JsonSerializer.Deserialize<List<UndoEntry>>(json);
+            if (items is not null)
+            {
+                // 只保留备份文件仍存在的项（清理过的备份无法恢复）
+                _undoStack.AddRange(items.Where(i => !string.IsNullOrEmpty(i.BackupPath) &&
+                    File.Exists(i.BackupPath)));
+            }
+            CleanupOldBackups();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"加载撤销栈失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>清理超过 7 天的撤销备份，避免目录无限增长。</summary>
+    private void CleanupOldBackups()
+    {
+        try
+        {
+            if (!Directory.Exists(UndoRoot))
+            {
+                return;
+            }
+            var cutoff = DateTime.UtcNow.AddDays(-7);
+            var removed = 0;
+            foreach (var dir in Directory.GetDirectories(UndoRoot))
+            {
+                try
+                {
+                    var info = new DirectoryInfo(dir);
+                    if (info.CreationTimeUtc < cutoff)
+                    {
+                        Directory.Delete(dir, true);
+                        removed++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"清理备份 {dir} 失败：{ex.Message}");
+                }
+            }
+            // 同步移除备份已被清理的撤销项
+            var before = _undoStack.Count;
+            _undoStack.RemoveAll(i => !string.IsNullOrEmpty(i.BackupPath) &&
+                !File.Exists(i.BackupPath));
+            if (removed > 0 || _undoStack.Count != before)
+            {
+                System.Diagnostics.Debug.WriteLine($"清理旧备份 {removed} 个目录，撤销项 {before}->{_undoStack.Count}");
+                SaveUndoStack();
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"清理备份失败：{ex.Message}");
+        }
+    }
+
+    private void SaveUndoStack()
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(_undoFilePath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var json = System.Text.Json.JsonSerializer.Serialize(_undoStack);
+            File.WriteAllText(_undoFilePath, json);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"保存撤销栈失败：{ex.Message}");
+        }
     }
 
     // ---------------------------------------------------------------- 崩溃恢复
@@ -887,6 +982,7 @@ public sealed class DesktopIconSyncService : IDisposable
             PositionsFor(_currentKey).Remove(name);
 
             _undoStack.Add(entry);
+            SaveUndoStack();
             DesktopIconLayout.Refresh();
             _config.Save();
         }
@@ -943,6 +1039,7 @@ public sealed class DesktopIconSyncService : IDisposable
             }
 
             _undoStack.RemoveAt(_undoStack.Count - 1);
+            SaveUndoStack();
             DesktopIconLayout.Refresh();
             if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
             {

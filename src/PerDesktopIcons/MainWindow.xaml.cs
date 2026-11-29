@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window
             .ToList();
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
+        AutoStartToggle.IsOn = AutostartService.IsEnabled();
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
         LibraryCountText.Text = $"共 {_library.Count} 项";
         _loading = false;
@@ -290,5 +291,21 @@ public sealed partial class MainWindow : Window
             return;
         }
         _host.Icons?.SetVisible(OverlayToggle.IsOn);
+    }
+
+    private void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+        var ok = AutostartService.SetEnabled(AutoStartToggle.IsOn);
+        if (!ok)
+        {
+            // 设置失败则恢复开关显示，避免误导用户
+            _loading = true;
+            AutoStartToggle.IsOn = !AutoStartToggle.IsOn;
+            _loading = false;
+        }
     }
 }
