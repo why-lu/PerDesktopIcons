@@ -114,7 +114,10 @@ public static class WallpaperService
     /// </summary>
     public static async Task<SoftwareBitmapSource?> GetThumbnailAsync(string path, int width = 160, int height = 90)
     {
-        if (!IsValidImage(path))
+        // 缩略图支持 gif（WE 的 preview.gif），比壁纸文件本身的范围更宽
+        var ext = Path.GetExtension(path);
+        var isGif = ext.Equals(".gif", StringComparison.OrdinalIgnoreCase);
+        if (!IsValidImage(path) && !isGif)
         {
             return null;
         }

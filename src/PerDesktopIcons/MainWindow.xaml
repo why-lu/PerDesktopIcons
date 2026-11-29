@@ -153,7 +153,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Text="每桌面独立壁纸" FontSize="18" FontWeight="SemiBold" />
@@ -173,7 +173,7 @@
                     </StackPanel>
 
                     <!-- Wallpaper Engine 同步区 -->
-                    <Border Grid.Row="3" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    <Border Grid.Row="4" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
                         <StackPanel Spacing="10">
                             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -215,7 +215,8 @@
                         </StackPanel>
                     </Border>
 
-                    <Grid Grid.Row="4" ColumnSpacing="18">
+                    <!-- 系统自带壁纸（上移） -->
+                    <Grid Grid.Row="3" ColumnSpacing="18">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="300" />
