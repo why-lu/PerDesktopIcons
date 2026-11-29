@@ -1,8 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.Storage.Pickers;
 using WinRT.Interop;
 using PerDesktopIcons;
+using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
 
@@ -66,25 +66,19 @@ public sealed class AppHost
         }
     }
 
-    /// <summary>用 WinUI 文件选择器添加图标到当前桌面。</summary>
+    /// <summary>
+    /// 添加图标到当前桌面。用 Win32 原生文件对话框（管理员权限下 FileOpenPicker 不可用）。
+    /// </summary>
     public async Task AddIconAsync()
     {
-        var window = _settingsWindow ?? new MainWindow();
-        var picker = new FileOpenPicker
+        var hwnd = _settingsWindow is not null
+            ? WindowNative.GetWindowHandle(_settingsWindow)
+            : IntPtr.Zero;
+        const string filter = "快捷方式和程序\0*.lnk;*.exe;*.url\0所有文件\0*.*\0\0";
+        var path = NativeMethods.ShowOpenFileDialog(hwnd, "选择要添加的图标", filter);
+        if (!string.IsNullOrWhiteSpace(path) && Icons is not null)
         {
-            SuggestedStartLocation = PickerLocationId.Desktop,
-            ViewMode = PickerViewMode.List,
-        };
-        picker.FileTypeFilter.Add(".lnk");
-        picker.FileTypeFilter.Add(".exe");
-
-        var hwnd = WindowNative.GetWindowHandle(window);
-        InitializeWithWindow.Initialize(picker, hwnd);
-
-        var file = await picker.PickSingleFileAsync();
-        if (file is not null && Icons is not null)
-        {
-            await Icons.AddIconAsync(file.Path);
+            await Icons.AddIconAsync(path);
         }
     }
 

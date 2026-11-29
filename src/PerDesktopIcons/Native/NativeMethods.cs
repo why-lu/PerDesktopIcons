@@ -364,4 +364,76 @@ public static class NativeMethods
     public static extern void CoTaskMemFree(IntPtr pv);
 
     public const uint SHGFI_ADDOVERLAYS = 0x000000020;
+
+    // ---- GetOpenFileNameW：管理员权限下可用的原生文件选择对话框 ----
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct OPENFILENAMEW
+    {
+        public int lStructSize;
+        public IntPtr hwndOwner;
+        public IntPtr hInstance;
+        public string? lpstrFilter;
+        public IntPtr lpstrCustomFilter;
+        public int nMaxCustFilter;
+        public int nFilterIndex;
+        public IntPtr lpstrFile;
+        public int nMaxFile;
+        public IntPtr lpstrFileTitle;
+        public int nMaxFileTitle;
+        public string? lpstrInitialDir;
+        public string? lpstrTitle;
+        public int Flags;
+        public short nFileOffset;
+        public short nFileExtension;
+        public string? lpstrDefExt;
+        public IntPtr lCustData;
+        public IntPtr lpfnHook;
+        public string? lpTemplateName;
+        public IntPtr pvReserved;
+        public IntPtr dwReserved;
+        public int FlagsEx;
+    }
+
+    public const int OFN_EXPLORER = 0x00080000;
+    public const int OFN_FILEMUSTEXIST = 0x00001000;
+    public const int OFN_PATHMUSTEXIST = 0x00000800;
+    public const int OFN_HIDEREADONLY = 0x00000004;
+
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetOpenFileNameW(ref OPENFILENAMEW lpofn);
+
+    /// <summary>
+    /// 打开原生文件对话框（管理员权限可用），返回选中的文件路径；取消返回 null。
+    /// </summary>
+    public static string? ShowOpenFileDialog(IntPtr owner, string title, string filter)
+    {
+        const int capacity = 4096;
+        var fileBuffer = Marshal.AllocHGlobal(capacity * 2); // Unicode: 2 字节/字符
+        for (var i = 0; i < capacity * 2; i++) Marshal.WriteByte(fileBuffer, i, 0);
+        var ofn = new OPENFILENAMEW
+        {
+            lStructSize = Marshal.SizeOf<OPENFILENAMEW>(),
+            hwndOwner = owner,
+            lpstrFilter = filter,
+            nFilterIndex = 1,
+            lpstrFile = fileBuffer,
+            nMaxFile = capacity,
+            lpstrTitle = title,
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY,
+        };
+        try
+        {
+            if (!GetOpenFileNameW(ref ofn))
+            {
+                return null;
+            }
+            var result = Marshal.PtrToStringUni(ofn.lpstrFile);
+            return string.IsNullOrWhiteSpace(result) ? null : result;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(fileBuffer);
+        }
+    }
 }
