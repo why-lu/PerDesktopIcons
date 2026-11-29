@@ -171,19 +171,14 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
 
-                    <!-- 主体：左=系统壁纸，右=WE + 使用说明 -->
-                    <Grid Grid.Row="3" ColumnSpacing="18">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="360" />
-                        </Grid.ColumnDefinitions>
-
-                        <!-- 左侧中间：系统自带壁纸 -->
-                        <StackPanel Grid.Column="0" Spacing="8">
+                    <!-- 主体：单列 -->
+                    <StackPanel Grid.Row="3" Spacing="14">
+                        <!-- 系统自带壁纸 -->
+                        <StackPanel Spacing="8">
                             <TextBlock Text="系统自带壁纸" FontWeight="SemiBold" />
                             <TextBlock Text="点击即应用到当前桌面" FontSize="11"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <ListView x:Name="SystemWallpaperList"
+                            <ListView x:Name="SystemWallpaperList" Height="240"
                                       SelectionChanged="SystemWallpaperList_SelectionChanged"
                                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                 <ListView.ItemTemplate>
@@ -199,62 +194,55 @@
                             </ListView>
                         </StackPanel>
 
-                        <!-- 右侧：WE 区 + 右下角使用说明 -->
-                        <Grid Grid.Column="1" RowSpacing="12">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-
-                            <Border Grid.Row="0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="8" Padding="12">
-                                <StackPanel Spacing="8">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="13" />
-                                        <TextBlock x:Name="WeStatusText" Text="检测中…" FontSize="11"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                   VerticalAlignment="Center" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <ToggleSwitch x:Name="WeSyncToggle" Header="切换桌面时同步 WE 壁纸"
-                                                  OffContent="关闭" OnContent="开启" Toggled="WeSyncToggle_Toggled" />
-                                    <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
-                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <TextBlock Text="点列表项设到当前桌面：" FontSize="11" VerticalAlignment="Center" />
-                                        <Button x:Name="WeClearButton" Content="清除" Click="WeClearButton_Click" />
-                                    </StackPanel>
-                                    <ListView x:Name="WeWallpaperList"
-                                              SelectionChanged="WeWallpaperList_SelectionChanged"
-                                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                                        <ListView.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="4" />
-                                            </ItemsPanelTemplate>
-                                        </ListView.ItemsPanel>
-                                        <ListView.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Width="100" Padding="4" Spacing="4">
-                                                    <Image Source="{Binding Preview}" Height="56" Stretch="UniformToFill" />
-                                                    <TextBlock Text="{Binding FileName}" FontSize="10" TextWrapping="Wrap"
-                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
+                        <!-- Wallpaper Engine 同步区 -->
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="12">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock x:Name="WeStatusText" Text="检测中…" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
-                            </Border>
-
-                            <!-- 右下角：使用说明 -->
-                            <Border Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="8" Padding="12">
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="使用说明" FontSize="13" FontWeight="SemiBold" />
-                                    <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               Text="1. 开启上方“启用每桌面壁纸”；2. 切到目标桌面，选一张壁纸；3. 每个桌面各设一次，切换时自动换；4. 退出程序自动恢复原壁纸。" />
+                                <ToggleSwitch x:Name="WeSyncToggle" Header="切换桌面时同步 WE 壁纸"
+                                              OffContent="关闭" OnContent="开启" Toggled="WeSyncToggle_Toggled" />
+                                <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <TextBlock Text="点列表项设到当前桌面：" FontSize="11" VerticalAlignment="Center" />
+                                    <Button x:Name="WeClearButton" Content="清除" Click="WeClearButton_Click" />
                                 </StackPanel>
-                            </Border>
-                        </Grid>
-                    </Grid>
+                                <ListView x:Name="WeWallpaperList" Height="180"
+                                          SelectionChanged="WeWallpaperList_SelectionChanged"
+                                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <ListView.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" />
+                                        </ItemsPanelTemplate>
+                                    </ListView.ItemsPanel>
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Width="100" Padding="4" Spacing="4">
+                                                <Image Source="{Binding Preview}" Height="56" Stretch="UniformToFill" />
+                                                <TextBlock Text="{Binding FileName}" FontSize="10" TextWrapping="Wrap"
+                                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 使用说明 -->
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="12">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="使用说明" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="1. 开启上方“启用每桌面壁纸”；2. 切到目标桌面，选一张壁纸；3. 每个桌面各设一次，切换时自动换；4. 退出程序自动恢复原壁纸。" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </TabViewItem>
         </TabView>
