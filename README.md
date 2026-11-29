@@ -34,7 +34,7 @@
 
 ## 下载（推荐）
 
-从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 ，解压后运行  即可——**无需安装 .NET 或任何依赖**。
+从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Win11-x64.zip`，解压后运行 `PerDesktopIcons.exe` 即可——**无需安装 .NET 或任何依赖**。
 
 启动时会弹 UAC，请点是（需管理员权限管理公共桌面图标）。
 
