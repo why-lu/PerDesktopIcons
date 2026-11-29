@@ -137,35 +137,13 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             lock (_sync)
             {
-                var knownUser = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var knownPublic = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var list in _config.Current.DesktopIconSets.Values)
-                {
-                    foreach (var name in list) knownUser.Add(name);
-                }
-                foreach (var list in _config.Current.PublicDesktopIconSets.Values)
-                {
-                    foreach (var name in list) knownPublic.Add(name);
-                }
-                // 分组文件夹里的实际文件也算已归属，防止崩溃遗留被重复认领。
-                foreach (var key in AllKeys())
-                {
-                    foreach (var folder in new[] { FolderFor(key, DesktopSource.User), FolderFor(key, DesktopSource.Public) })
-                    {
-                        try
-                        {
-                            foreach (var file in Directory.EnumerateFiles(folder))
-                            {
-                                knownUser.Add(Path.GetFileName(file));
-                                knownPublic.Add(Path.GetFileName(file));
-                            }
-                        }
-                        catch { /* 文件夹不存在时忽略 */ }
-                    }
-                }
-
+                // 只把"当前桌面清单"里的文件视为已归属。
+                // 桌面上出现、且不在当前清单里的文件（例如从图标库拖出来的）一律纳入当前桌面；
+                // 即使它原本属于其他桌面（在分组文件夹里），拖到桌面也意味着用户想让它出现在当前桌面。
                 var userNames = SetFor(_currentKey, DesktopSource.User);
                 var publicNames = SetFor(_currentKey, DesktopSource.Public);
+                var knownUser = new HashSet<string>(userNames, StringComparer.OrdinalIgnoreCase);
+                var knownPublic = new HashSet<string>(publicNames, StringComparer.OrdinalIgnoreCase);
                 var slots = SlotsFor(_currentKey);
                 var positions = PositionsFor(_currentKey);
                 var added = false;
@@ -573,6 +551,80 @@ public sealed class DesktopIconSyncService : IDisposable
     }
 
     // ---------------------------------------------------------------- 对外接口
+
+    /// <summary>
+    /// 图标库：汇总所有虚拟桌面、两个来源下被纳入管理的图标，按"来源+文件名"去重。
+    /// SourcePath 指向当前真实存在的文件（桌面上的优先，否则分组文件夹里的），可直接拖放。
+    /// </summary>
+    public IReadOnlyList<ManagedIconInfo> GetManagedIcons()
+    {
+        var result = new List<ManagedIconInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 桌面序号映射：<桌面GUID> -> "桌面 N"
+        var idToLabel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var ids = _desktops.GetDesktopIds();
+        for (var i = 0; i < ids.Count; i++)
+        {
+            idToLabel[ids[i].ToString("N")] = $"桌面 {i + 1}";
+        }
+
+        foreach (var key in AllKeys())
+        {
+            var label = idToLabel.TryGetValue(key, out var l) ? l : key[..Math.Min(8, key.Length)];
+            foreach (var source in new[] { DesktopSource.User, DesktopSource.Public })
+            {
+                foreach (var name in SetFor(key, source))
+                {
+                    var dedupeKey = $"{(source == DesktopSource.User ? "U" : "P")}|{name}";
+                    var origin = source == DesktopSource.User ? "用户桌面" : "公共桌面";
+                    if (seen.Add(dedupeKey))
+                    {
+                        result.Add(new ManagedIconInfo
+                        {
+                            Name = name,
+                            OriginLabel = origin,
+                            DesktopsLabel = label,
+                            SourcePath = ResolveSourcePath(name, source, key),
+                        });
+                    }
+                    else
+                    {
+                        var existing = result.First(r =>
+                            r.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                            r.OriginLabel == origin);
+                        if (!existing.DesktopsLabel.Contains(label, StringComparison.Ordinal))
+                        {
+                            existing.DesktopsLabel += "、" + label;
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    /// <summary>找出某个图标当前真实存在的文件路径，供拖放使用。</summary>
+    private string ResolveSourcePath(string name, DesktopSource source, string preferredKey)
+    {
+        var realDesktop = source == DesktopSource.User ? UserDesktop : PublicDesktop;
+        var onDesktop = Path.Combine(realDesktop, name);
+        if (File.Exists(onDesktop))
+        {
+            return onDesktop;
+        }
+        // 优先用该桌面的分组文件夹，再遍历其他桌面。
+        var keys = new[] { preferredKey }.Concat(AllKeys()).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in keys)
+        {
+            var stored = Path.Combine(FolderFor(key, source), name);
+            if (File.Exists(stored))
+            {
+                return stored;
+            }
+        }
+        return string.Empty;
+    }
 
     /// <summary>当前桌面的图标（公共桌面的带“（公共）”后缀以便区分）。</summary>
     public IReadOnlyList<string> GetCurrentFiles()
