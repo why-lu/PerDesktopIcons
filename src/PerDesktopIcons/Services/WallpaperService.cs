@@ -1,4 +1,7 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace PerDesktopIcons.Services;
 
@@ -102,5 +105,49 @@ public static class WallpaperService
             catch { /* 权限不足跳过 */ }
         }
         return result;
+    }
+
+    /// <summary>
+    /// 生成壁纸缩略图：用 WinRT BitmapDecoder 解码并缩放到 160×90，转 SoftwareBitmapSource。
+    /// 不用 StorageFile.GetFileFromPathAsync（管理员进程里对某些文件会挂起），
+    /// 直接用 System.IO.FileStream + AsRandomAccessStream。
+    /// </summary>
+    public static async Task<SoftwareBitmapSource?> GetThumbnailAsync(string path, int width = 160, int height = 90)
+    {
+        if (!IsValidImage(path))
+        {
+            return null;
+        }
+        try
+        {
+            using var fileStream = File.OpenRead(path);
+            using var raStream = fileStream.AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(raStream);
+            // 按目标尺寸等比缩放（用 BitmapTransform 指定输出宽高）
+            var scaleX = (float)width / decoder.PixelWidth;
+            var scaleY = (float)height / decoder.PixelHeight;
+            var transform = new BitmapTransform
+            {
+                ScaledWidth = (uint)Math.Max(1, (int)(decoder.PixelWidth * scaleX)),
+                ScaledHeight = (uint)Math.Max(1, (int)(decoder.PixelHeight * scaleY)),
+                InterpolationMode = BitmapInterpolationMode.Linear,
+            };
+            var bitmap = await decoder.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                transform, ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage);
+            if (bitmap is null)
+            {
+                return null;
+            }
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(bitmap);
+            return source;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"生成壁纸缩略图失败 {Path.GetFileName(path)}：{ex.Message}");
+            return null;
+        }
     }
 }

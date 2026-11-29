@@ -199,7 +199,12 @@
                                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" Padding="6,4" TextWrapping="Wrap" FontSize="12" />
+                                        <StackPanel Orientation="Horizontal" Padding="4" Spacing="8">
+                                            <Image Source="{Binding Preview}" Width="72" Height="42"
+                                                   Stretch="UniformToFill" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding FileName}" FontSize="12"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>

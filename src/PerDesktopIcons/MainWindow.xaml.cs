@@ -402,11 +402,11 @@ public sealed partial class MainWindow : Window
 
     private void SystemWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || SystemWallpaperList.SelectedItem is not string path)
+        if (_loading || SystemWallpaperList.SelectedItem is not WallpaperItem item)
         {
             return;
         }
-        ApplyWallpaperSelection(path);
+        ApplyWallpaperSelection(item.Path);
     }
 
     private void ApplyWallpaperSelection(string path)
@@ -425,15 +425,27 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void LoadSystemWallpapers()
+    private async void LoadSystemWallpapers()
     {
-        var wallpapers = WallpaperService.GetSystemWallpapers();
-        SystemWallpaperList.ItemsSource = wallpapers.Select(w => (object)w).ToList();
+        var paths = WallpaperService.GetSystemWallpapers();
+        var items = paths.Select(p => new WallpaperItem
+        {
+            Path = p,
+            FileName = Path.GetFileName(p),
+        }).ToList();
+        SystemWallpaperList.ItemsSource = items;
+
         var current = _host.Icons?.GetWallpaper(_host.Desktops.CurrentKey);
         if (!string.IsNullOrEmpty(current))
         {
-            SystemWallpaperList.SelectedItem = wallpapers.FirstOrDefault(
-                w => string.Equals(w, current, StringComparison.OrdinalIgnoreCase));
+            SystemWallpaperList.SelectedItem = items.FirstOrDefault(
+                w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 异步加载缩略图：先显示列表（文字），再逐项补图片
+        foreach (var item in items)
+        {
+            item.Preview = await WallpaperService.GetThumbnailAsync(item.Path);
         }
     }
 }
