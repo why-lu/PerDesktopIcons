@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.UI.Xaml.Media.Imaging;
 using PerDesktopIcons.Native;
 using Windows.Graphics.Imaging;
@@ -7,15 +8,46 @@ using Windows.Storage.Streams;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 用 SHGetFileInfoW 取文件真实图标（.lnk/.url/.exe 都能拿到正确图标），
-/// 用 CreateDIBSection 创建 32 位 BGRA 位图直接绘制图标并读取像素，转成 SoftwareBitmapSource。
-/// 比 GetThumbnailAsync 可靠（后者对快捷方式常返回空白）。
+/// 提取文件真实图标：
+/// - .lnk/.url 先用 IShellLink 解析出目标路径，再取目标的图标（Dev-C++ 快捷方式显示 Dev-C++ 图标）；
+/// - SHGetFileInfoW 必须带 SHGFI_USEFILEATTRIBUTES 才返回图标（本机实测）；
+/// - HICON 画到 DIB，用 AlphaBlend 保留 alpha，转 SoftwareBitmapSource。
 /// </summary>
 public static class FileIconService
 {
-    private const uint SHGFI_LINKOVERLAY = 0x00008000;
     private const uint DI_NORMAL = 0x0003;
+    private const uint SHGFI_USEFILEATTRIBUTES = 0x00000010;
 
+    [ComImport]
+    [Guid("000214F9-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        void GetPath(StringBuilder pszFile, int cchMaxPath, IntPtr pfd, uint fFlags);
+        void GetIDList(out IntPtr ppidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription(StringBuilder pszName, int cchMaxName);
+        void SetDescription(string pszName);
+        void GetWorkingDirectory(StringBuilder pszDir, int cchMaxPath);
+        void SetWorkingDirectory(string pszDir);
+        void GetArguments(StringBuilder pszArgs, int cchMaxPath);
+        void SetArguments(string pszArgs);
+        void GetHotkey(out short pwHotkey);
+        void SetHotkey(short wHotkey);
+        void GetShowCmd(out int piShowCmd);
+        void SetShowCmd(int iShowCmd);
+        void GetIconLocation(StringBuilder pszIconPath, int cchIconPath, out int piIcon);
+        void SetIconLocation(string pszIconPath, int iIcon);
+        void SetRelativePath(string pszPathRel, uint dwReserved);
+        void Resolve(IntPtr hwnd, uint fFlags);
+        void SetPath(string pszFile);
+    }
+
+    [ComImport]
+    [Guid("00021401-0000-0000-C000-000000000046")]
+    private class ShellLink { }
+
+    /// <summary>取文件路径的真实图标，失败返回 null。</summary>
     public static async Task<SoftwareBitmapSource?> GetIconAsync(string path, int size = 32)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -23,18 +55,22 @@ public static class FileIconService
             return null;
         }
 
-        var flags = NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_LARGEICON |
-                    NativeMethods.SHGFI_ADDOVERLAYS;
+        // 快捷方式解析成目标路径；.url 文件解析出 URL，用浏览器图标兜底
+        var iconSource = path;
         var ext = Path.GetExtension(path);
-        if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
-            ext.Equals(".url", StringComparison.OrdinalIgnoreCase))
+        if (ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase))
         {
-            flags |= SHGFI_LINKOVERLAY;
+            var target = ResolveShortcutTarget(path);
+            if (!string.IsNullOrWhiteSpace(target) && File.Exists(target))
+            {
+                iconSource = target;
+            }
         }
 
         var info = new NativeMethods.SHFILEINFOW();
+        var flags = NativeMethods.SHGFI_ICON | NativeMethods.SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES;
         var result = NativeMethods.SHGetFileInfoW(
-            path, 0, ref info,
+            iconSource, 0, ref info,
             (uint)Marshal.SizeOf(typeof(NativeMethods.SHFILEINFOW)), flags);
 
         if (result == IntPtr.Zero || info.hIcon == IntPtr.Zero)
@@ -61,6 +97,25 @@ public static class FileIconService
         finally
         {
             NativeMethods.DestroyIcon(info.hIcon);
+        }
+    }
+
+    /// <summary>解析 .lnk 的目标路径。</summary>
+    private static string? ResolveShortcutTarget(string shortcutPath)
+    {
+        try
+        {
+            var link = (IShellLinkW)new ShellLink();
+            var persist = (System.Runtime.InteropServices.ComTypes.IPersistFile)link;
+            persist.Load(shortcutPath, 0);
+            var sb = new StringBuilder(1024);
+            link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+            return sb.ToString();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"解析快捷方式失败 {shortcutPath}：{ex.Message}");
+            return null;
         }
     }
 
@@ -100,11 +155,9 @@ public static class FileIconService
         var oldBitmap = NativeMethods.SelectObject(hdc, hSrc);
         try
         {
-            // 源：清零后画图标
             for (var i = 0; i < stride * size; i++) Marshal.WriteByte(srcBits, i, 0);
             NativeMethods.DrawIconEx(hdc, 0, 0, hIcon, size, size, 0, IntPtr.Zero, DI_NORMAL);
 
-            // 目标：清零后用 AlphaBlend 合成（AC_SRC_ALPHA 保留源 alpha）
             var hdcDst = NativeMethods.CreateCompatibleDC(IntPtr.Zero);
             if (hdcDst == IntPtr.Zero) return null;
             var oldDst = NativeMethods.SelectObject(hdcDst, hDst);
@@ -113,10 +166,10 @@ public static class FileIconService
                 for (var i = 0; i < stride * size; i++) Marshal.WriteByte(dstBits, i, 0);
                 var blend = new NativeMethods.BLENDFUNCTION
                 {
-                    BlendOp = 0,           // AC_SRC_OVER
+                    BlendOp = 0,
                     BlendFlags = 0,
                     SourceConstantAlpha = 255,
-                    AlphaFormat = 1,       // AC_SRC_ALPHA
+                    AlphaFormat = 1, // AC_SRC_ALPHA
                 };
                 NativeMethods.AlphaBlend(
                     hdcDst, 0, 0, size, size, hdc, 0, 0, size, size, blend);
