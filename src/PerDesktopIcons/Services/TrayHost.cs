@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;

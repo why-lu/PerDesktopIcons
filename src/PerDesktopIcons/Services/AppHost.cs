@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PerDesktopIcons.Models;
+using Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace PerDesktopIcons.Services;

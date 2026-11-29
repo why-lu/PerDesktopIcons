@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Services;
+using WinRT.Interop;
 
 namespace PerDesktopIcons;
 
@@ -18,6 +21,13 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+
+        // WinUI 3 的 Window 没有 XAML Width/Height 属性，需用 AppWindow 设置尺寸。
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
+        var appWindow = AppWindow.GetFromWindowId(windowId);
+        appWindow.Resize(new Windows.Graphics.SizeInt32(860, 620));
+
         IconsList.ItemsSource = _icons;
         LoadState();
     }

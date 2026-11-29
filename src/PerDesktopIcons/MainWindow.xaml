@@ -7,11 +7,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    Title="PerDesktopIcons 设置"
-    Width="860"
-    Height="620"
-    MinWidth="680"
-    MinHeight="480">
+    Title="PerDesktopIcons 设置">
 
     <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="24">
         <Grid.RowDefinitions>
@@ -45,13 +41,13 @@
                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                       BorderThickness="1">
                 <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="models:DesktopIcon">
+                    <DataTemplate>
                         <StackPanel Orientation="Vertical" Padding="8,6" Spacing="2">
-                            <TextBlock Text="{x:Bind DisplayName}" FontWeight="SemiBold" />
-                            <TextBlock Text="{x:Bind Path}" FontSize="12"
+                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Path}" FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                             <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}">
-                                <Run Text="X: " /><Run Text="{x:Bind X}" /><Run Text="  Y: " /><Run Text="{x:Bind Y}" />
+                                <Run Text="X: " /><Run Text="{Binding X}" /><Run Text="  Y: " /><Run Text="{Binding Y}" />
                             </TextBlock>
                         </StackPanel>
                     </DataTemplate>
@@ -62,8 +58,8 @@
                 <TextBlock Text="虚拟桌面" FontWeight="SemiBold" />
                 <ListView x:Name="DesktopList" SelectionChanged="DesktopList_SelectionChanged" Height="180">
                     <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="x:String">
-                            <TextBlock Text="{x:Bind}" />
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" />
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
