@@ -56,6 +56,12 @@ public sealed class AppConfig
 
     /// <summary>是否启用每桌面壁纸功能。</summary>
     public bool EnableDesktopWallpaper { get; set; }
+
+    /// <summary>是否启用 Wallpaper Engine 壁纸同步（切换桌面时同步切 WE 壁纸）。</summary>
+    public bool EnableWallpaperEngineSync { get; set; }
+
+    /// <summary>每个虚拟桌面对应的 Wallpaper Engine 壁纸路径。</summary>
+    public Dictionary<string, string> DesktopWeWallpapers { get; set; } = new();
 }
 
 /// <summary>单个桌面图标的位置。</summary>

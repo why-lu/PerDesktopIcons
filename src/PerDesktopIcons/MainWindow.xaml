@@ -152,6 +152,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -171,7 +172,36 @@
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
 
-                    <Grid Grid.Row="3" ColumnSpacing="18">
+                    <!-- Wallpaper Engine 同步区 -->
+                    <Border Grid.Row="3" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,12">
+                        <StackPanel Spacing="10">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="14" />
+                                <TextBlock x:Name="WeStatusText" Text="检测中…" FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="WeSyncToggle" Header="切换桌面时同步切换 WE 壁纸"
+                                          OffContent="关闭" OnContent="开启" Toggled="WeSyncToggle_Toggled" />
+                            <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="给当前桌面设 WE 壁纸：" FontSize="12" VerticalAlignment="Center" />
+                                <ComboBox x:Name="WeWallpaperCombo" Header="从 WE 壁纸库选择"
+                                          SelectionChanged="WeWallpaperCombo_SelectionChanged"
+                                          MinWidth="260" MaxWidth="500"
+                                          PlaceholderText="选择一张 WE 壁纸" />
+                                <Button x:Name="WeClearButton" Content="清除当前桌面的 WE 壁纸"
+                                        Click="WeClearButton_Click" VerticalAlignment="Bottom" />
+                            </StackPanel>
+                            <TextBlock TextWrapping="Wrap" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="需 Wallpaper Engine 正在运行；命令由 WE 官方 CLI 发送，切换后约 1-2 秒生效。" />
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="4" ColumnSpacing="18">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="300" />

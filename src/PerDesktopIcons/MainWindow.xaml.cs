@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
         var wp = _host.Icons?.GetWallpaper(currentKey);
         WallpaperPathText.Text = string.IsNullOrEmpty(wp) ? "未设置" : wp;
         LoadSystemWallpapers();
+        LoadWeStatus(currentKey);
 
         _loading = false;
     }
@@ -447,5 +448,94 @@ public sealed partial class MainWindow : Window
         {
             item.Preview = await WallpaperService.GetThumbnailAsync(item.Path);
         }
+    }
+
+    // ---------------------------------------------------------------- Wallpaper Engine
+
+    private void LoadWeStatus(string currentKey)
+    {
+        var installed = WallpaperEngineService.FindInstallDir();
+        if (installed is null)
+        {
+            WeStatusText.Text = "未检测到 Wallpaper Engine（Steam 应用 431960）";
+            WeSyncToggle.IsEnabled = false;
+            WeWallpaperCombo.IsEnabled = false;
+            WeClearButton.IsEnabled = false;
+            WeCurrentText.Text = "WE 当前壁纸：-";
+            return;
+        }
+
+        WeStatusText.Text = $"已安装：{installed}";
+        WeSyncToggle.IsEnabled = true;
+        WeWallpaperCombo.IsEnabled = true;
+        WeClearButton.IsEnabled = true;
+        WeSyncToggle.IsOn = _host.Config?.Current.EnableWallpaperEngineSync ?? false;
+
+        // 当前 WE 壁纸（从 config.json 读取，避免启动 WE 进程）
+        var weCurrent = WallpaperEngineService.GetCurrentWallpaper();
+        WeCurrentText.Text = string.IsNullOrEmpty(weCurrent)
+            ? "WE 当前壁纸：-"
+            : $"WE 当前壁纸：{Path.GetFileName(weCurrent)}";
+
+        // WE 壁纸库下拉
+        var list = WallpaperEngineService.ListWallpapers();
+        var display = list.Select(p => new WeWallpaperItem
+        {
+            Path = p,
+            Label = $"{Path.GetFileName(Path.GetDirectoryName(p))} / {Path.GetFileName(p)}",
+        }).ToList();
+        WeWallpaperCombo.ItemsSource = display;
+
+        var selected = _host.Icons?.GetWeWallpaper(currentKey);
+        if (!string.IsNullOrEmpty(selected))
+        {
+            WeWallpaperCombo.SelectedItem = display.FirstOrDefault(d =>
+                string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private sealed class WeWallpaperItem
+    {
+        public string Path { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public override string ToString() => Label;
+    }
+
+    private void WeSyncToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _host.Config is null)
+        {
+            return;
+        }
+        _host.Config.Current.EnableWallpaperEngineSync = WeSyncToggle.IsOn;
+        _host.Config.Save();
+    }
+
+    private void WeWallpaperCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || WeWallpaperCombo.SelectedItem is not WeWallpaperItem item)
+        {
+            return;
+        }
+        var key = _host.Desktops.CurrentKey;
+        if (_host.Icons?.SetWeWallpaper(key, item.Path) == true)
+        {
+            // 未开启同步时自动开启
+            if (_host.Config is not null && !_host.Config.Current.EnableWallpaperEngineSync)
+            {
+                _host.Config.Current.EnableWallpaperEngineSync = true;
+                _host.Config.Save();
+                WeSyncToggle.IsOn = true;
+            }
+            WeCurrentText.Text = $"当前桌面已设：{item.Label}";
+        }
+    }
+
+    private void WeClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        var key = _host.Desktops.CurrentKey;
+        _host.Icons?.SetWeWallpaper(key, null);
+        WeWallpaperCombo.SelectedItem = null;
+        WeCurrentText.Text = "当前桌面未设置 WE 壁纸";
     }
 }

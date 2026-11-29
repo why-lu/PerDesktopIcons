@@ -870,6 +870,14 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>应用指定桌面的壁纸（若为该桌面配置过且功能启用）。</summary>
     private void ApplyWallpaperFor(string key)
     {
+        // Wallpaper Engine 同步：若启用且该桌面配了 WE 壁纸，切换 WE
+        if (_config.Current.EnableWallpaperEngineSync &&
+            _config.Current.DesktopWeWallpapers.TryGetValue(key, out var wePath) &&
+            !string.IsNullOrEmpty(wePath))
+        {
+            _ = WallpaperEngineService.ApplyWallpaperAsync(wePath);
+        }
+
         if (!_config.Current.EnableDesktopWallpaper)
         {
             return;
@@ -921,6 +929,31 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>读取指定桌面的壁纸路径。</summary>
     public string? GetWallpaper(string key) =>
         _config.Current.DesktopWallpapers.TryGetValue(key, out var p) ? p : null;
+
+    /// <summary>给指定桌面设置 Wallpaper Engine 壁纸（null 清除）。</summary>
+    public bool SetWeWallpaper(string key, string? path)
+    {
+        if (string.IsNullOrEmpty(key)) return false;
+        if (path is null)
+        {
+            _config.Current.DesktopWeWallpapers.Remove(key);
+        }
+        else
+        {
+            if (!File.Exists(path)) return false;
+            _config.Current.DesktopWeWallpapers[key] = path;
+            if (key == _currentKey && _config.Current.EnableWallpaperEngineSync)
+            {
+                _ = WallpaperEngineService.ApplyWallpaperAsync(path);
+            }
+        }
+        _config.Save();
+        return true;
+    }
+
+    /// <summary>读取指定桌面的 WE 壁纸。</summary>
+    public string? GetWeWallpaper(string key) =>
+        _config.Current.DesktopWeWallpapers.TryGetValue(key, out var p) ? p : null;
 
     /// <summary>当前桌面的图标（公共桌面的带“（公共）”后缀以便区分）。</summary>
     public IReadOnlyList<string> GetCurrentFiles()

@@ -52,6 +52,7 @@ public sealed class ConfigService
         Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
         Current.IconSlots ??= new Dictionary<string, Dictionary<string, int>>();
         Current.DesktopWallpapers ??= new Dictionary<string, string>();
+        Current.DesktopWeWallpapers ??= new Dictionary<string, string>();
         if (Current.IconSize < 32 || Current.IconSize > 96)
         {
             Current.IconSize = 48;
