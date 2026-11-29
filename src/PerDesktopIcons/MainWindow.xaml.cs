@@ -176,16 +176,11 @@ public sealed partial class MainWindow : Window
         // 先把所有项加入列表（文字立即可见），再异步补图标。
         // 关键：不要调用 StorageFile.GetFileFromPathAsync——它在管理员进程里对 .lnk/.url
         // 会挂起，导致后面的图标永远加载不到（实测日志只有前 9 个文档类文件）。
+        // 直接复用服务返回的对象（每次都是新实例）：此前这里手工重建时漏拷 FileName/IsPublic，
+        // 导致“移到该桌面”拿到空文件名而静默失败。复用可避免今后新增字段再次遗漏。
         foreach (var info in snapshot)
         {
-            var item = new ManagedIconInfo
-            {
-                Name = info.Name,
-                SourcePath = info.SourcePath,
-                OriginLabel = info.OriginLabel,
-                DesktopsLabel = info.DesktopsLabel,
-            };
-            _library.Add(item);
+            _library.Add(info);
         }
         LibraryCountText.Text = $"共 {_library.Count} 项";
 
@@ -359,9 +354,19 @@ public sealed partial class MainWindow : Window
         var moved = 0;
         foreach (var info in selected)
         {
+            // 防御：文件名缺失时写日志，避免再次出现“点了没反应却查不到原因”。
+            if (string.IsNullOrWhiteSpace(info.FileName))
+            {
+                AppLogger.Info($"移动到桌面失败：图标缺少文件名（{info.Name}）");
+                continue;
+            }
             if (_host.Icons.MoveIconToDesktop(info.FileName, info.IsPublic, targetKey))
             {
                 moved++;
+            }
+            else
+            {
+                AppLogger.Info($"移动到桌面失败：{info.FileName} -> {_desktopIds[targetIndex]}");
             }
         }
         if (moved > 0)
