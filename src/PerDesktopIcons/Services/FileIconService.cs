@@ -17,19 +17,6 @@ public static class FileIconService
 {
     private const uint DI_NORMAL = 0x0003;
     private const uint SHGFI_USEFILEATTRIBUTES = 0x00000010;
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "PerDesktopIcons", "icon-debug.log");
-
-    private static void Log(string message)
-    {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-            File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss} {message}\n");
-        }
-        catch { /* 日志失败不影响主功能 */ }
-    }
 
     [ComImport]
     [Guid("000214F9-0000-0000-C000-000000000046")]
@@ -85,11 +72,9 @@ public static class FileIconService
         var result = NativeMethods.SHGetFileInfoW(
             iconSource, 0, ref info,
             (uint)Marshal.SizeOf(typeof(NativeMethods.SHFILEINFOW)), flags);
-        Log($"{Path.GetFileName(path)}: source={Path.GetFileName(iconSource)} ret={result} hIcon={info.hIcon}");
 
         if (result == IntPtr.Zero || info.hIcon == IntPtr.Zero)
         {
-            Log($"{Path.GetFileName(path)}: 无 hIcon，返回 null");
             return null;
         }
 
@@ -98,17 +83,15 @@ public static class FileIconService
             var bitmap = HIconToSoftwareBitmap(info.hIcon, size);
             if (bitmap is null)
             {
-                Log($"{Path.GetFileName(path)}: HIconToSoftwareBitmap 返回 null");
                 return null;
             }
             var source = new SoftwareBitmapSource();
             await source.SetBitmapAsync(bitmap);
-            Log($"{Path.GetFileName(path)}: OK");
             return source;
         }
         catch (Exception ex)
         {
-            Log($"{Path.GetFileName(path)}: 异常 {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"提取文件图标失败 {path}：{ex.Message}");
             return null;
         }
         finally

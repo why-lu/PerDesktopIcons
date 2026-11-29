@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     private readonly List<Guid> _desktopIds = new();
     private readonly IntPtr _hwnd;
     private bool _loading = true;
+    private int _libraryLoading; // 防重入：避免并发加载写乱 _library
 
     public MainWindow()
     {
@@ -70,12 +71,33 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task LoadLibraryAsync()
     {
+        // 防重入：并发加载会同时写 _library 集合导致混乱和重复日志。
+        if (System.Threading.Interlocked.Exchange(ref _libraryLoading, 1) != 0)
+        {
+            return;
+        }
+        try
+        {
+            await LoadLibraryCoreAsync();
+        }
+        finally
+        {
+            System.Threading.Interlocked.Exchange(ref _libraryLoading, 0);
+        }
+    }
+
+    private async Task LoadLibraryCoreAsync()
+    {
         var infos = _host.Icons?.GetManagedIcons() ?? Array.Empty<ManagedIconInfo>();
         var snapshot = infos.ToList();
+        System.Diagnostics.Debug.WriteLine($"图标库加载：共 {snapshot.Count} 项");
 
         _library.Clear();
         _fileCache.Clear();
 
+        // 先把所有项加入列表（文字立即可见），再异步补图标。
+        // 关键：不要调用 StorageFile.GetFileFromPathAsync——它在管理员进程里对 .lnk/.url
+        // 会挂起，导致后面的图标永远加载不到（实测日志只有前 9 个文档类文件）。
         foreach (var info in snapshot)
         {
             var item = new ManagedIconInfo
@@ -85,26 +107,25 @@ public sealed partial class MainWindow : Window
                 OriginLabel = info.OriginLabel,
                 DesktopsLabel = info.DesktopsLabel,
             };
-
-            if (!string.IsNullOrWhiteSpace(info.SourcePath) &&
-                System.IO.File.Exists(info.SourcePath))
-            {
-                try
-                {
-                    var file = await StorageFile.GetFileFromPathAsync(info.SourcePath);
-                    _fileCache[item.Name] = file;
-
-                    // 用 SHGetFileInfo 取真实图标：.lnk/.url/.exe 都能正确显示，
-                    // 比 GetThumbnailAsync 可靠（后者对快捷方式经常返回空白）。
-                    item.Icon = await FileIconService.GetIconAsync(info.SourcePath, 32);
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"加载图标预览失败 {info.Name}：{ex.Message}");
-                }
-            }
-
             _library.Add(item);
+        }
+
+        // 逐项异步补图标（互不阻塞：单项失败不影响后续项）
+        foreach (var item in _library.ToList())
+        {
+            if (string.IsNullOrWhiteSpace(item.SourcePath) ||
+                !System.IO.File.Exists(item.SourcePath))
+            {
+                continue;
+            }
+            try
+            {
+                item.Icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"加载图标预览失败 {item.Name}：{ex.Message}");
+            }
         }
     }
 

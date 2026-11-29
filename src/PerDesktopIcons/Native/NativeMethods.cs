@@ -390,7 +390,7 @@ public static class NativeMethods
         public IntPtr lpfnHook;
         public string? lpTemplateName;
         public IntPtr pvReserved;
-        public IntPtr dwReserved;
+        public int dwReserved;  // DWORD，不是 IntPtr（64 位下 IntPtr 是 8 字节会破坏结构）
         public int FlagsEx;
     }
 

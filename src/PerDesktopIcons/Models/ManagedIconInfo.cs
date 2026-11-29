@@ -1,14 +1,17 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Media;
 
 namespace PerDesktopIcons.Models;
 
 /// <summary>
 /// 图标库中的一项：一个已被纳入管理的桌面图标文件。
-/// SourcePath 始终指向磁盘上真实存在的文件（真实桌面或分组文件夹），供拖放使用。
-/// Icon 是异步加载好的真实文件图标预览，避免拖动时再做异步操作。
+/// Icon 是异步加载的真实图标预览；实现 INotifyPropertyChanged 以便加载完后 UI 自动刷新。
 /// </summary>
-public sealed class ManagedIconInfo
+public sealed class ManagedIconInfo : INotifyPropertyChanged
 {
+    private ImageSource? _icon;
+
     public string Name { get; set; } = string.Empty;
 
     /// <summary>可用于拖放的真实文件路径。</summary>
@@ -20,6 +23,22 @@ public sealed class ManagedIconInfo
     /// <summary>出现在哪些虚拟桌面（如“桌面 1、桌面 2”）。</summary>
     public string DesktopsLabel { get; set; } = string.Empty;
 
-    /// <summary>文件的真实图标预览（异步预加载）。</summary>
-    public ImageSource? Icon { get; set; }
+    /// <summary>文件的真实图标预览（异步预加载，加载完通知 UI 刷新）。</summary>
+    public ImageSource? Icon
+    {
+        get => _icon;
+        set
+        {
+            if (!ReferenceEquals(_icon, value))
+            {
+                _icon = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private void OnPropertyChanged([CallerMemberName] string? name = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
