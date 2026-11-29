@@ -50,6 +50,9 @@ public sealed class DesktopIconSyncService : IDisposable
     private FileSystemWatcher? _userWatcher;
     private FileSystemWatcher? _publicWatcher;
 
+    /// <summary>图标清单发生变化（纳入新图标或清理已删除图标）时通知设置窗口刷新。</summary>
+    public event Action? IconsChanged;
+
     public string UserDesktop { get; }
     public string PublicDesktop { get; }
 
@@ -100,7 +103,7 @@ public sealed class DesktopIconSyncService : IDisposable
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
         _scanTimer = new Timer(_ => TimerTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         // 文件系统事件到来后延迟合并处理，等文件写入完成、Explorer 稳定。
-        _fsDebounce = new Timer(_ => AdoptNewDesktopFiles(), null, Timeout.Infinite, Timeout.Infinite);
+        _fsDebounce = new Timer(_ => ReconcileDesktopFiles(), null, Timeout.Infinite, Timeout.Infinite);
         SetupWatchers();
 
         _desktops.CurrentChanged += OnDesktopChanged;
@@ -285,6 +288,7 @@ public sealed class DesktopIconSyncService : IDisposable
             };
             watcher.Created += OnFileSystemChanged;
             watcher.Renamed += OnFileSystemChanged;
+            watcher.Deleted += OnFileSystemChanged;
             return watcher;
         }
         catch (Exception ex)
@@ -321,19 +325,88 @@ public sealed class DesktopIconSyncService : IDisposable
                 return;
             }
         }
-        AdoptNewDesktopFiles();
+        ReconcileDesktopFiles();
         CapturePositionsIfChanged();
+    }
+
+    /// <summary>
+    /// 一次完整的文件对账：先清理已被用户删除的图标，再纳入新出现的文件。
+    /// 两者共用 _sync 锁与切换/搬移守卫，避免误判。
+    /// </summary>
+    private void ReconcileDesktopFiles()
+    {
+        var changed = PruneDeletedIcons();
+        changed |= AdoptNewDesktopFiles();
+        if (changed)
+        {
+            // 纯清理（无新增）时 AdoptNewDesktopFiles 不会保存配置，这里统一落盘。
+            _config.Save();
+            IconsChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// 清理当前桌面清单里"已从磁盘消失"的图标（例如用户把桌面图标拖进回收站）。
+    /// 判定基于 IconSyncMath：真实桌面与分组存储两处都不存在才算删除——只清当前
+    /// 桌面而不动其他桌面的清单，因为其他桌面的图标此刻本就存放在分组文件夹里。
+    /// 返回是否确实移除了图标。
+    /// </summary>
+    private bool PruneDeletedIcons()
+    {
+        if (_disposed || _switching || _movingFiles)
+        {
+            return false;
+        }
+        try
+        {
+            lock (_sync)
+            {
+                var removed = false;
+                foreach (var source in new[] { DesktopSource.User, DesktopSource.Public })
+                {
+                    var realDesktop = source == DesktopSource.User ? UserDesktop : PublicDesktop;
+                    var store = FolderFor(_currentKey, source);
+                    var names = SetFor(_currentKey, source);
+
+                    var missing = IconSyncMath.FindMissingIcons(
+                        names,
+                        name => File.Exists(Path.Combine(realDesktop, name)),
+                        name => File.Exists(Path.Combine(store, name)));
+                    if (missing.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var slots = SlotsFor(_currentKey);
+                    var positions = PositionsFor(_currentKey);
+                    foreach (var name in missing)
+                    {
+                        names.Remove(name);
+                        slots.Remove(name);
+                        positions.Remove(name);
+                        removed = true;
+                        AppLogger.Info($"清理已删除桌面图标：{name}（{(source == DesktopSource.User ? "用户桌面" : "公共桌面")}）");
+                    }
+                }
+                return removed;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"清理已删除桌面图标失败：{ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>
     /// 把两个桌面上新出现、尚未归属任何桌面的文件登记到当前桌面。
     /// 新图标分配末尾槽位，避免插入已有图标中间造成乱序。
     /// </summary>
-    private void AdoptNewDesktopFiles()
+    private bool AdoptNewDesktopFiles()
     {
         if (_disposed || _switching || _movingFiles)
         {
-            return;
+            return false;
         }
         try
         {
@@ -361,11 +434,13 @@ public sealed class DesktopIconSyncService : IDisposable
                     }
                     _config.Save();
                 }
+                return added;
             }
         }
         catch (Exception ex)
         {
             AppLogger.Info($"纳入新桌面图标失败：{ex.Message}");
+            return false;
         }
     }
 
@@ -854,6 +929,7 @@ public sealed class DesktopIconSyncService : IDisposable
             ApplyWallpaperFor(targetKey);
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
+            IconsChanged?.Invoke();
         }
         catch (Exception ex)
         {

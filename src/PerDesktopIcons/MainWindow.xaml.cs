@@ -38,6 +38,28 @@ public sealed partial class MainWindow : Window
         IconsList.ItemsSource = _icons;
         LibraryList.ItemsSource = _library;
         LoadState();
+
+        // 文件被拖进回收站、新图标纳入或切换桌面后，后台会更新清单。
+        // 订阅变更后自动刷新“桌面管理”列表，避免残留已删除的幽灵图标。
+        if (_host.Icons is not null)
+        {
+            _host.Icons.IconsChanged += OnIconsChanged;
+        }
+        Closed += OnWindowClosed;
+    }
+
+    private void OnWindowClosed(object sender, WindowEventArgs e)
+    {
+        if (_host.Icons is not null)
+        {
+            _host.Icons.IconsChanged -= OnIconsChanged;
+        }
+    }
+
+    private void OnIconsChanged()
+    {
+        // IconsChanged 来自文件系统监听/定时器的后台线程，必须先切回 UI 线程再改集合。
+        DispatcherQueue.TryEnqueue(LoadState);
     }
 
     /// <summary>供 AppHost 在重新打开设置窗口时强制刷新状态。</summary>
