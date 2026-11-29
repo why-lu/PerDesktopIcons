@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="PerDesktopIcons.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:PerDesktopIcons.Models"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="PerDesktopIcons 设置"
+    Width="860"
+    Height="620"
+    MinWidth="680"
+    MinHeight="480">
+
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Spacing="4">
+            <TextBlock Text="PerDesktopIcons" FontSize="26" FontWeight="SemiBold" />
+            <TextBlock x:Name="CurrentDesktopText" Text="当前桌面：-" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,18,0,12">
+            <Button x:Name="AddButton" Content="添加图标…" Click="AddButton_Click" />
+            <Button x:Name="RemoveButton" Content="删除选中" Click="RemoveButton_Click" />
+            <Button x:Name="UpButton" Content="上移" Click="UpButton_Click" />
+            <Button x:Name="DownButton" Content="下移" Click="DownButton_Click" />
+            <Button x:Name="RefreshButton" Content="刷新" Click="RefreshButton_Click" />
+        </StackPanel>
+
+        <Grid Grid.Row="2" ColumnSpacing="18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="260" />
+            </Grid.ColumnDefinitions>
+
+            <ListView x:Name="IconsList" Grid.Column="0"
+                      SelectionMode="Single"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      BorderThickness="1">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:DesktopIcon">
+                        <StackPanel Orientation="Vertical" Padding="8,6" Spacing="2">
+                            <TextBlock Text="{x:Bind DisplayName}" FontWeight="SemiBold" />
+                            <TextBlock Text="{x:Bind Path}" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}">
+                                <Run Text="X: " /><Run Text="{x:Bind X}" /><Run Text="  Y: " /><Run Text="{x:Bind Y}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <StackPanel Grid.Column="1" Spacing="14">
+                <TextBlock Text="虚拟桌面" FontWeight="SemiBold" />
+                <ListView x:Name="DesktopList" SelectionChanged="DesktopList_SelectionChanged" Height="180">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <TextBlock Text="{x:Bind}" />
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+
+                <ToggleSwitch x:Name="OverlayToggle" Header="显示图标层" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
+                <ToggleSwitch x:Name="SnapToggle" Header="拖动后网格吸附" OffContent="关" OnContent="开" Toggled="SnapToggle_Toggled" />
+                <Slider x:Name="IconSizeSlider" Header="图标大小" Minimum="32" Maximum="96" StepFrequency="8"
+                        ValueChanged="IconSizeSlider_ValueChanged" />
+            </StackPanel>
+        </Grid>
+
+        <TextBlock Grid.Row="3" Margin="0,12,0,0" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   Text="快捷键：Ctrl+Alt+1~4 切换桌面，Ctrl+Alt+←/→ 相邻切换，Ctrl+Alt+S 显示/隐藏图标层。也可以在图标层上直接拖动图标；空白处不拦截鼠标。" />
+    </Grid>
+</Window>
