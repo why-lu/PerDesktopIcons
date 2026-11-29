@@ -189,10 +189,14 @@ public sealed class DesktopIconLayout
         return false;
     }
 
+    private const int SVSI_NOSTATECHANGE = unchecked((int)0x80000000);
+    private const int POSITION_FLAGS = SVSI_POSITIONITEM | SVSI_NOSTATECHANGE;
+
     /// <summary>
-    /// 一次性把多个图标移动到各自目标位置。相比逐个调用 SetPosition，
-    /// 批量提交可避免 Shell 在每次调用后重排导致的连锁错位。
-    /// 返回实际找到并设置的图标数量。
+    /// 逐项把图标定位到目标坐标，并立即回读校验；对未到位的项重新设置。
+    /// 返回"仍需修正的图标数量"（0 表示全部到位）。
+    /// 参考 Maroom（同场景开源项目）与 Raymond Chen 官方范例：逐项定位 + 回读重试，
+    /// 因为 Explorer 在 MoveIn 后仍会异步把迟到的图标放到默认槽位。
     /// </summary>
     public int SetPositions(IReadOnlyList<(string Name, int X, int Y)> items)
     {
@@ -203,7 +207,7 @@ public sealed class DesktopIconLayout
         var view = GetDesktopFolderView();
         if (view is null)
         {
-            return 0;
+            return items.Count;
         }
 
         try
@@ -214,8 +218,7 @@ public sealed class DesktopIconLayout
                 wanted[item.Name] = (item.X, item.Y);
             }
 
-            var pidls = new List<IntPtr>();
-            var points = new List<NativeMethods.POINT>();
+            var remaining = 0;
             var count = view.ItemCount(0);
             for (var i = 0; i < count; i++)
             {
@@ -234,21 +237,31 @@ public sealed class DesktopIconLayout
                 {
                     continue;
                 }
-                pidls.Add(pidl);
-                points.Add(new NativeMethods.POINT(target.X, target.Y));
-            }
 
-            if (pidls.Count == 0)
-            {
-                return 0;
+                // 已在目标位置则跳过
+                view.GetItemPosition(pidl, out var now);
+                if (now.X == target.X && now.Y == target.Y)
+                {
+                    continue;
+                }
+
+                // 逐项定位（不缓存 PIDL，每轮重新枚举），带 NOSTATECHANGE 避免改变选中/焦点
+                var pt = new NativeMethods.POINT(target.X, target.Y);
+                view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, POSITION_FLAGS);
+
+                // 回读校验
+                view.GetItemPosition(pidl, out var after);
+                if (after.X != target.X || after.Y != target.Y)
+                {
+                    remaining++;
+                }
             }
-            view.SelectAndPositionItems(pidls.Count, pidls.ToArray(), points.ToArray(), SVSI_POSITIONITEM);
-            return pidls.Count;
+            return remaining;
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"批量设置图标位置失败：{ex.Message}");
-            return 0;
+            System.Diagnostics.Debug.WriteLine($"设置图标位置失败：{ex.Message}");
+            return items.Count;
         }
     }
 

@@ -25,6 +25,7 @@ public sealed class DesktopIconSyncService : IDisposable
     private bool _disposed;
     private bool _switching;
     private bool _movingFiles;
+    private DateTime _lastSwitchAt = DateTime.MinValue;
     private Timer? _scanTimer;
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
@@ -209,7 +210,8 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>定时捕获用户手工拖动后的位置，避免崩溃或异常退出时丢失顺序。</summary>
     private void CapturePositionsIfChanged()
     {
-        if (_disposed || _switching || _movingFiles)
+        if (_disposed || _switching || _movingFiles ||
+            DateTime.UtcNow - _lastSwitchAt < TimeSpan.FromSeconds(3))
         {
             return;
         }
@@ -488,23 +490,30 @@ public sealed class DesktopIconSyncService : IDisposable
         return targets;
     }
 
-    /// <summary>批量定位并重试：Explorer 刚刷新完时部分项尚未建立，轮询补齐。</summary>
+    /// <summary>
+    /// 还原图标位置：逐项定位 + 回读校验，重复到连续两轮无差异（参考 Maroom 同场景实现）。
+    /// Explorer 在 MoveIn 后仍会异步把加载慢的图标放到默认槽位，单次设置会被覆盖。
+    /// </summary>
     private async Task ApplyPositions(string key)
     {
         var targets = BuildTargets(key);
-        for (var attempt = 0; attempt < 5; attempt++)
+        var calm = 0;
+        for (var pass = 0; pass < 20 && calm < 2; pass++)
         {
-            var settled = _layout.SetPositions(targets);
-            if (settled >= targets.Count)
-            {
-                break;
-            }
-            await Task.Delay(300);
+            var remaining = _layout.SetPositions(targets);
+            calm = remaining == 0 ? calm + 1 : 0;
+            await Task.Delay(250);
         }
+        System.Diagnostics.Debug.WriteLine($"图标位置还原完成：{key[..8]} 连续稳定轮数={calm}");
     }
 
     private void SavePositions(string key)
     {
+        // 切换后 3 秒冷却：Explorer 异步重排期间的位置不是用户真实布局，不能保存。
+        if (DateTime.UtcNow - _lastSwitchAt < TimeSpan.FromSeconds(3))
+        {
+            return;
+        }
         var current = _layout.GetAll();
         var saved = PositionsFor(key);
         foreach (var name in CurrentNames(key))
@@ -553,6 +562,9 @@ public sealed class DesktopIconSyncService : IDisposable
                 await ApplyPositions(targetKey);
             }
             _currentKey = targetKey;
+            // 冷却期开始：3 秒内不保存位置（Explorer 仍可能在异步重排，
+            // 此时保存会把默认槽位当成真实布局存下来，导致切换后乱序）。
+            _lastSwitchAt = DateTime.UtcNow;
             _config.Save();
         }
         catch (Exception ex)
