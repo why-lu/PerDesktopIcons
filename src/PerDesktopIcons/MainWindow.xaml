@@ -53,11 +53,11 @@
                                 <RowDefinition Height="*" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="当前桌面图标（可用上移/下移排版）" FontWeight="SemiBold" />
-                            <TextBlock Grid.Row="1" Text="提示：在真实桌面上直接拖动图标，位置会被保存并在切换桌面后还原。"
+                            <TextBlock Grid.Row="0" Text="当前桌面图标（可多选批量删除；上移/下移排版）" FontWeight="SemiBold" />
+                            <TextBlock Grid.Row="1" Text="提示：按住 Ctrl/Shift 多选；在真实桌面上直接拖动图标，位置会被保存并在切换桌面后还原。"
                                        FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <ListView x:Name="IconsList" Grid.Row="2"
-                                      SelectionMode="Single"
+                                      SelectionMode="Multiple"
                                       AllowDrop="True"
                                       DragOver="IconsList_DragOver"
                                       Drop="IconsList_Drop"
@@ -65,7 +65,16 @@
                                       BorderThickness="1">
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding}" Padding="8,6" FontWeight="SemiBold" />
+                                        <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10">
+                                            <Image Source="{Binding Icon}" Width="28" Height="28"
+                                                   Stretch="Uniform" VerticalAlignment="Center" />
+                                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding OriginLabel}" FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            </StackPanel>
+                                        </StackPanel>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>

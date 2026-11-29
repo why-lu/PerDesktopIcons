@@ -867,6 +867,27 @@ public sealed class DesktopIconSyncService : IDisposable
         return result.AsReadOnly();
     }
 
+    /// <summary>
+    /// 当前桌面的图标（带真实文件路径，供设置窗口显示图标）。
+    /// Name 保留“（公共）”后缀，与 GetCurrentFiles 一致，供删除等操作使用。
+    /// </summary>
+    public IReadOnlyList<ManagedIconInfo> GetCurrentIconInfos()
+    {
+        var result = new List<ManagedIconInfo>();
+        foreach (var (name, source) in AllIcons(_currentKey))
+        {
+            var isPublic = source == DesktopSource.Public;
+            result.Add(new ManagedIconInfo
+            {
+                Name = name + (isPublic ? PublicSuffix : string.Empty),
+                SourcePath = ResolveSourcePath(name, source, _currentKey),
+                OriginLabel = isPublic ? "公共桌面" : "用户桌面",
+                DesktopsLabel = "当前桌面",
+            });
+        }
+        return result.AsReadOnly();
+    }
+
     public async Task AddIconAsync(string sourcePath)
     {
         if (!File.Exists(sourcePath))

@@ -16,7 +16,7 @@ namespace PerDesktopIcons;
 public sealed partial class MainWindow : Window
 {
     private readonly AppHost _host = App.Host;
-    private readonly ObservableCollection<string> _icons = new();
+    private readonly ObservableCollection<ManagedIconInfo> _icons = new();
     private readonly ObservableCollection<ManagedIconInfo> _library = new();
     private readonly List<Guid> _desktopIds = new();
     private readonly IntPtr _hwnd;
@@ -56,11 +56,14 @@ public sealed partial class MainWindow : Window
         var shortKey = string.IsNullOrEmpty(currentKey) ? "-" : currentKey[..Math.Min(8, currentKey.Length)];
         CurrentDesktopText.Text = $"当前桌面：{desktopLabel}（{shortKey}）";
 
+        // 当前桌面图标：先填文字，再异步补图标（与图标库共用加载逻辑）
+        var currentInfos = _host.Icons?.GetCurrentIconInfos() ?? Array.Empty<ManagedIconInfo>();
         _icons.Clear();
-        foreach (var name in _host.Icons?.GetCurrentFiles() ?? Array.Empty<string>())
+        foreach (var info in currentInfos)
         {
-            _icons.Add(name);
+            _icons.Add(info);
         }
+        _ = LoadIconsAsync(_icons.ToList());
 
         _ = LoadLibraryAsync();
 
@@ -121,8 +124,16 @@ public sealed partial class MainWindow : Window
         }
         LibraryCountText.Text = $"共 {_library.Count} 项";
 
-        // 逐项异步补图标（互不阻塞：单项失败不影响后续项）
-        foreach (var item in _library.ToList())
+        await LoadIconsAsync(_library.ToList());
+    }
+
+    /// <summary>
+    /// 给一组 ManagedIconInfo 异步补真实图标（互不阻塞：单项失败不影响后续项）。
+    /// 不要调用 StorageFile.GetFileFromPathAsync——它在管理员进程里对 .lnk/.url 会挂起。
+    /// </summary>
+    private async Task LoadIconsAsync(IReadOnlyList<ManagedIconInfo> items)
+    {
+        foreach (var item in items)
         {
             if (string.IsNullOrWhiteSpace(item.SourcePath) ||
                 !System.IO.File.Exists(item.SourcePath))
@@ -214,10 +225,14 @@ public sealed partial class MainWindow : Window
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
     {
-        var name = IconsList.SelectedItem as string;
-        if (!string.IsNullOrEmpty(name))
+        // 支持多选：批量删除当前桌面图标
+        var selected = IconsList.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        foreach (var info in selected)
         {
-            _host.Icons?.RemoveIcon(name);
+            _host.Icons?.RemoveIcon(info.Name);
+        }
+        if (selected.Count > 0)
+        {
             LoadState();
         }
     }
