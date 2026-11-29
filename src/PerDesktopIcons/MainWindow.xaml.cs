@@ -2,18 +2,20 @@ using System.Collections.ObjectModel;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using PerDesktopIcons.Models;
 using PerDesktopIcons.Services;
 using WinRT.Interop;
 
 namespace PerDesktopIcons;
 
 /// <summary>
-/// 设置窗口：A2 原生桌面图标模式下，管理当前桌面的图标文件和顺序。
+/// 设置窗口：管理当前桌面的图标文件与顺序，并提供图标库供拖出到真实桌面。
 /// </summary>
 public sealed partial class MainWindow : Window
 {
     private readonly AppHost _host = App.Host;
     private readonly ObservableCollection<string> _icons = new();
+    private readonly ObservableCollection<ManagedIconInfo> _library = new();
     private readonly List<Guid> _desktopIds = new();
     private bool _loading = true;
 
@@ -24,9 +26,10 @@ public sealed partial class MainWindow : Window
         var hwnd = WindowNative.GetWindowHandle(this);
         var windowId = Microsoft.UI.Win32Interop.GetWindowIdFromWindow(hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
-        appWindow.Resize(new Windows.Graphics.SizeInt32(860, 620));
+        appWindow.Resize(new Windows.Graphics.SizeInt32(960, 680));
 
         IconsList.ItemsSource = _icons;
+        LibraryList.ItemsSource = _library;
         LoadState();
     }
 
@@ -41,6 +44,12 @@ public sealed partial class MainWindow : Window
             _icons.Add(name);
         }
 
+        _library.Clear();
+        foreach (var info in _host.Icons?.GetManagedIcons() ?? Array.Empty<ManagedIconInfo>())
+        {
+            _library.Add(info);
+        }
+
         _desktopIds.Clear();
         _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
         DesktopList.ItemsSource = _desktopIds
@@ -49,6 +58,37 @@ public sealed partial class MainWindow : Window
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
         _loading = false;
+    }
+
+    /// <summary>
+    /// 从图标库拖出：把该项对应的真实文件作为 StorageItem 放入 DataPackage，
+    /// 用户拖到真实桌面后由 Explorer 复制/创建，随后被实时监听纳入当前桌面。
+    /// </summary>
+    private void LibraryList_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        if (e.Items.FirstOrDefault() is not ManagedIconInfo info)
+        {
+            e.Cancel = true;
+            return;
+        }
+        if (string.IsNullOrEmpty(info.SourcePath) || !System.IO.File.Exists(info.SourcePath))
+        {
+            e.Cancel = true;
+            return;
+        }
+        try
+        {
+            // GetFileFromPathAsync 是本地文件查询，同步等待避免引入异步 deferral 复杂度。
+            var storageFile = Windows.Storage.StorageFile.GetFileFromPathAsync(info.SourcePath)
+                .GetAwaiter().GetResult();
+            e.Data.SetStorageItems(new[] { storageFile });
+            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"准备拖放图标失败：{ex.Message}");
+            e.Cancel = true;
+        }
     }
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
