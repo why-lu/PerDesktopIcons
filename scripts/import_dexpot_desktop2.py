@@ -7,9 +7,10 @@ r"""
 计划：docs/Dexpot桌面二导入计划.md
 
 注意：本机 pylnk3 对"中文路径的文件"直接生成 .lnk 有 bug（会截断到父目录），
-file:// 格式的 .url、explorer.exe+参数 的 .lnk 实测都打不开或打开错误。
-最终方案：这类目标用 .bat 批处理（GBK 编码，start "" "中文路径"），双击必定能打开。
-代价：图标是默认批处理图标、双击闪一下 cmd 窗口。
+file:// .url、explorer.exe+参数、GBK .bat 都实测有问题（打不开/打开别的/无图标）。
+最终方案：全部重建为 .lnk，图标用 IconLocation 指向真实 .ico/exe。
+中文路径目标先包装成纯英文路径的 .bat（放 D://CTF//shortcuts），避开 pylnk3 中文 bug；
+网址类用 explorer.exe 目标 + ico。这样既有原程序图标又能打开。
 """
 import os
 import sys
