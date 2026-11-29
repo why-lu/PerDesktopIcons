@@ -98,19 +98,6 @@
                                           OffContent="关闭" OnContent="开启" Toggled="AutoStartToggle_Toggled" />
                             <ToggleSwitch x:Name="LogToggle" Header="运行日志（排障用）"
                                           OffContent="关闭" OnContent="开启" Toggled="LogToggle_Toggled" />
-
-                            <TextBlock Text="桌面壁纸（当前桌面）" FontWeight="SemiBold" Margin="0,6,0,0" />
-                            <ToggleSwitch x:Name="WallpaperToggle" Header="每桌面独立壁纸"
-                                          OffContent="关闭" OnContent="开启" Toggled="WallpaperToggle_Toggled" />
-                            <TextBlock x:Name="WallpaperPathText" Text="未设置" FontSize="11" TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button x:Name="PickWallpaperButton" Content="选图片…" Click="PickWallpaperButton_Click" />
-                                <Button x:Name="ClearWallpaperButton" Content="清除" Click="ClearWallpaperButton_Click" />
-                            </StackPanel>
-                            <ComboBox x:Name="SystemWallpaperCombo" Header="或选系统壁纸"
-                                      SelectionChanged="SystemWallpaperCombo_SelectionChanged"
-                                      HorizontalAlignment="Stretch" PlaceholderText="选择系统自带壁纸" />
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -156,6 +143,68 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
+                </Grid>
+            </TabViewItem>
+
+            <TabViewItem Header="桌面壁纸" IsClosable="False">
+                <Grid Padding="4,10,4,4">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0" Text="每桌面独立壁纸" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Margin="0,4,0,10" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="为每个虚拟桌面设置不同壁纸，切换桌面时自动更换。程序退出后自动恢复你原来的壁纸，不留痕迹。" />
+
+                    <StackPanel Grid.Row="2" Spacing="10" Margin="0,0,0,12">
+                        <ToggleSwitch x:Name="WallpaperToggle" Header="启用每桌面壁纸"
+                                      OffContent="关闭" OnContent="开启" Toggled="WallpaperToggle_Toggled" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="PickWallpaperButton" Content="选图片…" Click="PickWallpaperButton_Click" />
+                            <Button x:Name="ClearWallpaperButton" Content="清除当前桌面壁纸" Click="ClearWallpaperButton_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="WallpaperPathText" Text="当前桌面未设置壁纸" FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="3" ColumnSpacing="18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="300" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="16">
+                            <StackPanel Spacing="12" VerticalAlignment="Center">
+                                <TextBlock Text="使用说明" FontSize="14" FontWeight="SemiBold" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="1. 先开启上方的“启用每桌面壁纸”开关。" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="2. 切到想设置的虚拟桌面，点“选图片…”挑一张，或从右侧系统壁纸里选。" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="3. 每个桌面各设一次，之后切换桌面时壁纸会自动跟着换。" />
+                                <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="4. 退出程序时壁纸自动恢复原样；切换后最多约 5 秒生效。" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="8">
+                            <TextBlock Text="系统自带壁纸" FontWeight="SemiBold" />
+                            <TextBlock Text="点击即应用到当前桌面" FontSize="11"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <ListView x:Name="SystemWallpaperList" Height="330"
+                                      SelectionChanged="SystemWallpaperList_SelectionChanged"
+                                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Padding="6,4" TextWrapping="Wrap" FontSize="12" />
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+                    </Grid>
                 </Grid>
             </TabViewItem>
         </TabView>

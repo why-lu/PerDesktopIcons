@@ -397,12 +397,12 @@ public sealed partial class MainWindow : Window
         {
             WallpaperService.Set(original);
         }
-        SystemWallpaperCombo.SelectedItem = null;
+        SystemWallpaperList.SelectedItem = null;
     }
 
-    private void SystemWallpaperCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void SystemWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || SystemWallpaperCombo.SelectedItem is not string path)
+        if (_loading || SystemWallpaperList.SelectedItem is not string path)
         {
             return;
         }
@@ -428,11 +428,11 @@ public sealed partial class MainWindow : Window
     private void LoadSystemWallpapers()
     {
         var wallpapers = WallpaperService.GetSystemWallpapers();
-        SystemWallpaperCombo.ItemsSource = wallpapers.Select(w => (object)w).ToList();
+        SystemWallpaperList.ItemsSource = wallpapers.Select(w => (object)w).ToList();
         var current = _host.Icons?.GetWallpaper(_host.Desktops.CurrentKey);
         if (!string.IsNullOrEmpty(current))
         {
-            SystemWallpaperCombo.SelectedItem = wallpapers.FirstOrDefault(
+            SystemWallpaperList.SelectedItem = wallpapers.FirstOrDefault(
                 w => string.Equals(w, current, StringComparison.OrdinalIgnoreCase));
         }
     }
