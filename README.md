@@ -41,7 +41,7 @@ src/PerDesktopIcons/
 需要：
 
 - Visual Studio 2026（已验证 18.12.1）或 .NET SDK 8+/11+
-- Windows 11 SDK（10.0.26100 或更高）；本项目用 NuGet 包 `Microsoft.Windows.SDK.BuildTools 10.0.26100.9457` 兜底编译依赖
+- Windows 11 SDK（10.0.26100 或更高）——本机已安装 10.0.26100.9457 到 `D:\Windows Kits\10\`；项目同时保留 NuGet 包 `Microsoft.Windows.SDK.BuildTools 10.0.26100.9457` 兜底编译依赖
 - Windows 10/11 64 位（目标系统建议 Win11 24H2+）
 
 ```bash
