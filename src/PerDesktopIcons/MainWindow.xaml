@@ -73,9 +73,10 @@
                 <ToggleSwitch x:Name="OverlayToggle" Header="显示本桌面图标" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
 
                 <TextBlock Text="图标库" FontWeight="SemiBold" Margin="0,6,0,0" />
-                <TextBlock Text="从这里拖到真实桌面（或拖到左侧列表）即可加入当前桌面。"
+                <TextBlock Text="选中后点“加入当前桌面”，或拖到左侧列表。"
                            FontSize="12" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Button x:Name="AddFromLibraryButton" Content="加入当前桌面" Click="AddFromLibraryButton_Click" HorizontalAlignment="Stretch" />
                 <ListView x:Name="LibraryList" Height="260"
                           CanDragItems="True"
                           DragItemsStarting="LibraryList_DragItemsStarting"

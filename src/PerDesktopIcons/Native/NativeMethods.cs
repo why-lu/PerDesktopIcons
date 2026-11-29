@@ -230,6 +230,16 @@ public static class NativeMethods
     [DllImport("gdi32.dll")]
     public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hObject);
 
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+    [DllImport("user32.dll")]
+    public static extern int FillRect(IntPtr hDC, ref RECT lprc, IntPtr hbr);
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    public static extern uint GetDIBits(IntPtr hdc, IntPtr hbmp, uint uStartScan, uint cScanLines,
+        byte[] lpvBits, ref BITMAPINFO lpbi, uint uUsage);
+
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DeleteDC(IntPtr hdc);
@@ -345,4 +355,6 @@ public static class NativeMethods
 
     [DllImport("ole32.dll")]
     public static extern void CoTaskMemFree(IntPtr pv);
+
+    public const uint SHGFI_ADDOVERLAYS = 0x000000020;
 }

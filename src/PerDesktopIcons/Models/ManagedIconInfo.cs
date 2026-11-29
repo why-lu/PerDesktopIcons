@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Media;
 
 namespace PerDesktopIcons.Models;
 
@@ -21,5 +21,5 @@ public sealed class ManagedIconInfo
     public string DesktopsLabel { get; set; } = string.Empty;
 
     /// <summary>文件的真实图标预览（异步预加载）。</summary>
-    public BitmapImage? Icon { get; set; }
+    public ImageSource? Icon { get; set; }
 }

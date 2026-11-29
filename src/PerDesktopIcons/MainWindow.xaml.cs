@@ -6,7 +6,6 @@ using PerDesktopIcons.Models;
 using PerDesktopIcons.Services;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
-using Windows.Storage.FileProperties;
 using WinRT.Interop;
 
 namespace PerDesktopIcons;
@@ -90,14 +89,9 @@ public sealed partial class MainWindow : Window
                     var file = await StorageFile.GetFileFromPathAsync(info.SourcePath);
                     _fileCache[item.Name] = file;
 
-                    using var thumbnail = await file.GetThumbnailAsync(
-                        ThumbnailMode.SingleItem, 32, ThumbnailOptions.UseCurrentScale);
-                    if (thumbnail is not null)
-                    {
-                        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage();
-                        await bitmap.SetSourceAsync(thumbnail);
-                        item.Icon = bitmap;
-                    }
+                    // 用 SHGetFileInfo 取真实图标：.lnk/.url/.exe 都能正确显示，
+                    // 比 GetThumbnailAsync 可靠（后者对快捷方式经常返回空白）。
+                    item.Icon = await FileIconService.GetIconAsync(info.SourcePath, 32);
                 }
                 catch (Exception ex)
                 {
@@ -155,6 +149,17 @@ public sealed partial class MainWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"拖入当前桌面失败：{ex.Message}");
         }
+    }
+
+    /// <summary>把图标库选中的文件复制到当前桌面（不依赖跨进程拖放，100% 可靠）。</summary>
+    private async void AddFromLibraryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (LibraryList.SelectedItem is not ManagedIconInfo info)
+        {
+            return;
+        }
+        await _host.AddIconAsyncFromFile(info.SourcePath);
+        LoadState();
     }
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
