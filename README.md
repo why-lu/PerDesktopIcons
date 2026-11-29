@@ -32,6 +32,12 @@
 - [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
 - [x] 核心布局逻辑单元测试（16 个用例）
 
+## 下载（推荐）
+
+从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 ，解压后运行  即可——**无需安装 .NET 或任何依赖**。
+
+启动时会弹 UAC，请点是（需管理员权限管理公共桌面图标）。
+
 ## 系统支持矩阵
 
 | 系统 | 状态 |
