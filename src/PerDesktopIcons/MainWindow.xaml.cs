@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
             .ToList();
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
+        UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
         _loading = false;
     }
 
@@ -189,6 +190,28 @@ public sealed partial class MainWindow : Window
         {
             _host.Icons?.RemoveIcon(name);
             LoadState();
+        }
+    }
+
+    private async void UndoButton_Click(object sender, RoutedEventArgs e) => await UndoRemove();
+
+    private async void UndoAccelerator_Invoked(
+        Microsoft.UI.Xaml.Input.KeyboardAccelerator sender,
+        Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        await UndoRemove();
+    }
+
+    private async Task UndoRemove()
+    {
+        var ok = await _host.UndoRemoveAsync();
+        UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
+        LoadState();
+        if (!ok)
+        {
+            // 没有可撤销的操作时静默忽略，与常见 Ctrl+Z 行为一致
+            System.Diagnostics.Debug.WriteLine("无操作可撤销");
         }
     }
 

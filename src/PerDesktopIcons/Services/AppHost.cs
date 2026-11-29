@@ -66,6 +66,12 @@ public sealed class AppHost
         }
     }
 
+    /// <summary>撤销上一次误删的图标。</summary>
+    public async Task<bool> UndoRemoveAsync()
+    {
+        return Icons is not null && await Icons.UndoLastRemoveAsync();
+    }
+
     /// <summary>
     /// 添加图标到当前桌面。用 Win32 原生文件对话框（管理员权限下 FileOpenPicker 不可用）。
     /// </summary>

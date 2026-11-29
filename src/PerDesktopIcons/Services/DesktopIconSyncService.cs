@@ -26,6 +26,19 @@ public sealed class DesktopIconSyncService : IDisposable
     private bool _switching;
     private bool _movingFiles;
     private DateTime _lastSwitchAt = DateTime.MinValue;
+
+    /// <summary>删除撤销栈：记录被删图标的备份和原始槽位/位置/来源。</summary>
+    private sealed class UndoEntry
+    {
+        public string DesktopKey { get; set; } = string.Empty;
+        public DesktopSource Source { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public int Slot { get; set; }
+        public IconPosition? Position { get; set; }
+        public string BackupPath { get; set; } = string.Empty;
+    }
+    private static readonly string UndoRoot = @"D:\PerDesktopIcons\Undo";
+    private readonly List<UndoEntry> _undoStack = new();
     private Timer? _scanTimer;
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
@@ -737,23 +750,115 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             return;
         }
+
+        // 删除前先备份文件，并记录原始槽位/位置，供 Ctrl+Z 撤销恢复。
+        var entry = new UndoEntry
+        {
+            DesktopKey = _currentKey,
+            Source = source,
+            Name = name,
+            Slot = SlotsFor(_currentKey).TryGetValue(name, out var slot) ? slot : -1,
+            Position = PositionsFor(_currentKey).TryGetValue(name, out var pos)
+                ? new IconPosition { X = pos.X, Y = pos.Y }
+                : null,
+        };
+
         try
         {
             var realDesktop = source == DesktopSource.User ? UserDesktop : PublicDesktop;
             var onDesktop = Path.Combine(realDesktop, name);
             var inStore = Path.Combine(FolderFor(_currentKey, source), name);
+
+            // 备份实际存在的文件（桌面上的优先，否则分组文件夹里的）
+            var existing = File.Exists(onDesktop) ? onDesktop : (File.Exists(inStore) ? inStore : null);
+            if (existing is not null)
+            {
+                var backupDir = Path.Combine(UndoRoot, DateTime.UtcNow.Ticks.ToString());
+                Directory.CreateDirectory(backupDir);
+                var backupPath = Path.Combine(backupDir, name);
+                File.Copy(existing, backupPath, true);
+                entry.BackupPath = backupPath;
+            }
+
             if (File.Exists(onDesktop)) File.Delete(onDesktop);
             if (File.Exists(inStore)) File.Delete(inStore);
             SlotsFor(_currentKey).Remove(name);
             PositionsFor(_currentKey).Remove(name);
+
+            _undoStack.Add(entry);
             DesktopIconLayout.Refresh();
             _config.Save();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"删除图标失败：{ex.Message}");
+            // 删除失败则把清单恢复，避免配置与实际不符
+            names.Add(name);
         }
     }
+
+    /// <summary>撤销上一次删除：恢复文件、槽位、位置和图标集合。返回是否成功撤销。</summary>
+    public async Task<bool> UndoLastRemoveAsync()
+    {
+        if (_undoStack.Count == 0 || _disposed)
+        {
+            return false;
+        }
+        var entry = _undoStack[^1];
+        try
+        {
+            // 只在文件确实来自备份时才恢复原文件；否则恢复清单/槽位/位置（文件可能已不在，退化为图标库项）
+            if (!string.IsNullOrEmpty(entry.BackupPath) && File.Exists(entry.BackupPath))
+            {
+                var realDesktop = entry.Source == DesktopSource.User ? UserDesktop : PublicDesktop;
+                var folder = FolderFor(entry.DesktopKey, entry.Source);
+                Directory.CreateDirectory(folder);
+                File.Copy(entry.BackupPath, Path.Combine(folder, entry.Name), true);
+
+                // 若撤销的正是当前桌面，把文件放回真实桌面
+                if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+                {
+                    var target = Path.Combine(realDesktop, entry.Name);
+                    if (!File.Exists(target))
+                    {
+                        File.Copy(entry.BackupPath, target, true);
+                    }
+                }
+            }
+
+            var names = SetFor(entry.DesktopKey, entry.Source);
+            if (!names.Contains(entry.Name))
+            {
+                names.Add(entry.Name);
+            }
+            if (entry.Slot >= 0)
+            {
+                SlotsFor(entry.DesktopKey)[entry.Name] = entry.Slot;
+            }
+            if (entry.Position is not null)
+            {
+                PositionsFor(entry.DesktopKey)[entry.Name] =
+                    new IconPosition { X = entry.Position.X, Y = entry.Position.Y };
+            }
+
+            _undoStack.RemoveAt(_undoStack.Count - 1);
+            DesktopIconLayout.Refresh();
+            if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+            {
+                await ApplyPositions(_currentKey);
+            }
+            _config.Save();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"撤销删除失败：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>是否还有可撤销的删除操作。</summary>
+    public bool CanUndo => _undoStack.Count > 0 && !_disposed;
 
     public void MoveIcon(int oldIndex, int newIndex)
     {
