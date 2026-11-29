@@ -21,6 +21,8 @@
         <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,12">
             <TextBlock Text="PerDesktopIcons" FontSize="24" FontWeight="SemiBold" />
             <TextBlock x:Name="CurrentDesktopText" Text="当前桌面：-" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <TextBlock x:Name="SupportStatusText" Text="系统支持检测中…" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
 
         <TabView Grid.Row="1" x:Name="MainTabView" IsAddTabButtonVisible="False" TabWidthMode="Equal">

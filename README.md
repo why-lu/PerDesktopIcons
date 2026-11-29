@@ -30,12 +30,27 @@
 - [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
 - [x] 核心布局逻辑单元测试（16 个用例）
 
+## 系统支持矩阵
+
+| 系统 | 状态 |
+| --- | --- |
+| Windows 11 25H2（build 26200） | ✅ 已实测全部功能 |
+| Windows 11 24H2（build 26100） | ✅ Slions 库有对应配置 |
+| Windows 11 23H2（build 22631） | ✅ 库有配置，未实机验证 |
+| Windows 11 22H2（build 22621） | ✅ 库有配置，未实机验证 |
+| Windows 11 21H2（build 22000） | ⚠️ 库有配置，未实机验证 |
+| Windows 10 | ❌ 不支持（已停止支持，功能残缺） |
+
+**一份二进制覆盖全部 Win11 版本**：项目用 `net8.0-windows10.0.19041.0` 基线编译，Windows App SDK 1.8 最低支持 Win10 1809；`Slions.VirtualDesktop` 在运行时按系统 build 探测虚拟桌面 COM 接口。
+
+> ⚠️ **重要**：虚拟桌面管理依赖 Windows **未公开** COM 接口，其 IID/vtable 随 build 变化。历史上多次出现系统小更新后接口变动导致第三方工具失效的情况。程序启动时会自动探测，若当前 build 不受支持，设置页顶部会明确提示"虚拟桌面不可用"——此时图标/壁纸切换功能无法工作。遇到这种情况请更新 `Slions.VirtualDesktop` 依赖或提 issue。
+
 ## 安装与运行
 
 **环境要求**
-- Windows 11 64 位（推荐 22H2+；Win10 支持未经验证）
-- .NET SDK 8 或更高（项目当前用 net8.0-windows10.0.26100.0）
-- Windows 11 SDK 10.0.26100（或调整 csproj 的 TargetFramework 到本机已有版本）
+- Windows 11 64 位（全版本，见上表）
+- .NET SDK 8 或更高（项目 TFM 为 net8.0-windows10.0.19041.0）
+- Windows 11 SDK 10.0.19041+（或调整 csproj 的 TargetFramework）
 - Visual Studio 2026/2022（可选，命令行也行）
 
 **构建**

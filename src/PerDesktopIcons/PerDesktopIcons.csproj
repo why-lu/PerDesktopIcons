@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.26100.0</TargetFramework>
+    <!-- 19041 基线：覆盖 Win11 全版本（21H2~25H2）。
+         TFM 只决定编译期 API 表面；Slions.VirtualDesktop 在运行时按系统 build 探测 COM 接口。 -->
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <RootNamespace>PerDesktopIcons</RootNamespace>
     <AssemblyName>PerDesktopIcons</AssemblyName>
     <UseWinUI>true</UseWinUI>

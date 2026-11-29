@@ -70,6 +70,39 @@ public sealed class DesktopService : IDisposable
         }
     }
 
+    /// <summary>系统 build 号（如 22621、26100、26200）。</summary>
+    public static int OSBuild => Environment.OSVersion.Version.Build;
+
+    /// <summary>
+    /// 探测虚拟桌面支持是否可用：Slions 库用未公开 COM 接口，
+    /// 若当前 build 的接口 IID/vtable 不匹配，枚举会抛异常。
+    /// 返回 (是否可用, 桌面数, 错误信息)。
+    /// </summary>
+    public (bool Available, int Count, string Error) ProbeSupport()
+    {
+        try
+        {
+            var desktops = VirtualDesktop.GetDesktops();
+            return (true, desktops.Length, string.Empty);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"虚拟桌面探测失败：{ex.GetType().Name} {ex.Message}");
+            return (false, 0, $"{ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>把 build 号转成可读的 Win11 版本名。</summary>
+    public static string GetVersionLabel(int build) => build switch
+    {
+        >= 26000 => "Windows 11 24H2/25H2",
+        >= 22631 => "Windows 11 23H2",
+        >= 22621 => "Windows 11 22H2",
+        >= 22000 => "Windows 11 21H2",
+        >= 17763 => "Windows 10 / Server",
+        _ => "不支持的系统",
+    };
+
     public IReadOnlyList<Guid> GetDesktopIds()
     {
         try

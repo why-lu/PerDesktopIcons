@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
     private readonly IntPtr _hwnd;
     private bool _loading = true;
     private int _libraryLoading; // 防重入：避免并发加载写乱 _library
+    private (bool Available, int Count, string Error)? _supportProbe; // 虚拟桌面支持探测结果（缓存）
 
     public MainWindow()
     {
@@ -46,7 +47,22 @@ public sealed partial class MainWindow : Window
     {
         _loading = true;
 
-        // 顶部显示可读的“桌面 N”，与右侧列表标记一致（GUID 只留短前缀供区分）。
+        // 系统支持状态：Win11 全版本探测（Slions 用未公开 COM，某些 build 可能失败）
+        var build = DesktopService.OSBuild;
+        var versionLabel = DesktopService.GetVersionLabel(build);
+        if (_supportProbe is null)
+        {
+            _supportProbe = _host.Desktops.ProbeSupport();
+        }
+        var probe = _supportProbe.Value;
+        SupportStatusText.Text = probe.Available
+            ? $"系统：{versionLabel}（build {build}）· 虚拟桌面支持正常（{probe.Count} 个桌面）"
+            : $"系统：{versionLabel}（build {build}）· 虚拟桌面不可用：{probe.Error}。本程序依赖虚拟桌面接口，当前系统版本下功能受限。";
+        SupportStatusText.Foreground = probe.Available
+            ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 15, 110, 86))   // 青绿
+            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 163, 45, 45)); // 红
+
+        // 顶部显示可读的"桌面 N"，与右侧列表标记一致（GUID 只留短前缀供区分）。
         var currentKey = _host.Desktops.CurrentKey;
         _desktopIds.Clear();
         _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
