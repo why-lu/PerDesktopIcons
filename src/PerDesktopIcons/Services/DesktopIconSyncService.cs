@@ -10,11 +10,6 @@ namespace PerDesktopIcons.Services;
 public sealed class DesktopIconSyncService : IDisposable
 {
     private static readonly string StoreRoot = @"D:\PerDesktopIcons\DesktopIcons";
-    private const int GridColumns = 8;
-    private const int GridStepX = 96;
-    private const int GridStepY = 112;
-    private const int GridOriginX = 24;
-    private const int GridOriginY = 24;
     private const string PublicSuffix = "（公共）";
 
     private readonly ConfigService _config;
@@ -130,7 +125,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"加载撤销栈失败：{ex.Message}");
+            AppLogger.Info($"加载撤销栈失败：{ex.Message}");
         }
     }
 
@@ -158,7 +153,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"清理备份 {dir} 失败：{ex.Message}");
+                    AppLogger.Info($"清理备份 {dir} 失败：{ex.Message}");
                 }
             }
             // 同步移除备份已被清理的撤销项
@@ -167,13 +162,13 @@ public sealed class DesktopIconSyncService : IDisposable
                 !File.Exists(i.BackupPath));
             if (removed > 0 || _undoStack.Count != before)
             {
-                System.Diagnostics.Debug.WriteLine($"清理旧备份 {removed} 个目录，撤销项 {before}->{_undoStack.Count}");
+                AppLogger.Info($"清理旧备份 {removed} 个目录，撤销项 {before}->{_undoStack.Count}");
                 SaveUndoStack();
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"清理备份失败：{ex.Message}");
+            AppLogger.Info($"清理备份失败：{ex.Message}");
         }
     }
 
@@ -188,7 +183,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"保存撤销栈失败：{ex.Message}");
+            AppLogger.Info($"保存撤销栈失败：{ex.Message}");
         }
     }
 
@@ -208,7 +203,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
 
         var (currentKey, targetKey, phase, _) = last.Value;
-        System.Diagnostics.Debug.WriteLine(
+        AppLogger.Info(
             $"检测到上次异常退出：phase={phase} current={currentKey[..Math.Min(8, currentKey.Length)]}");
 
         // 把切换涉及的桌面图标都移回真实桌面（幂等：目标已存在则跳过）
@@ -246,12 +241,12 @@ public sealed class DesktopIconSyncService : IDisposable
                     if (File.Exists(stored) && !File.Exists(target))
                     {
                         File.Move(stored, target);
-                        System.Diagnostics.Debug.WriteLine($"崩溃恢复：{name} 已移回桌面");
+                        AppLogger.Info($"崩溃恢复：{name} 已移回桌面");
                     }
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"崩溃恢复 {name} 失败：{ex.Message}");
+                    AppLogger.Info($"崩溃恢复 {name} 失败：{ex.Message}");
                 }
             }
         }
@@ -285,7 +280,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"监听桌面失败 {path}：{ex.Message}");
+            AppLogger.Info($"监听桌面失败 {path}：{ex.Message}");
             return null;
         }
     }
@@ -312,7 +307,7 @@ public sealed class DesktopIconSyncService : IDisposable
             var actual = _desktops.CurrentKey;
             if (!string.IsNullOrEmpty(actual) && actual != _currentKey)
             {
-                System.Diagnostics.Debug.WriteLine($"轮询检测到桌面变化：{_currentKey[..8]} -> {actual[..8]}");
+                AppLogger.Info($"轮询检测到桌面变化：{_currentKey[..8]} -> {actual[..8]}");
                 SwitchTo(actual);
                 return;
             }
@@ -361,7 +356,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"纳入新桌面图标失败：{ex.Message}");
+            AppLogger.Info($"纳入新桌面图标失败：{ex.Message}");
         }
     }
 
@@ -384,7 +379,7 @@ public sealed class DesktopIconSyncService : IDisposable
             var (x, y) = GridFor(slot);
             positions[name] = new IconPosition { X = x, Y = y };
             added = true;
-            System.Diagnostics.Debug.WriteLine($"纳入新桌面图标：{name} -> {_currentKey} ({Path.GetFileName(directory)})");
+            AppLogger.Info($"纳入新桌面图标：{name} -> {_currentKey} ({Path.GetFileName(directory)})");
         }
         return added;
     }
@@ -422,7 +417,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"自动保存图标位置失败：{ex.Message}");
+            AppLogger.Info($"自动保存图标位置失败：{ex.Message}");
         }
     }
 
@@ -453,7 +448,7 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"迁移旧图标目录失败：{ex.Message}");
+                AppLogger.Info($"迁移旧图标目录失败：{ex.Message}");
             }
         }
     }
@@ -501,7 +496,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"扫描桌面失败 {directory}：{ex.Message}");
+            AppLogger.Info($"扫描桌面失败 {directory}：{ex.Message}");
             return new List<string>();
         }
     }
@@ -565,9 +560,7 @@ public sealed class DesktopIconSyncService : IDisposable
     private static int NextSlot(Dictionary<string, int> slots) =>
         slots.Values.DefaultIfEmpty(-1).Max() + 1;
 
-    private static (int X, int Y) GridFor(int slot) =>
-        (GridOriginX + (slot % GridColumns) * GridStepX,
-         GridOriginY + (slot / GridColumns) * GridStepY);
+    private static (int X, int Y) GridFor(int slot) => IconLayoutMath.GridFor(slot);
 
     private List<(string Name, DesktopSource Source)> AllIcons(string key)
     {
@@ -602,7 +595,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"移出桌面图标 {name} 失败：{ex.Message}");
+                    AppLogger.Info($"移出桌面图标 {name} 失败：{ex.Message}");
                 }
             }
         }
@@ -632,7 +625,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine($"移入桌面图标 {name} 失败：{ex.Message}");
+                    AppLogger.Info($"移入桌面图标 {name} 失败：{ex.Message}");
                 }
             }
         }
@@ -654,7 +647,7 @@ public sealed class DesktopIconSyncService : IDisposable
             if (positions.TryGetValue(name, out var p))
             {
                 // 只接受合理坐标，异常值（例如 (-32000,-32000) 最小化的窗口坐标）退化为网格。
-                if (p.X > -10000 && p.Y > -10000)
+                if (IconLayoutMath.IsPositionValid(p.X, p.Y))
                 {
                     targets.Add((name, p.X, p.Y));
                     continue;
@@ -686,7 +679,7 @@ public sealed class DesktopIconSyncService : IDisposable
             calm = remaining == 0 ? calm + 1 : 0;
             await Task.Delay(250);
         }
-        System.Diagnostics.Debug.WriteLine($"图标位置还原完成：{key[..8]} 连续稳定轮数={calm}");
+        AppLogger.Info($"图标位置还原完成：{key[..8]} 连续稳定轮数={calm}");
     }
 
     private void SavePositions(string key)
@@ -748,7 +741,7 @@ public sealed class DesktopIconSyncService : IDisposable
             {
                 foreach (var name in SetFor(key, source))
                 {
-                    var dedupeKey = $"{(source == DesktopSource.User ? "U" : "P")}|{name}";
+                    var dedupeKey = IconLayoutMath.DedupeKey(source == DesktopSource.Public, name);
                     var origin = source == DesktopSource.User ? "用户桌面" : "公共桌面";
                     if (seen.Add(dedupeKey))
                     {
@@ -812,7 +805,7 @@ public sealed class DesktopIconSyncService : IDisposable
         var actual = _desktops.CurrentKey;
         if (!string.IsNullOrEmpty(actual) && actual != _currentKey && !_switching)
         {
-            System.Diagnostics.Debug.WriteLine($"打开设置时强制同步桌面：{_currentKey[..8]} -> {actual[..8]}");
+            AppLogger.Info($"打开设置时强制同步桌面：{_currentKey[..8]} -> {actual[..8]}");
             await SwitchToAsync(actual);
         }
         return _currentKey;
@@ -854,7 +847,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"同步桌面失败：{ex.Message}");
+            AppLogger.Info($"同步桌面失败：{ex.Message}");
         }
         finally
         {
@@ -918,7 +911,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"添加图标失败：{ex.Message}");
+            AppLogger.Info($"添加图标失败：{ex.Message}");
         }
     }
 
@@ -988,7 +981,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"删除图标失败：{ex.Message}");
+            AppLogger.Info($"删除图标失败：{ex.Message}");
             // 删除失败则把清单恢复，避免配置与实际不符
             names.Add(name);
         }
@@ -1050,7 +1043,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"撤销删除失败：{ex.Message}");
+            AppLogger.Info($"撤销删除失败：{ex.Message}");
             return false;
         }
     }

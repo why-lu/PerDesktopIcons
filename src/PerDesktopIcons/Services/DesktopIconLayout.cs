@@ -88,7 +88,7 @@ public sealed class DesktopIconLayout
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"获取桌面视图失败：{ex.Message}");
+            AppLogger.Info($"获取桌面视图失败：{ex.Message}");
             return null;
         }
     }
@@ -148,7 +148,7 @@ public sealed class DesktopIconLayout
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"读取桌面图标位置失败：{ex.Message}");
+            AppLogger.Info($"读取桌面图标位置失败：{ex.Message}");
         }
         return result;
     }
@@ -184,7 +184,7 @@ public sealed class DesktopIconLayout
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"设置图标位置失败：{ex.Message}");
+            AppLogger.Info($"设置图标位置失败：{ex.Message}");
         }
         return false;
     }
@@ -260,7 +260,7 @@ public sealed class DesktopIconLayout
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"设置图标位置失败：{ex.Message}");
+            AppLogger.Info($"设置图标位置失败：{ex.Message}");
             return items.Count;
         }
     }

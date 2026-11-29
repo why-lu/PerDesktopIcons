@@ -23,6 +23,8 @@ public sealed class AppHost
         Config.Load();
         Config.Current.NativeIconMode = true;
         Config.Save();
+        AppLogger.Initialize(Config.ConfigDirectory, Config.Current.EnableLog);
+        AppLogger.Info("程序启动");
 
         Icons = new DesktopIconSyncService(Config, Desktops);
 
@@ -58,7 +60,7 @@ public sealed class AppHost
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"设置窗口移到当前桌面失败：{ex.Message}");
+                AppLogger.Info($"设置窗口移到当前桌面失败：{ex.Message}");
             }
             _settingsWindow.RefreshFromHost();
         }

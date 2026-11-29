@@ -44,6 +44,9 @@ public sealed class AppConfig
 
     /// <summary>是否使用 A2（原生桌面图标）模式。</summary>
     public bool NativeIconMode { get; set; } = true;
+
+    /// <summary>是否写运行日志（app.log），默认开启，排障用。</summary>
+    public bool EnableLog { get; set; } = true;
 }
 
 /// <summary>单个桌面图标的位置。</summary>

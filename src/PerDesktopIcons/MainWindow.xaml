@@ -87,6 +87,8 @@
                                           OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
                             <ToggleSwitch x:Name="AutoStartToggle" Header="开机自动启动"
                                           OffContent="关闭" OnContent="开启" Toggled="AutoStartToggle_Toggled" />
+                            <ToggleSwitch x:Name="LogToggle" Header="运行日志（排障用）"
+                                          OffContent="关闭" OnContent="开启" Toggled="LogToggle_Toggled" />
                         </StackPanel>
                     </Grid>
                 </Grid>

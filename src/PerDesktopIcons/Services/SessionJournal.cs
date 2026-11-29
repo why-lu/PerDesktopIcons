@@ -51,7 +51,7 @@ public sealed class SessionJournal
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"写会话日志失败：{ex.Message}");
+            AppLogger.Info($"写会话日志失败：{ex.Message}");
         }
     }
 
@@ -77,7 +77,7 @@ public sealed class SessionJournal
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"读会话日志失败：{ex.Message}");
+            AppLogger.Info($"读会话日志失败：{ex.Message}");
             return null;
         }
     }
@@ -91,7 +91,7 @@ public sealed class SessionJournal
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"清除会话日志失败：{ex.Message}");
+            AppLogger.Info($"清除会话日志失败：{ex.Message}");
         }
     }
 }

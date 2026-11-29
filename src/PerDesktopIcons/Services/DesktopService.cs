@@ -41,7 +41,7 @@ public sealed class DesktopService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"无法创建 IVirtualDesktopManager：{ex.Message}");
+            AppLogger.Info($"无法创建 IVirtualDesktopManager：{ex.Message}");
             _manager = null;
         }
 
@@ -64,7 +64,7 @@ public sealed class DesktopService : IDisposable
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"读取当前桌面失败：{ex.Message}");
+                AppLogger.Info($"读取当前桌面失败：{ex.Message}");
                 return "unknown";
             }
         }
@@ -78,7 +78,7 @@ public sealed class DesktopService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"枚举桌面失败：{ex.Message}");
+            AppLogger.Info($"枚举桌面失败：{ex.Message}");
             return Array.Empty<Guid>();
         }
     }
@@ -96,7 +96,7 @@ public sealed class DesktopService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"切换桌面失败：{ex.Message}");
+            AppLogger.Info($"切换桌面失败：{ex.Message}");
         }
     }
 
@@ -123,7 +123,7 @@ public sealed class DesktopService : IDisposable
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"相对切换桌面失败：{ex.Message}");
+            AppLogger.Info($"相对切换桌面失败：{ex.Message}");
         }
     }
 
@@ -141,12 +141,12 @@ public sealed class DesktopService : IDisposable
             var hr = _manager.MoveWindowToDesktop(hwnd, ref id);
             if (hr != 0)
             {
-                System.Diagnostics.Debug.WriteLine($"移动覆盖层到当前桌面失败：0x{hr:X8}");
+                AppLogger.Info($"移动覆盖层到当前桌面失败：0x{hr:X8}");
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"移动覆盖层异常：{ex.Message}");
+            AppLogger.Info($"移动覆盖层异常：{ex.Message}");
         }
     }
 

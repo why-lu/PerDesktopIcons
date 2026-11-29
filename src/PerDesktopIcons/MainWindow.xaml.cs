@@ -18,7 +18,6 @@ public sealed partial class MainWindow : Window
     private readonly AppHost _host = App.Host;
     private readonly ObservableCollection<string> _icons = new();
     private readonly ObservableCollection<ManagedIconInfo> _library = new();
-    private readonly Dictionary<string, StorageFile> _fileCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Guid> _desktopIds = new();
     private readonly IntPtr _hwnd;
     private bool _loading = true;
@@ -71,6 +70,7 @@ public sealed partial class MainWindow : Window
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
         AutoStartToggle.IsOn = AutostartService.IsEnabled();
+        LogToggle.IsOn = _host.Config?.Current.EnableLog ?? true;
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
         LibraryCountText.Text = $"共 {_library.Count} 项";
         _loading = false;
@@ -101,10 +101,9 @@ public sealed partial class MainWindow : Window
     {
         var infos = _host.Icons?.GetManagedIcons() ?? Array.Empty<ManagedIconInfo>();
         var snapshot = infos.ToList();
-        System.Diagnostics.Debug.WriteLine($"图标库加载：共 {snapshot.Count} 项");
+        AppLogger.Info($"图标库加载：共 {snapshot.Count} 项");
 
         _library.Clear();
-        _fileCache.Clear();
 
         // 先把所有项加入列表（文字立即可见），再异步补图标。
         // 关键：不要调用 StorageFile.GetFileFromPathAsync——它在管理员进程里对 .lnk/.url
@@ -136,7 +135,7 @@ public sealed partial class MainWindow : Window
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"加载图标预览失败 {item.Name}：{ex.Message}");
+                AppLogger.Info($"加载图标预览失败 {item.Name}：{ex.Message}");
             }
         }
     }
@@ -173,7 +172,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"拖入当前桌面失败：{ex.Message}");
+            AppLogger.Info($"拖入当前桌面失败：{ex.Message}");
         }
     }
 
@@ -241,7 +240,7 @@ public sealed partial class MainWindow : Window
         if (!ok)
         {
             // 没有可撤销的操作时静默忽略，与常见 Ctrl+Z 行为一致
-            System.Diagnostics.Debug.WriteLine("无操作可撤销");
+            AppLogger.Info("无操作可撤销");
         }
     }
 
@@ -306,6 +305,20 @@ public sealed partial class MainWindow : Window
             _loading = true;
             AutoStartToggle.IsOn = !AutoStartToggle.IsOn;
             _loading = false;
+        }
+    }
+
+    private void LogToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading)
+        {
+            return;
+        }
+        if (_host.Config is not null)
+        {
+            _host.Config.Current.EnableLog = LogToggle.IsOn;
+            _host.Config.Save();
+            AppLogger.SetEnabled(LogToggle.IsOn);
         }
     }
 }

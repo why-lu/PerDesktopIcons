@@ -28,7 +28,7 @@ public static class AutostartService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"读自启状态失败：{ex.Message}");
+            AppLogger.Info($"读自启状态失败：{ex.Message}");
             return false;
         }
     }
@@ -56,7 +56,7 @@ public static class AutostartService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"设置自启失败：{ex.Message}");
+            AppLogger.Info($"设置自启失败：{ex.Message}");
             return false;
         }
     }

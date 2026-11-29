@@ -91,7 +91,7 @@ public static class FileIconService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"提取文件图标失败 {path}：{ex.Message}");
+            AppLogger.Info($"提取文件图标失败 {path}：{ex.Message}");
             return null;
         }
         finally
@@ -114,7 +114,7 @@ public static class FileIconService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"解析快捷方式失败 {shortcutPath}：{ex.Message}");
+            AppLogger.Info($"解析快捷方式失败 {shortcutPath}：{ex.Message}");
             return null;
         }
     }

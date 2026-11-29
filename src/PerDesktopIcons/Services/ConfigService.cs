@@ -41,7 +41,7 @@ public sealed class ConfigService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"读取配置失败，使用默认配置：{ex.Message}");
+            AppLogger.Info($"读取配置失败，使用默认配置：{ex.Message}");
             Current = new AppConfig();
         }
 
@@ -67,7 +67,7 @@ public sealed class ConfigService
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"保存配置失败：{ex.Message}");
+            AppLogger.Info($"保存配置失败：{ex.Message}");
         }
     }
 
