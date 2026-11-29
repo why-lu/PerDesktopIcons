@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
+        LibraryCountText.Text = $"共 {_library.Count} 项";
         _loading = false;
     }
 
@@ -110,6 +111,7 @@ public sealed partial class MainWindow : Window
             };
             _library.Add(item);
         }
+        LibraryCountText.Text = $"共 {_library.Count} 项";
 
         // 逐项异步补图标（互不阻塞：单项失败不影响后续项）
         foreach (var item in _library.ToList())
@@ -166,15 +168,34 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>把图标库选中的文件复制到当前桌面（不依赖跨进程拖放，100% 可靠）。</summary>
+    /// <summary>把图标库中选中的多个文件批量复制到当前桌面。</summary>
     private async void AddFromLibraryButton_Click(object sender, RoutedEventArgs e)
     {
-        if (LibraryList.SelectedItem is not ManagedIconInfo info)
+        var selected = LibraryList.SelectedItems
+            .OfType<ManagedIconInfo>()
+            .Where(i => !string.IsNullOrWhiteSpace(i.SourcePath))
+            .ToList();
+        if (selected.Count == 0)
         {
             return;
         }
-        await _host.AddIconAsyncFromFile(info.SourcePath);
+        foreach (var info in selected)
+        {
+            await _host.AddIconAsyncFromFile(info.SourcePath);
+        }
         LoadState();
+    }
+
+    private void SelectAllLibraryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (LibraryList.SelectedItems.Count == _library.Count)
+        {
+            LibraryList.SelectedItems.Clear();
+        }
+        else
+        {
+            LibraryList.SelectAll();
+        }
     }
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
