@@ -38,6 +38,9 @@ public sealed partial class MainWindow : Window
         LoadState();
     }
 
+    /// <summary>供 AppHost 在重新打开设置窗口时强制刷新状态。</summary>
+    public void RefreshFromHost() => LoadState();
+
     private void LoadState()
     {
         _loading = true;
@@ -211,7 +214,7 @@ public sealed partial class MainWindow : Window
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => LoadState();
 
-    private void DesktopList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void DesktopList_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading)
         {
@@ -221,6 +224,12 @@ public sealed partial class MainWindow : Window
         if (index >= 0 && index < _desktopIds.Count)
         {
             _host.Desktops.SwitchTo(index);
+            // 虚拟桌面切换是 COM 异步操作，立刻读 CurrentKey 会拿到切换前的桌面，
+            // 导致顶部文本与列表“（当前）”标记不一致。等系统真正切过去再刷新。
+            await Task.Delay(900);
+            LoadState();
+            await Task.Delay(4000);
+            // 图标同步服务可能还要几秒搬移文件，再刷新一次确保列表与真实桌面一致。
             LoadState();
         }
     }

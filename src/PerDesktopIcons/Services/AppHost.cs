@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
+using PerDesktopIcons;
 
 namespace PerDesktopIcons.Services;
 
@@ -15,7 +16,7 @@ public sealed class AppHost
     public DesktopIconSyncService? Icons { get; private set; }
     public TrayHost? Tray { get; private set; }
 
-    private Window? _settingsWindow;
+    private MainWindow? _settingsWindow;
 
     public void Start()
     {
@@ -37,6 +38,21 @@ public sealed class AppHost
         {
             _settingsWindow = new MainWindow();
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        }
+        else
+        {
+            // 窗口此前创建时可能在别的虚拟桌面；管理员进程窗口不会自动跟随系统切换，
+            // 每次打开都强制移到当前桌面并刷新状态，避免“在桌面二打开却显示桌面一”。
+            try
+            {
+                var hwnd = WindowNative.GetWindowHandle(_settingsWindow);
+                Desktops.MoveWindowToCurrentDesktop(hwnd);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"设置窗口移到当前桌面失败：{ex.Message}");
+            }
+            _settingsWindow.RefreshFromHost();
         }
         _settingsWindow.Activate();
     }
