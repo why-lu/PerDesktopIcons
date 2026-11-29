@@ -15,6 +15,9 @@ public sealed class DesktopIconSyncService : IDisposable
     private readonly DesktopIconLayout _layout = new();
     private string _currentKey = string.Empty;
     private bool _disposed;
+    private readonly object _sync = new();
+    private Timer? _positionTimer;
+    private bool _switching;
 
     public string UserDesktop { get; }
 
@@ -37,7 +40,137 @@ public sealed class DesktopIconSyncService : IDisposable
         }
 
         EnsureFolder(_currentKey);
+        _positionTimer = new Timer(_ => TimerTick(), null,
+            TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
         _desktops.CurrentChanged += OnDesktopChanged;
+
+        // 启动时把桌面上现有的全部图标（含用户此前直接加入的）纳入当前桌面。
+        AdoptNewDesktopFiles();
+    }
+
+    private void TimerTick()
+    {
+        // 先登记新出现的桌面文件，再保存位置；切换过程中跳过，避免归属到错误桌面。
+        AdoptNewDesktopFiles();
+        CapturePositionsIfChanged();
+    }
+
+    /// <summary>
+    /// 用户直接在桌面新建/拖入的文件此前不属于任何桌面，切换时不会被移走，
+    /// 导致"每个桌面都能看到"。这里定期把它们归属到当前桌面并记下位置。
+    /// </summary>
+    private void AdoptNewDesktopFiles()
+    {
+        if (_disposed || _switching)
+        {
+            return;
+        }
+        try
+        {
+            lock (_sync)
+            {
+                // 已管理的范围 = 各桌面清单 + 分组文件夹里的实际文件（防止崩溃遗留被重复认领）。
+                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var list in _config.Current.DesktopIconSets.Values)
+                {
+                    foreach (var name in list)
+                    {
+                        known.Add(name);
+                    }
+                }
+                try
+                {
+                    foreach (var folder in Directory.EnumerateDirectories(StoreRoot))
+                    {
+                        foreach (var file in Directory.EnumerateFiles(folder))
+                        {
+                            known.Add(Path.GetFileName(file));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"扫描分组文件夹失败：{ex.Message}");
+                }
+
+                var names = SetFor(_currentKey);
+                if (!_config.Current.IconPositions.TryGetValue(_currentKey, out var positions))
+                {
+                    positions = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
+                    _config.Current.IconPositions[_currentKey] = positions;
+                }
+                var layout = _layout.GetAll();
+                var added = false;
+                foreach (var name in ScanCurrentDesktop())
+                {
+                    if (known.Contains(name))
+                    {
+                        continue;
+                    }
+                    known.Add(name);
+                    names.Add(name);
+                    if (layout.TryGetValue(name, out var pt))
+                    {
+                        positions[name] = new IconPosition { X = pt.X, Y = pt.Y };
+                    }
+                    added = true;
+                    System.Diagnostics.Debug.WriteLine($"纳入新桌面图标：{name} -> {_currentKey}");
+                }
+                if (added)
+                {
+                    // 若当前处于隐藏状态，新纳入的文件同样不应留在桌面。
+                    if (!IsVisible)
+                    {
+                        MoveOut(_currentKey);
+                    }
+                    _config.Save();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"纳入新桌面图标失败：{ex.Message}");
+        }
+    }
+
+    /// <summary>定时捕获用户手工拖动后的位置，避免崩溃或异常退出时丢失顺序。</summary>
+    private void CapturePositionsIfChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        try
+        {
+            lock (_sync)
+            {
+                var key = _currentKey;
+                if (!_config.Current.IconPositions.TryGetValue(key, out var saved))
+                {
+                    saved = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
+                    _config.Current.IconPositions[key] = saved;
+                }
+                var current = _layout.GetAll();
+                var changed = false;
+                foreach (var name in SetFor(key))
+                {
+                    if (current.TryGetValue(name, out var pt) &&
+                        (!saved.TryGetValue(name, out var old) || old.X != pt.X || old.Y != pt.Y))
+                    {
+                        saved[name] = new IconPosition { X = pt.X, Y = pt.Y };
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    _config.Save();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"自动保存图标位置失败：{ex.Message}");
+        }
     }
 
     private List<string> ScanCurrentDesktop()
@@ -145,8 +278,7 @@ public sealed class DesktopIconSyncService : IDisposable
             {
                 if (File.Exists(src) && !File.Exists(dst))
                 {
-                    File.Copy(src, dst);
-                    File.Delete(src);
+                    File.Move(src, dst);
                 }
             }
             catch (Exception ex)
@@ -180,10 +312,13 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private async void SwitchTo(string targetKey)
     {
-        if (_disposed || targetKey == _currentKey)
+        if (_disposed || targetKey == _currentKey || _switching)
         {
             return;
         }
+        // 切换前最后登记一次，避免刚加入的文件来不及被定时器认领。
+        AdoptNewDesktopFiles();
+        _switching = true;
 
         try
         {
@@ -191,16 +326,26 @@ public sealed class DesktopIconSyncService : IDisposable
             MoveOut(_currentKey);
             EnsureFolder(targetKey);
             SetFor(targetKey);
-            MoveIn(targetKey);
+            if (IsVisible)
+            {
+                MoveIn(targetKey);
+            }
             DesktopIconLayout.Refresh();
             await Task.Delay(700); // 等 Explorer 建立新的桌面项
-            ApplyPositions(targetKey);
+            if (IsVisible)
+            {
+                ApplyPositions(targetKey);
+            }
             _currentKey = targetKey;
             _config.Save();
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"切换桌面图标失败：{ex.Message}");
+        }
+        finally
+        {
+            _switching = false;
         }
     }
 
@@ -314,7 +459,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public bool IsVisible { get; private set; } = true;
 
-    public void SetVisible(bool visible)
+    public async void SetVisible(bool visible)
     {
         if (visible == IsVisible)
         {
@@ -326,10 +471,16 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         else
         {
+            SavePositions(_currentKey);
             MoveOut(_currentKey);
         }
         IsVisible = visible;
         DesktopIconLayout.Refresh();
+        if (visible)
+        {
+            await Task.Delay(600);
+            ApplyPositions(_currentKey);
+        }
         _config.Save();
     }
 
@@ -340,19 +491,24 @@ public sealed class DesktopIconSyncService : IDisposable
             return;
         }
         _disposed = true;
+        _positionTimer?.Dispose();
         _desktops.CurrentChanged -= OnDesktopChanged;
 
         var baseline = _config.Current.BaselineDesktopKey;
-        if (!string.IsNullOrEmpty(baseline) && baseline != _currentKey)
+        if (!string.IsNullOrEmpty(baseline))
         {
-            // 退出时同步恢复初始桌面，避免异步任务没跑完就退出。
-            SavePositions(_currentKey);
-            MoveOut(_currentKey);
+            // 退出时无条件恢复初始桌面：即使当前就是初始桌面，
+            // 用户可能按过 Ctrl+Alt+S 把图标隐藏（文件已移出），也必须放回去。
+            if (baseline != _currentKey)
+            {
+                SavePositions(_currentKey);
+                MoveOut(_currentKey);
+                _currentKey = baseline;
+            }
             EnsureFolder(baseline);
             SetFor(baseline);
             MoveIn(baseline);
             DesktopIconLayout.Refresh();
-            _currentKey = baseline;
         }
         SavePositions(_currentKey);
         _config.Save();
