@@ -42,14 +42,7 @@
                       BorderThickness="1">
                 <ListView.ItemTemplate>
                     <DataTemplate>
-                        <StackPanel Orientation="Vertical" Padding="8,6" Spacing="2">
-                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
-                            <TextBlock Text="{Binding Path}" FontSize="12"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}">
-                                <Run Text="X: " /><Run Text="{Binding X}" /><Run Text="  Y: " /><Run Text="{Binding Y}" />
-                            </TextBlock>
-                        </StackPanel>
+                        <TextBlock Text="{Binding}" Padding="8,6" FontWeight="SemiBold" />
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
@@ -64,15 +57,12 @@
                     </ListView.ItemTemplate>
                 </ListView>
 
-                <ToggleSwitch x:Name="OverlayToggle" Header="显示图标层" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
-                <ToggleSwitch x:Name="SnapToggle" Header="拖动后网格吸附" OffContent="关" OnContent="开" Toggled="SnapToggle_Toggled" />
-                <Slider x:Name="IconSizeSlider" Header="图标大小" Minimum="32" Maximum="96" StepFrequency="8"
-                        ValueChanged="IconSizeSlider_ValueChanged" />
+                <ToggleSwitch x:Name="OverlayToggle" Header="显示本桌面图标" OffContent="隐藏" OnContent="显示" Toggled="OverlayToggle_Toggled" />
             </StackPanel>
         </Grid>
 
         <TextBlock Grid.Row="3" Margin="0,12,0,0" TextWrapping="Wrap"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                   Text="快捷键：Ctrl+Alt+1~4 切换桌面，Ctrl+Alt+←/→ 相邻切换，Ctrl+Alt+S 显示/隐藏图标层。也可以在图标层上直接拖动图标；空白处不拦截鼠标。" />
+                   Text="原生桌面图标模式：图标文件按虚拟桌面分组存放，切换桌面会自动换图标并还原位置。快捷键：Ctrl+Alt+1~4 切换桌面，Ctrl+Alt+←/→ 相邻切换，Ctrl+Alt+S 显示/隐藏本桌面图标。退出程序时会恢复最初的桌面。" />
     </Grid>
 </Window>

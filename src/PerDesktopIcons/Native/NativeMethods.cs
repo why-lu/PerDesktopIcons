@@ -7,7 +7,7 @@ namespace PerDesktopIcons.Native;
 /// 桌面图标覆盖层与托盘所需的 Win32 P/Invoke 声明。
 /// 所有结构体均按 Unicode 版本定义，避免 ANSI/Unicode 编组错误。
 /// </summary>
-internal static class NativeMethods
+public static class NativeMethods
 {
     public const int WM_NCHITTEST = 0x0084;
     public const int WM_LBUTTONDOWN = 0x0201;
@@ -332,4 +332,17 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    public const int SIGDN_FILESYSPATH = unchecked((int)0x80058000);
+    public const int SHCNE_ASSOCCHANGED = 0x08000000;
+    public const uint SHCNF_IDLIST = 0x0000;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    public static extern int SHGetNameFromIDList(IntPtr pidl, int sigdnName, out IntPtr ppszName);
+
+    [DllImport("shell32.dll")]
+    public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+    [DllImport("ole32.dll")]
+    public static extern void CoTaskMemFree(IntPtr pv);
 }

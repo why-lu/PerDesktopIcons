@@ -1,19 +1,18 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using PerDesktopIcons.Models;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 把配置、虚拟桌面、覆盖层、托盘和 WinUI 设置窗口串起来。
+/// A2 模式总装配：用原生桌面图标（按虚拟桌面分组），不再使用自绘覆盖层。
 /// </summary>
 public sealed class AppHost
 {
     public ConfigService Config { get; } = new();
     public DesktopService Desktops { get; } = new();
-    public DesktopOverlay? Overlay { get; private set; }
+    public DesktopIconSyncService? Icons { get; private set; }
     public TrayHost? Tray { get; private set; }
 
     private Window? _settingsWindow;
@@ -21,19 +20,14 @@ public sealed class AppHost
     public void Start()
     {
         Config.Load();
-        Overlay = new DesktopOverlay(Config, Desktops);
-        Overlay.RequestAddIcon += () => _ = AddIconAsync();
-        Overlay.RequestSettings += OpenSettings;
+        Config.Current.NativeIconMode = true;
+        Config.Save();
+
+        Icons = new DesktopIconSyncService(Config, Desktops);
 
         Tray = new TrayHost(Desktops);
         Tray.RequestSettings += OpenSettings;
-        Tray.RequestToggleOverlay += () =>
-        {
-            if (Overlay is not null)
-            {
-                Overlay.SetVisible(!Overlay.IsVisible);
-            }
-        };
+        Tray.RequestToggleOverlay += () => Icons?.SetVisible(!(Icons?.IsVisible ?? true));
         Tray.RequestExit += Exit;
     }
 
@@ -63,28 +57,16 @@ public sealed class AppHost
         InitializeWithWindow.Initialize(picker, hwnd);
 
         var file = await picker.PickSingleFileAsync();
-        if (file is null)
+        if (file is not null && Icons is not null)
         {
-            return;
+            await Icons.AddIconAsync(file.Path);
         }
-
-        var icons = Config.GetIcons(Desktops.CurrentKey);
-        icons.Add(new DesktopIcon
-        {
-            Path = file.Path,
-            DisplayName = Path.GetFileNameWithoutExtension(file.Path),
-            X = 120 + (icons.Count % 6) * 96,
-            Y = 40 + (icons.Count / 6) * 112,
-            MonitorIndex = 0,
-        });
-        Config.Save();
-        Overlay?.Refresh();
     }
 
     public void Exit()
     {
+        Icons?.Dispose();
         Tray?.Dispose();
-        Overlay?.Dispose();
         Desktops.Dispose();
         Application.Current.Exit();
     }

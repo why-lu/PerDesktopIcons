@@ -47,6 +47,8 @@ public sealed class ConfigService
 
         Current.Desktops ??= new Dictionary<string, List<DesktopIcon>>();
         Current.Hotkeys ??= new Dictionary<string, int>();
+        Current.DesktopIconSets ??= new Dictionary<string, List<string>>();
+        Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
         if (Current.IconSize < 32 || Current.IconSize > 96)
         {
             Current.IconSize = 48;
