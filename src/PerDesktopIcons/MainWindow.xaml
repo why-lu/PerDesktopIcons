@@ -16,12 +16,14 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,12">
             <TextBlock Text="PerDesktopIcons" FontSize="24" FontWeight="SemiBold" />
             <TextBlock x:Name="CurrentDesktopText" Text="当前桌面：-" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock x:Name="SupportStatusText" Text="系统支持检测中…" FontSize="12" TextWrapping="Wrap"
+            <!-- 仅当虚拟桌面探测失败时才显示这一行（红色错误）；正常时合并到 CurrentDesktopText，避免三行堆叠 -->
+            <TextBlock x:Name="SupportStatusText" Text="" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
                 <TextBlock x:Name="VersionText" Text="版本：-" FontSize="12" VerticalAlignment="Center"
@@ -45,16 +47,25 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
+                    <!-- 工具栏按操作性质分三组，用竖直分隔线隔开：①添加/删除/撤销 ②排版 ③跨桌面移动+搜索 -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
                         <Button x:Name="AddButton" Content="添加图标…" Click="AddButton_Click" />
-                        <Button x:Name="RemoveButton" Content="删除选中" Click="RemoveButton_Click" />
+                        <Button x:Name="RemoveButton" Content="删除选中" Click="RemoveButton_Click"
+                                Foreground="#FFC42B1C" />
                         <Button x:Name="UndoButton" Content="撤销删除 (Ctrl+Z)" Click="UndoButton_Click" IsEnabled="False" />
+                        <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                   VerticalAlignment="Center" Margin="2,0" />
                         <Button x:Name="UpButton" Content="上移" Click="UpButton_Click" />
                         <Button x:Name="DownButton" Content="下移" Click="DownButton_Click" />
                         <Button x:Name="RefreshButton" Content="刷新" Click="RefreshButton_Click" />
+                        <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                   VerticalAlignment="Center" Margin="2,0" />
                         <ComboBox x:Name="MoveTargetCombo" Width="120"
                                   PlaceholderText="目标桌面" />
                         <Button x:Name="MoveToDesktopButton" Content="移到该桌面" Click="MoveToDesktopButton_Click" />
+                        <AutoSuggestBox x:Name="IconSearchBox" Width="180"
+                                        PlaceholderText="搜索图标" QueryIcon="Find"
+                                        TextChanged="IconSearchBox_TextChanged" />
                     </StackPanel>
 
                     <Grid Grid.Row="1" ColumnSpacing="18">
@@ -95,6 +106,10 @@
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
+                            <!-- 空状态引导：列表为空（或搜索无结果）时显示，避免一片空白让人困惑 -->
+                            <TextBlock x:Name="IconsEmptyText" Grid.Row="2" Text="当前桌面还没有图标，点【添加图标…】开始"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
                             <TextBlock Grid.Row="3" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        Text="原生桌面图标模式：图标按虚拟桌面分组存放，切换桌面自动换图标并还原位置。快捷键 Ctrl+Alt+1~4 切换桌面、Ctrl+Alt+S 显示/隐藏图标。关闭窗口程序仍在托盘；退出请用托盘菜单。" />
@@ -132,7 +147,7 @@
                     <TextBlock Grid.Row="0" Text="图标库" FontSize="18" FontWeight="SemiBold" />
                     <TextBlock Grid.Row="1" Margin="0,4,0,10" TextWrapping="Wrap" FontSize="12"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               Text="这里汇总所有虚拟桌面、用户与公共桌面中已被管理的图标。按住 Ctrl 或 Shift 可多选，点“添加选中到当前桌面”批量复制过去。" />
+                               Text="这里按物理文件汇总所有桌面的图标（只要图标还在桌面上就会出现）。按住 Ctrl 或 Shift 可多选，点“添加选中到当前桌面”批量复制过去。" />
 
                     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
                         <Button x:Name="AddFromLibraryButton" Content="添加选中到当前桌面" Click="AddFromLibraryButton_Click" />
@@ -140,29 +155,37 @@
                                   PlaceholderText="目标桌面" />
                         <Button x:Name="LibraryMoveToDesktopButton" Content="移到该桌面" Click="LibraryMoveToDesktopButton_Click" />
                         <Button x:Name="SelectAllLibraryButton" Content="全选" Click="SelectAllLibraryButton_Click" />
+                        <AutoSuggestBox x:Name="LibrarySearchBox" Width="180"
+                                        PlaceholderText="搜索图标" QueryIcon="Find"
+                                        TextChanged="LibrarySearchBox_TextChanged" />
                         <TextBlock x:Name="LibraryCountText" Text="共 0 项" VerticalAlignment="Center"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
 
-                    <ListView x:Name="LibraryList" Grid.Row="3"
-                              SelectionMode="Multiple"
-                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                              BorderThickness="1">
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10">
-                                    <Image Source="{Binding Icon}" Width="32" Height="32"
-                                           Stretch="Uniform" VerticalAlignment="Center" />
-                                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
-                                            <Run Text="{Binding OriginLabel}" /><Run Text=" · " /><Run Text="{Binding DesktopsLabel}" />
-                                        </TextBlock>
+                    <Grid Grid.Row="3">
+                        <ListView x:Name="LibraryList"
+                                  SelectionMode="Multiple"
+                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                  BorderThickness="1">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Padding="6,5" Spacing="10">
+                                        <Image Source="{Binding Icon}" Width="32" Height="32"
+                                               Stretch="Uniform" VerticalAlignment="Center" />
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                                <Run Text="{Binding OriginLabel}" /><Run Text=" · " /><Run Text="{Binding DesktopsLabel}" />
+                                            </TextBlock>
+                                        </StackPanel>
                                     </StackPanel>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock x:Name="LibraryEmptyText" Text="还没有可用图标，点上方添加或把图标从桌面拖进来"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
+                    </Grid>
                 </Grid>
             </TabViewItem>
 
@@ -196,36 +219,39 @@
                     <!-- 主体：单列 -->
                     <StackPanel Grid.Row="3" Spacing="14">
                         <!-- 系统自带壁纸 -->
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="系统自带壁纸" FontWeight="SemiBold" />
-                            <TextBlock Text="点击即应用到当前桌面" FontSize="11"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <ListView x:Name="SystemWallpaperList" Height="240"
-                                      SelectionChanged="SystemWallpaperList_SelectionChanged"
-                                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Padding="4" Spacing="8">
-                                            <Image Source="{Binding Preview}" Width="72" Height="42"
-                                                   Stretch="UniformToFill" VerticalAlignment="Center" />
-                                            <TextBlock Text="{Binding FileName}" FontSize="12"
-                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                        </StackPanel>
+                        <Expander Header="系统自带壁纸" IsExpanded="True" HorizontalAlignment="Stretch"
+                                  HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="点击即应用到当前桌面" FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <ListView x:Name="SystemWallpaperList" Height="240"
+                                          SelectionChanged="SystemWallpaperList_SelectionChanged"
+                                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <ListView.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" Padding="4" Spacing="8">
+                                                <Image Source="{Binding Preview}" Width="72" Height="42"
+                                                       Stretch="UniformToFill" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding FileName}" FontSize="12"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ListView.ItemTemplate>
+                                </ListView>
+                            </StackPanel>
+                        </Expander>
 
                         <!-- Wallpaper Engine 同步区 -->
-                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="8" Padding="12">
-                            <StackPanel Spacing="8">
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Expander.Header>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="13" />
                                     <TextBlock x:Name="WeStatusText" Text="检测中…" FontSize="11"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="8">
                                 <ToggleSwitch x:Name="WeSyncToggle" Header="切换桌面时同步 WE 壁纸"
                                               OffContent="关闭" OnContent="开启" Toggled="WeSyncToggle_Toggled" />
                                 <StackPanel x:Name="WeDetails" Spacing="8" Visibility="Collapsed">
@@ -255,18 +281,19 @@
                                     </ListView>
                                 </StackPanel>
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- Lively Wallpaper 同步区 -->
-                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="8" Padding="12">
-                            <StackPanel Spacing="8">
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Expander.Header>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="Lively Wallpaper 同步" FontWeight="SemiBold" FontSize="13" />
                                     <TextBlock x:Name="LivelyStatusText" Text="检测中…" FontSize="11"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                VerticalAlignment="Center" TextWrapping="Wrap" />
                                 </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="8">
                                 <ToggleSwitch x:Name="LivelySyncToggle" Header="切换桌面时同步 Lively 壁纸"
                                               OffContent="关闭" OnContent="开启" Toggled="LivelySyncToggle_Toggled" />
                                 <StackPanel x:Name="LivelyDetails" Spacing="8" Visibility="Collapsed">
@@ -295,18 +322,19 @@
                                     </ListView>
                                 </StackPanel>
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- Bing 每日壁纸区 -->
-                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="8" Padding="12">
-                            <StackPanel Spacing="8">
+                        <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Expander.Header>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="Bing 每日壁纸" FontWeight="SemiBold" FontSize="13" />
                                     <TextBlock x:Name="BingStatusText" Text="" FontSize="11"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                VerticalAlignment="Center" />
                                 </StackPanel>
+                            </Expander.Header>
+                            <StackPanel Spacing="8">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Button x:Name="BingRefreshButton" Content="拉取最近壁纸" Click="BingRefreshButton_Click" />
                                     <TextBlock Text="点列表项设为当前桌面壁纸（图片存到 D:\PerDesktopIcons\Wallpapers\Bing）"
@@ -332,21 +360,22 @@
                                     </ListView.ItemTemplate>
                                 </ListView>
                             </StackPanel>
-                        </Border>
+                        </Expander>
 
                         <!-- 使用说明 -->
-                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="8" Padding="12">
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="使用说明" FontSize="13" FontWeight="SemiBold" />
-                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           Text="1. 开启上方“启用每桌面壁纸”；2. 切到目标桌面，选一张壁纸；3. 每个桌面各设一次，切换时自动换；4. 退出程序自动恢复原壁纸。" />
-                            </StackPanel>
-                        </Border>
+                        <Expander Header="使用说明" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Text="1. 开启上方“启用每桌面壁纸”；2. 切到目标桌面，选一张壁纸；3. 每个桌面各设一次，切换时自动换；4. 退出程序自动恢复原壁纸。" />
+                        </Expander>
                     </StackPanel>
                 </Grid>
                 </ScrollViewer>
             </TabViewItem>
         </TabView>
+
+        <!-- 底部状态条：操作后显示简短反馈，几秒后自动清空；不弹窗、不遮挡内容 -->
+        <TextBlock x:Name="ActionStatusText" Grid.Row="2" Text="" FontSize="12"
+                   Margin="0,8,0,0" MinHeight="16" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
     </Grid>
 </Window>

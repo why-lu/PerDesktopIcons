@@ -16,19 +16,18 @@ public static class AutostartService
     private const string LegacyRunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
     private const string LegacyEntryName = "PerDesktopIcons";
 
-    /// <summary>读取当前自启状态：计划任务是否存在且指向本程序。</summary>
+    /// <summary>
+    /// 读取当前自启状态：计划任务是否存在。
+    /// 任务名是本程序专用的固定名，任务存在即代表自启已开启。
+    /// 不再比对路径字符串——schtasks /FO LIST 的输出可能把带引号的路径拆行或加前缀，
+    /// 导致 Contains(Environment.ProcessPath) 误判为关闭（表现为更新后开关自己变关）。
+    /// </summary>
     public static bool IsEnabled()
     {
         try
         {
             var output = RunSchtasks($"/Query /TN \"{TaskName}\" /FO LIST");
-            if (!output.Success)
-            {
-                return false;
-            }
-            var exe = GetExePath();
-            // 查询输出里应含本程序路径（兼容路径大小写差异）
-            return output.Text.Contains(exe, StringComparison.OrdinalIgnoreCase);
+            return output.Success;
         }
         catch (Exception ex)
         {

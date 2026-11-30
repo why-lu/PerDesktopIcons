@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,12 +20,17 @@ public sealed partial class MainWindow : Window
     private readonly AppHost _host = App.Host;
     private readonly ObservableCollection<ManagedIconInfo> _icons = new();
     private readonly ObservableCollection<ManagedIconInfo> _library = new();
+    // 搜索框过滤后的显示集合：ListView 绑定它们，原始数据 _icons/_library 始终保留全量。
+    // 这样删除/移动等操作仍基于全量数据，不会被搜索条件截断。
+    private readonly ObservableCollection<ManagedIconInfo> _iconsView = new();
+    private readonly ObservableCollection<ManagedIconInfo> _libraryView = new();
     private readonly List<Guid> _desktopIds = new();
     private readonly IntPtr _hwnd;
     private bool _loading = true;
     private int _libraryLoading; // 防重入：避免并发加载写乱 _library
     private (bool Available, int Count, string Error)? _supportProbe; // 虚拟桌面支持探测结果（缓存）
     private UpdateInfo? _availableUpdate;   // 检查到的新版本（null 表示当前已是最新/未知）
+    private readonly DispatcherQueueTimer _statusTimer; // 底部状态条：几秒后自动清空反馈
 
     public MainWindow()
     {
@@ -36,8 +42,17 @@ public sealed partial class MainWindow : Window
         var appWindow = AppWindow.GetFromWindowId(windowId);
         appWindow.Resize(new Windows.Graphics.SizeInt32(960, 680));
 
-        IconsList.ItemsSource = _icons;
-        LibraryList.ItemsSource = _library;
+        // 状态条定时器：复用同一个 Timer，每次反馈重新计时，避免多次反馈互相打断。
+        _statusTimer = DispatcherQueue.CreateTimer();
+        _statusTimer.Interval = TimeSpan.FromSeconds(3);
+        _statusTimer.Tick += (_, _) =>
+        {
+            _statusTimer.Stop();
+            ActionStatusText.Text = string.Empty;
+        };
+
+        IconsList.ItemsSource = _iconsView;
+        LibraryList.ItemsSource = _libraryView;
         LoadState();
 
         // 文件被拖进回收站、新图标纳入或切换桌面后，后台会更新清单。
@@ -82,23 +97,34 @@ public sealed partial class MainWindow : Window
             _supportProbe = _host.Desktops.ProbeSupport();
         }
         var probe = _supportProbe.Value;
-        SupportStatusText.Text = probe.Available
-            ? $"系统：{versionLabel}（build {build}）· 虚拟桌面支持正常（{probe.Count} 个桌面）"
-            : $"系统：{versionLabel}（build {build}）· 虚拟桌面不可用：{probe.Error}。本程序依赖虚拟桌面接口，当前系统版本下功能受限。";
-        SupportStatusText.Foreground = probe.Available
-            ? new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 15, 110, 86))   // 青绿
-            : new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 163, 45, 45)); // 红
 
         // 顶部显示可读的"桌面 N"，与右侧列表标记一致（GUID 只留短前缀供区分）。
         var currentKey = _host.Desktops.CurrentKey;
         _desktopIds.Clear();
         _desktopIds.AddRange(_host.Desktops.GetDesktopIds());
+
+        // 桌面数量必须用每次实时枚举的结果，不能用探测时缓存的 probe.Count：
+        // 用户可能在程序运行中新建/关闭桌面，缓存值会与左侧列表不一致（例如顶部写 3、左侧列 5）。
+        // probe 只用于判断"是否支持/错误信息"，这些在本次运行期间不会变。
         var currentIndex = _desktopIds.FindIndex(id => id.ToString("N") == currentKey);
         var desktopLabel = currentIndex >= 0
             ? $"桌面 {currentIndex + 1}"
             : "未知桌面";
         var shortKey = string.IsNullOrEmpty(currentKey) ? "-" : currentKey[..Math.Min(8, currentKey.Length)];
-        CurrentDesktopText.Text = $"当前桌面：{desktopLabel}（{shortKey}）";
+        // 信息层级：正常时把支持状态合并进"当前桌面"一行，错误才单独显示红色行。
+        CurrentDesktopText.Text = probe.Available
+            ? $"当前桌面：{desktopLabel}（{shortKey}）· 虚拟桌面支持正常（{_desktopIds.Count} 个桌面）"
+            : $"当前桌面：{desktopLabel}（{shortKey}）· 虚拟桌面不可用";
+        if (probe.Available)
+        {
+            SupportStatusText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            SupportStatusText.Visibility = Visibility.Visible;
+            SupportStatusText.Text = $"系统：{versionLabel}（build {build}）· 虚拟桌面不可用：{probe.Error}。本程序依赖虚拟桌面接口，当前系统版本下功能受限。";
+            SupportStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 163, 45, 45));
+        }
 
         // 当前桌面图标：先填文字，再异步补图标（与图标库共用加载逻辑）
         var currentInfos = _host.Icons?.GetCurrentIconInfos() ?? Array.Empty<ManagedIconInfo>();
@@ -107,6 +133,7 @@ public sealed partial class MainWindow : Window
         {
             _icons.Add(info);
         }
+        ApplyIconFilter();
         _ = LoadIconsAsync(_icons.ToList());
 
         _ = LoadLibraryAsync();
@@ -132,7 +159,7 @@ public sealed partial class MainWindow : Window
         AutoStartToggle.IsOn = AutostartService.IsEnabled();
         LogToggle.IsOn = _host.Config?.Current.EnableLog ?? true;
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
-        LibraryCountText.Text = $"共 {_library.Count} 项";
+        UpdateLibraryCountText();
 
         // 壁纸状态
         WallpaperToggle.IsOn = _host.Config?.Current.EnableDesktopWallpaper ?? false;
@@ -183,9 +210,97 @@ public sealed partial class MainWindow : Window
         {
             _library.Add(info);
         }
-        LibraryCountText.Text = $"共 {_library.Count} 项";
+        ApplyLibraryFilter();
 
         await LoadIconsAsync(_library.ToList());
+    }
+
+    /// <summary>在底部状态条显示一次操作反馈，3 秒后自动清空（不弹窗、不遮挡内容）。</summary>
+    private void ShowStatus(string message)
+    {
+        ActionStatusText.Text = message;
+        _statusTimer.Stop();
+        _statusTimer.Start();
+    }
+
+    // ---------------------------------------------------------------- 搜索过滤
+
+    /// <summary>
+    /// 搜索框只按名称/文件名/来源做即时过滤，不改原始全量数据。
+    /// WinUI 官方范例中 AutoSuggestBox.TextChanged 每次文本变化都会触发，
+    /// 这里直接重建显示集合即可（数据量是桌面图标数量，很小）。
+    /// </summary>
+    private void IconSearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!_loading)
+        {
+            ApplyIconFilter();
+        }
+    }
+
+    private void LibrarySearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (!_loading)
+        {
+            ApplyLibraryFilter();
+        }
+    }
+
+    private static bool MatchesSearch(ManagedIconInfo info, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+        return info.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || info.FileName.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || info.OriginLabel.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || info.DesktopsLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ApplyIconFilter()
+    {
+        var query = IconSearchBox.Text?.Trim() ?? string.Empty;
+        _iconsView.Clear();
+        foreach (var info in _icons)
+        {
+            if (MatchesSearch(info, query))
+            {
+                _iconsView.Add(info);
+            }
+        }
+        IconsEmptyText.Text = string.IsNullOrWhiteSpace(query)
+            ? "当前桌面还没有图标，点【添加图标…】开始"
+            : "没有匹配的图标，试试其它关键词";
+        IconsEmptyText.Visibility = _iconsView.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyLibraryFilter()
+    {
+        var query = LibrarySearchBox.Text?.Trim() ?? string.Empty;
+        _libraryView.Clear();
+        foreach (var info in _library)
+        {
+            if (MatchesSearch(info, query))
+            {
+                _libraryView.Add(info);
+            }
+        }
+        LibraryEmptyText.Text = string.IsNullOrWhiteSpace(query)
+            ? "还没有可用图标，点上方添加或把图标从桌面拖进来"
+            : "没有匹配的图标，试试其它关键词";
+        LibraryEmptyText.Visibility = _libraryView.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateLibraryCountText();
+    }
+
+    /// <summary>搜索时同时显示"找到 N / 共 M 项"，让用户知道是否被过滤。</summary>
+    private void UpdateLibraryCountText()
+    {
+        var filtered = _libraryView.Count;
+        var total = _library.Count;
+        LibraryCountText.Text = filtered == total
+            ? $"共 {total} 项"
+            : $"找到 {filtered} / 共 {total} 项";
     }
 
     /// <summary>
@@ -236,11 +351,17 @@ public sealed partial class MainWindow : Window
         try
         {
             var items = await e.DataView.GetStorageItemsAsync();
+            var count = 0;
             foreach (var item in items.OfType<StorageFile>())
             {
                 await _host.AddIconAsyncFromFile(item.Path);
+                count++;
             }
             LoadState();
+            if (count > 0)
+            {
+                ShowStatus($"已添加 {count} 个图标到当前桌面");
+            }
         }
         catch (Exception ex)
         {
@@ -264,11 +385,13 @@ public sealed partial class MainWindow : Window
             await _host.AddIconAsyncFromFile(info.SourcePath);
         }
         LoadState();
+        ShowStatus($"已添加 {selected.Count} 个图标到当前桌面");
     }
 
     private void SelectAllLibraryButton_Click(object sender, RoutedEventArgs e)
     {
-        if (LibraryList.SelectedItems.Count == _library.Count)
+        // 按当前显示集合判断是否全选：搜索状态下只全选过滤出来的项。
+        if (LibraryList.SelectedItems.Count >= _libraryView.Count && _libraryView.Count > 0)
         {
             LibraryList.SelectedItems.Clear();
         }
@@ -282,6 +405,7 @@ public sealed partial class MainWindow : Window
     {
         await _host.AddIconAsync();
         LoadState();
+        ShowStatus("已添加图标到当前桌面");
     }
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
@@ -292,6 +416,7 @@ public sealed partial class MainWindow : Window
         {
             _host.Icons?.RemoveIcons(selected.Select(i => i.Name));
             LoadState();
+            ShowStatus($"已删除 {selected.Count} 个图标（Ctrl+Z 可撤销）");
         }
     }
 
@@ -310,7 +435,11 @@ public sealed partial class MainWindow : Window
         var ok = await _host.UndoRemoveAsync();
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
         LoadState();
-        if (!ok)
+        if (ok)
+        {
+            ShowStatus("已撤销上一次删除");
+        }
+        else
         {
             // 没有可撤销的操作时静默忽略，与常见 Ctrl+Z 行为一致
             AppLogger.Info("无操作可撤销");
@@ -319,7 +448,13 @@ public sealed partial class MainWindow : Window
 
     private void MoveSelected(int delta)
     {
-        var index = IconsList.SelectedIndex;
+        // 搜索过滤后 ListView 的索引是"视图索引"，与全量 _icons 不一致。
+        // 这里用选中对象的引用在全量列表里定位，保证排版移动作用在正确的图标上。
+        if (IconsList.SelectedItem is not ManagedIconInfo selected)
+        {
+            return;
+        }
+        var index = _icons.IndexOf(selected);
         var target = index + delta;
         if (index < 0 || target < 0 || target >= _icons.Count)
         {
@@ -327,7 +462,7 @@ public sealed partial class MainWindow : Window
         }
         _host.Icons?.MoveIcon(index, target);
         LoadState();
-        IconsList.SelectedIndex = target;
+        IconsList.SelectedItem = _iconsView.FirstOrDefault(i => ReferenceEquals(i, selected));
     }
 
     private void UpButton_Click(object sender, RoutedEventArgs e) => MoveSelected(-1);
@@ -374,6 +509,7 @@ public sealed partial class MainWindow : Window
         {
             AppLogger.Info($"批量移动 {moved} 个图标到桌面 {targetIndex + 1}");
             LoadState();
+            ShowStatus($"已移动 {moved} 个图标到桌面 {targetIndex + 1}");
         }
     }
 
@@ -491,6 +627,7 @@ public sealed partial class MainWindow : Window
             WallpaperService.Set(original);
         }
         SystemWallpaperList.SelectedItem = null;
+        ShowStatus("已清除当前桌面壁纸");
     }
 
     private void SystemWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -515,6 +652,7 @@ public sealed partial class MainWindow : Window
                 _host.Config.Save();
                 WallpaperToggle.IsOn = true;
             }
+            ShowStatus($"已将壁纸设到当前桌面：{Path.GetFileName(path)}");
         }
     }
 
@@ -616,6 +754,7 @@ public sealed partial class MainWindow : Window
                 WeSyncToggle.IsOn = true;
             }
             WeCurrentText.Text = $"当前桌面已设：{item.FileName}";
+            ShowStatus($"WE 壁纸已设到当前桌面：{item.FileName}");
         }
     }
 
@@ -686,6 +825,7 @@ public sealed partial class MainWindow : Window
                 LivelySyncToggle.IsOn = true;
             }
             LivelyCurrentText.Text = $"当前桌面已设：{item.FileName}";
+            ShowStatus($"Lively 壁纸已设到当前桌面：{item.FileName}");
         }
     }
 
@@ -707,10 +847,12 @@ public sealed partial class MainWindow : Window
         {
             var fresh = await BingWallpaperService.FetchAsync(8);
             await LoadBingCachedAsync(fresh: fresh);
+            ShowStatus($"已拉取 {fresh.Count} 张 Bing 壁纸");
         }
         catch (Exception ex)
         {
             BingStatusText.Text = $"失败：{ex.Message}";
+            ShowStatus("拉取 Bing 壁纸失败，请检查网络");
         }
         finally
         {
@@ -754,6 +896,7 @@ public sealed partial class MainWindow : Window
             }
             WallpaperPathText.Text = item.Path;
             BingStatusText.Text = $"已设为当前桌面：{item.FileName}";
+            ShowStatus($"Bing 壁纸已设到当前桌面：{item.FileName}");
         }
     }
 
