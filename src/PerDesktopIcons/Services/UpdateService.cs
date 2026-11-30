@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using PerDesktopIcons.Models;
 
@@ -167,7 +168,10 @@ public sealed class UpdateService : IDisposable
         }
         var pid = Process.GetCurrentProcess().Id;
         var script = BuildScript(appDir, pid);
-        File.WriteAllText(ScriptPath, script);
+        // 脚本内容全为 ASCII：CMD 用系统代码页解析，任何非 ASCII 字符都可能被拆成乱码命令。
+        // 显式指定 UTF-8 无 BOM + 把换行统一为 CRLF，避免 .NET 默认行为或 LF 换行导致CMD误解析。
+        script = script.Replace("\r\n", "\n").Replace("\n", "\r\n");
+        File.WriteAllText(ScriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         AppLogger.Info($"启动更新脚本，PID={pid}，程序目录={appDir}");
 
         var psi = new ProcessStartInfo("cmd.exe", $"/c start \"\" \"{ScriptPath}\"")
@@ -193,7 +197,7 @@ set ""PID={pid}""
 set ""LOG={LogPath}""
 set ""EXE={ExeName}""
 
-call :log ==== 开始更新 %DATE% %TIME% ====
+call :log ""==== Update start %DATE% %TIME% ====""
 
 set /a WAITCOUNT=0
 :waitloop
@@ -201,61 +205,61 @@ tasklist /FI ""PID eq %PID%"" 2>NUL | find /I ""%PID%"" >NUL
 if errorlevel 1 goto procexit
 set /a WAITCOUNT+=1
 if %WAITCOUNT% GEQ 60 (
-  call :log 超时：主程序 60 秒未退出，放弃更新（未改动程序）
+  call :log ""Timeout: main process did not exit in 60s, abort (no changes made)""
   goto fail
 )
 timeout /t 1 /nobreak >NUL
 goto waitloop
 :procexit
-call :log 主程序已退出，开始替换
+call :log ""Main process exited, starting replace""
 
 if not exist ""%STAGING%\%EXE%"" (
-  call :log 错误：staging 缺少 %EXE%，终止
+  call :log ""Error: staging missing %EXE%, abort""
   goto fail
 )
 
 set ""BACKUP=%BACKUPROOT%\%DATE:~0,4%%DATE:~5,2%%DATE:~8,2%-%TIME:~0,2%%TIME:~3,2%%TIME:~6,2%""
 set ""BACKUP=%BACKUP: =0%""
 if not exist ""%APPDIR%"" (
-  call :log 错误：程序目录不存在 %APPDIR%，终止
+  call :log ""Error: app dir not found %APPDIR%, abort""
   goto fail
 )
 
-rem 先备份整个程序目录（robocopy /E 复制，含子目录）
+rem Backup whole app dir (robocopy /E copies subdirs too)
 robocopy ""%APPDIR%"" ""%BACKUP%"" /E /NFL /NDL /NJH /NJS /NP >NUL
 if errorlevel 8 (
-  call :log 错误：备份失败，终止（不改动原程序）
+  call :log ""Error: backup failed, abort (app unchanged)""
   goto fail
 )
-call :log 已备份到 %BACKUP%
+call :log ""Backed up to %BACKUP%""
 
-rem 用新版覆盖程序目录（/IS 覆盖同名，/IT 覆盖不同时间戳）
+rem Overwrite app dir with new version (/IS same name, /IT different timestamp)
 robocopy ""%STAGING%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
 if errorlevel 8 (
-  call :log 错误：覆盖失败，尝试回滚
+  call :log ""Error: overwrite failed, trying rollback""
   goto rollback
 )
 if not exist ""%APPDIR%\%EXE%"" (
-  call :log 错误：覆盖后 exe 不存在，尝试回滚
+  call :log ""Error: exe missing after overwrite, trying rollback""
   goto rollback
 )
-call :log 覆盖完成，重新启动
+call :log ""Overwrite done, restarting""
 
 start """" ""%APPDIR%\%EXE%""
-call :log 更新完成
+call :log ""Update complete""
 endlocal
 exit /b 0
 
 :rollback
-call :log 执行回滚：从备份恢复
+call :log ""Rolling back from backup""
 robocopy ""%BACKUP%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
 start """" ""%APPDIR%\%EXE%""
-call :log 已回滚并重启
+call :log ""Rolled back and restarted""
 endlocal
 exit /b 1
 
 :fail
-call :log 更新失败，未改动程序
+call :log ""Update failed, app unchanged""
 endlocal
 exit /b 1
 
