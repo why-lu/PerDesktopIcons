@@ -245,23 +245,27 @@ if not exist ""%APPDIR%\%EXE%"" (
 )
 call :log ""Overwrite done, restarting""
 
-start """" ""%APPDIR%\%EXE%""
+rem Relaunch via explorer.exe (shell). A plain 'start' on a requireAdministrator
+exe can print 'Not enough memory resources' from the elevation path even when
+the process does launch; explorer handles elevation cleanly. Redirect output so
+no stray error text is left in the console window.
+explorer.exe ""%APPDIR%\%EXE%"" >NUL 2>&1
 call :log ""Update complete""
 endlocal
-exit /b 0
+exit
 
 :rollback
 call :log ""Rolling back from backup""
 robocopy ""%BACKUP%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
-start """" ""%APPDIR%\%EXE%""
+explorer.exe ""%APPDIR%\%EXE%"" >NUL 2>&1
 call :log ""Rolled back and restarted""
 endlocal
-exit /b 1
+exit
 
 :fail
 call :log ""Update failed, app unchanged""
 endlocal
-exit /b 1
+exit
 
 :log
 >>""%LOG%"" echo %~1

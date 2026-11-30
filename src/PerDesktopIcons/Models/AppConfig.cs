@@ -68,6 +68,12 @@ public sealed class AppConfig
 
     /// <summary>每个虚拟桌面对应的 Wallpaper Engine 壁纸路径。</summary>
     public Dictionary<string, string> DesktopWeWallpapers { get; set; } = new();
+
+    /// <summary>是否启用 Lively Wallpaper 壁纸同步（切换桌面时同步切 Lively 壁纸）。</summary>
+    public bool EnableLivelySync { get; set; }
+
+    /// <summary>每个虚拟桌面对应的 Lively 壁纸路径。</summary>
+    public Dictionary<string, string> DesktopLivelyWallpapers { get; set; } = new();
 }
 
 /// <summary>单个桌面图标的位置。</summary>

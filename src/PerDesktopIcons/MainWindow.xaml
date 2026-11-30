@@ -228,14 +228,93 @@
                                 </StackPanel>
                                 <ToggleSwitch x:Name="WeSyncToggle" Header="切换桌面时同步 WE 壁纸"
                                               OffContent="关闭" OnContent="开启" Toggled="WeSyncToggle_Toggled" />
-                                <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <TextBlock Text="点列表项设到当前桌面：" FontSize="11" VerticalAlignment="Center" />
-                                    <Button x:Name="WeClearButton" Content="清除" Click="WeClearButton_Click" />
+                                <StackPanel x:Name="WeDetails" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Name="WeCurrentText" Text="WE 当前壁纸：-" FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="点列表项设到当前桌面：" FontSize="11" VerticalAlignment="Center" />
+                                        <Button x:Name="WeClearButton" Content="清除" Click="WeClearButton_Click" />
+                                    </StackPanel>
+                                    <ListView x:Name="WeWallpaperList" Height="180"
+                                              SelectionChanged="WeWallpaperList_SelectionChanged"
+                                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <ListView.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" />
+                                            </ItemsPanelTemplate>
+                                        </ListView.ItemsPanel>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Width="100" Padding="4" Spacing="4">
+                                                    <Image Source="{Binding Preview}" Height="56" Stretch="UniformToFill" />
+                                                    <TextBlock Text="{Binding FileName}" FontSize="10" TextWrapping="Wrap"
+                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
                                 </StackPanel>
-                                <ListView x:Name="WeWallpaperList" Height="180"
-                                          SelectionChanged="WeWallpaperList_SelectionChanged"
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Lively Wallpaper 同步区 -->
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="12">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Lively Wallpaper 同步" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock x:Name="LivelyStatusText" Text="检测中…" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="LivelySyncToggle" Header="切换桌面时同步 Lively 壁纸"
+                                              OffContent="关闭" OnContent="开启" Toggled="LivelySyncToggle_Toggled" />
+                                <StackPanel x:Name="LivelyDetails" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock x:Name="LivelyCurrentText" Text="Lively 当前壁纸：-" FontSize="11" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <TextBlock Text="点列表项设到当前桌面：" FontSize="11" VerticalAlignment="Center" />
+                                        <Button x:Name="LivelyClearButton" Content="清除" Click="LivelyClearButton_Click" />
+                                    </StackPanel>
+                                    <ListView x:Name="LivelyWallpaperList" Height="180"
+                                              SelectionChanged="LivelyWallpaperList_SelectionChanged"
+                                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                        <ListView.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <ItemsWrapGrid Orientation="Horizontal" MaximumRowsOrColumns="6" />
+                                            </ItemsPanelTemplate>
+                                        </ListView.ItemsPanel>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Width="100" Padding="4" Spacing="4">
+                                                    <Image Source="{Binding Preview}" Height="56" Stretch="UniformToFill" />
+                                                    <TextBlock Text="{Binding FileName}" FontSize="10" TextWrapping="Wrap"
+                                                               MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Bing 每日壁纸区 -->
+                        <Border BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="12">
+                            <StackPanel Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Bing 每日壁纸" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock x:Name="BingStatusText" Text="" FontSize="11"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="BingRefreshButton" Content="拉取最近壁纸" Click="BingRefreshButton_Click" />
+                                    <TextBlock Text="点列表项设为当前桌面壁纸（图片存到 D:\PerDesktopIcons\Wallpapers\Bing）"
+                                               FontSize="11" TextWrapping="Wrap"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <ListView x:Name="BingWallpaperList" Height="180"
+                                          SelectionChanged="BingWallpaperList_SelectionChanged"
                                           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                                     <ListView.ItemsPanel>
                                         <ItemsPanelTemplate>
@@ -244,8 +323,8 @@
                                     </ListView.ItemsPanel>
                                     <ListView.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Width="100" Padding="4" Spacing="4">
-                                                <Image Source="{Binding Preview}" Height="56" Stretch="UniformToFill" />
+                                            <StackPanel Width="120" Padding="4" Spacing="4">
+                                                <Image Source="{Binding Preview}" Height="64" Stretch="UniformToFill" />
                                                 <TextBlock Text="{Binding FileName}" FontSize="10" TextWrapping="Wrap"
                                                            MaxLines="2" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>

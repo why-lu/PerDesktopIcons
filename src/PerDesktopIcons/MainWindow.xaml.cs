@@ -140,6 +140,7 @@ public sealed partial class MainWindow : Window
         WallpaperPathText.Text = string.IsNullOrEmpty(wp) ? "未设置" : wp;
         LoadSystemWallpapers();
         LoadWeStatus(currentKey);
+        LoadLivelyStatus(currentKey);
 
         _loading = false;
     }
@@ -588,6 +589,8 @@ public sealed partial class MainWindow : Window
 
     private void WeSyncToggle_Toggled(object sender, RoutedEventArgs e)
     {
+        // 折叠/展开不受 _loading 限制，保证加载配置时也同步显示状态
+        WeDetails.Visibility = WeSyncToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
         if (_loading || _host.Config is null)
         {
             return;
@@ -622,6 +625,136 @@ public sealed partial class MainWindow : Window
         _host.Icons?.SetWeWallpaper(key, null);
         WeWallpaperList.SelectedItem = null;
         WeCurrentText.Text = "当前桌面未设置 WE 壁纸";
+    }
+
+    // ---------------------------------------------------------------- Lively Wallpaper
+
+    private async void LoadLivelyStatus(string currentKey)
+    {
+        var installed = LivelyWallpaperService.FindInstallDir();
+        if (installed is null)
+        {
+            LivelyStatusText.Text = "未检测到 Lively Wallpaper（免费开源，官网 rocksdanister.com/lively）";
+            LivelySyncToggle.IsEnabled = false;
+            LivelyWallpaperList.IsEnabled = false;
+            LivelyClearButton.IsEnabled = false;
+            LivelyCurrentText.Text = "Lively 当前壁纸：-";
+            return;
+        }
+
+        LivelyStatusText.Text = $"已安装：{installed}";
+        LivelySyncToggle.IsEnabled = true;
+        LivelyWallpaperList.IsEnabled = true;
+        LivelyClearButton.IsEnabled = true;
+        LivelySyncToggle.IsOn = _host.Config?.Current.EnableLivelySync ?? false;
+
+        var items = LivelyWallpaperService.ListWallpaperItems().ToList();
+        LivelyWallpaperList.ItemsSource = items;
+
+        var selected = _host.Icons?.GetLivelyWallpaper(currentKey);
+        if (!string.IsNullOrEmpty(selected))
+        {
+            LivelyWallpaperList.SelectedItem = items.FirstOrDefault(d =>
+                string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
+        }
+
+        foreach (var item in items)
+        {
+            var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
+            item.Preview = await WallpaperService.GetThumbnailAsync(previewFile, 160, 90);
+        }
+    }
+
+    private void LivelySyncToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        LivelyDetails.Visibility = LivelySyncToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        if (_loading || _host.Config is null) return;
+        _host.Config.Current.EnableLivelySync = LivelySyncToggle.IsOn;
+        _host.Config.Save();
+    }
+
+    private void LivelyWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || LivelyWallpaperList.SelectedItem is not WallpaperItem item) return;
+        var key = _host.Desktops.CurrentKey;
+        if (_host.Icons?.SetLivelyWallpaper(key, item.Path) == true)
+        {
+            if (_host.Config is not null && !_host.Config.Current.EnableLivelySync)
+            {
+                _host.Config.Current.EnableLivelySync = true;
+                _host.Config.Save();
+                LivelySyncToggle.IsOn = true;
+            }
+            LivelyCurrentText.Text = $"当前桌面已设：{item.FileName}";
+        }
+    }
+
+    private void LivelyClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        var key = _host.Desktops.CurrentKey;
+        _host.Icons?.SetLivelyWallpaper(key, null);
+        LivelyWallpaperList.SelectedItem = null;
+        LivelyCurrentText.Text = "Lively 当前：-";
+    }
+
+    // ---------------------------------------------------------------- Bing 每日壁纸
+
+    private async void BingRefreshButton_Click(object sender, RoutedEventArgs e)
+    {
+        BingRefreshButton.IsEnabled = false;
+        BingStatusText.Text = "正在拉取…";
+        try
+        {
+            var fresh = await BingWallpaperService.FetchAsync(8);
+            await LoadBingCachedAsync(fresh: fresh);
+        }
+        catch (Exception ex)
+        {
+            BingStatusText.Text = $"失败：{ex.Message}";
+        }
+        finally
+        {
+            BingRefreshButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>加载 Bing 缓存列表（fresh 为本次新拉取的项，优先显示）。</summary>
+    private async Task LoadBingCachedAsync(IEnumerable<WallpaperItem>? fresh = null)
+    {
+        var cache = new List<WallpaperItem>();
+        foreach (var f in Directory.GetFiles(BingWallpaperService.CacheDirectory, "bing_*.jpg"))
+        {
+            cache.Add(new WallpaperItem { Path = f, FileName = Path.GetFileNameWithoutExtension(f), PreviewPath = f });
+        }
+        var all = (fresh ?? Enumerable.Empty<WallpaperItem>())
+            .Concat(cache)
+            .GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        BingWallpaperList.ItemsSource = all;
+        BingStatusText.Text = all.Count > 0 ? $"共 {all.Count} 张" : "拉取失败或网络不通";
+
+        foreach (var item in all)
+        {
+            item.Preview = await WallpaperService.GetThumbnailAsync(item.PreviewPath, 160, 90);
+        }
+    }
+
+    private void BingWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || BingWallpaperList.SelectedItem is not WallpaperItem item) return;
+        // Bing 壁纸是静态图片：走现有的“每桌面壁纸”流程
+        if (_host.Icons?.SetWallpaper(_host.Desktops.CurrentKey, item.Path) == true)
+        {
+            if (_host.Config is not null && !_host.Config.Current.EnableDesktopWallpaper)
+            {
+                _host.Config.Current.EnableDesktopWallpaper = true;
+                WallpaperToggle.IsOn = true;
+            }
+            WallpaperPathText.Text = item.Path;
+            BingStatusText.Text = $"已设为当前桌面：{item.FileName}";
+        }
     }
 
     // ---------------------------------------------------------------- 更新

@@ -1029,6 +1029,14 @@ public sealed class DesktopIconSyncService : IDisposable
             _ = WallpaperEngineService.ApplyWallpaperAsync(wePath);
         }
 
+        // Lively 同步：若启用且该桌面配了 Lively 壁纸，切换 Lively
+        if (_config.Current.EnableLivelySync &&
+            _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var livelyPath) &&
+            !string.IsNullOrEmpty(livelyPath))
+        {
+            _ = LivelyWallpaperService.ApplyWallpaperAsync(livelyPath);
+        }
+
         if (!_config.Current.EnableDesktopWallpaper)
         {
             return;
@@ -1105,6 +1113,31 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>读取指定桌面的 WE 壁纸。</summary>
     public string? GetWeWallpaper(string key) =>
         _config.Current.DesktopWeWallpapers.TryGetValue(key, out var p) ? p : null;
+
+    /// <summary>给指定桌面设置 Lively 壁纸（null 清除）。</summary>
+    public bool SetLivelyWallpaper(string key, string? path)
+    {
+        if (string.IsNullOrEmpty(key)) return false;
+        if (path is null)
+        {
+            _config.Current.DesktopLivelyWallpapers.Remove(key);
+        }
+        else
+        {
+            if (!Directory.Exists(path) && !File.Exists(path)) return false;
+            _config.Current.DesktopLivelyWallpapers[key] = path;
+            if (key == _currentKey && _config.Current.EnableLivelySync)
+            {
+                _ = LivelyWallpaperService.ApplyWallpaperAsync(path);
+            }
+        }
+        _config.Save();
+        return true;
+    }
+
+    /// <summary>读取指定桌面的 Lively 壁纸。</summary>
+    public string? GetLivelyWallpaper(string key) =>
+        _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var p) ? p : null;
 
     /// <summary>当前桌面的图标（公共桌面的带“（公共）”后缀以便区分）。</summary>
     public IReadOnlyList<string> GetCurrentFiles()
