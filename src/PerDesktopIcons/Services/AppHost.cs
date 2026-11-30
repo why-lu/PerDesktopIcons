@@ -27,6 +27,9 @@ public sealed class AppHost
         AppLogger.Initialize(Config.ConfigDirectory, Config.Current.EnableLog);
         AppLogger.Info("程序启动");
 
+        // 迁移旧版 Run 项自启到计划任务（避免开机被 UAC 拦截导致“开了却没自启”）
+        AutostartService.MigrateLegacyRunEntry();
+
         Icons = new DesktopIconSyncService(Config, Desktops);
 
         Tray = new TrayHost(Desktops);

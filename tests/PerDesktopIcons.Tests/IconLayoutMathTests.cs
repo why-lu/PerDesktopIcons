@@ -72,4 +72,102 @@ public sealed class IconLayoutMathTests
             IconLayoutMath.DedupeKey(false, "a.lnk"),
             IconLayoutMath.DedupeKey(false, "a.lnk"));
     }
+
+    // ---- FindUnpositioned：位置还原的"完成判定"核心 ----
+
+    [Fact]
+    public void FindUnpositioned_AllAtTarget_ReturnsEmpty()
+    {
+        var targets = new Dictionary<string, (int, int)>
+        {
+            ["a.lnk"] = (21, 149),
+            ["b.lnk"] = (136, 149),
+        };
+        var observed = new Dictionary<string, (int, int)>(targets);
+
+        Assert.Empty(IconLayoutMath.FindUnpositioned(targets, observed));
+    }
+
+    [Fact]
+    public void FindUnpositioned_LateIconAbsentFromView_IsCounted()
+    {
+        // 关键回归：迟到的图标还没出现在桌面视图里，必须算"未到位"。
+        // 若漏掉它，调用方会误判全部到位而提前结束，随后 Explorer 把它放到默认槽位 → 乱序。
+        var targets = new Dictionary<string, (int, int)>
+        {
+            ["a.lnk"] = (21, 149),
+            ["late.lnk"] = (136, 149),
+        };
+        var observed = new Dictionary<string, (int, int)>
+        {
+            ["a.lnk"] = (21, 149),   // 已到位
+            // late.lnk 未出现
+        };
+
+        var result = IconLayoutMath.FindUnpositioned(targets, observed);
+        Assert.Equal(new[] { "late.lnk" }, result);
+    }
+
+    [Fact]
+    public void FindUnpositioned_WrongCoordinate_IsCounted()
+    {
+        var targets = new Dictionary<string, (int, int)> { ["a.lnk"] = (21, 149) };
+        var observed = new Dictionary<string, (int, int)> { ["a.lnk"] = (21, 590) };
+
+        Assert.Equal(new[] { "a.lnk" }, IconLayoutMath.FindUnpositioned(targets, observed));
+    }
+
+    [Fact]
+    public void FindUnpositioned_Mixed_ReturnsOnlyUnpositionedInTargetOrder()
+    {
+        var targets = new Dictionary<string, (int, int)>
+        {
+            ["ok.lnk"] = (21, 2),
+            ["late.lnk"] = (136, 149),
+            ["wrong.lnk"] = (21, 590),
+            ["ok2.lnk"] = (251, 296),
+        };
+        var observed = new Dictionary<string, (int, int)>
+        {
+            ["ok.lnk"] = (21, 2),
+            ["wrong.lnk"] = (21, 443),
+            ["ok2.lnk"] = (251, 296),
+            ["extra.lnk"] = (0, 0), // 视图里多出的项不在目标里，应忽略
+        };
+
+        Assert.Equal(
+            new[] { "late.lnk", "wrong.lnk" },
+            IconLayoutMath.FindUnpositioned(targets, observed));
+    }
+
+    [Fact]
+    public void FindUnpositioned_EmptyTargets_ReturnsEmpty()
+    {
+        Assert.Empty(IconLayoutMath.FindUnpositioned(
+            new Dictionary<string, (int, int)>(),
+            new Dictionary<string, (int, int)> { ["x.lnk"] = (0, 0) }));
+    }
+
+    // ---- 虚拟项 key：回收站/此电脑等，避免与真实文件名冲突 ----
+
+    [Fact]
+    public void VirtualKey_RoundTrips()
+    {
+        var key = IconLayoutMath.VirtualKey("回收站");
+        Assert.True(IconLayoutMath.IsVirtualKey(key));
+    }
+
+    [Fact]
+    public void IsVirtualKey_RealFileName_False()
+    {
+        Assert.False(IconLayoutMath.IsVirtualKey("回收站.lnk"));
+        Assert.False(IconLayoutMath.IsVirtualKey("微信.lnk"));
+        Assert.False(IconLayoutMath.IsVirtualKey(""));
+    }
+
+    [Fact]
+    public void VirtualKey_DifferentNames_DifferentKeys()
+    {
+        Assert.NotEqual(IconLayoutMath.VirtualKey("回收站"), IconLayoutMath.VirtualKey("此电脑"));
+    }
 }

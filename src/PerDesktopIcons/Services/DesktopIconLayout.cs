@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
@@ -112,8 +113,36 @@ public sealed class DesktopIconLayout
         }
     }
 
+    /// <summary>读取 Shell 项的显示名（虚拟项如"回收站"没有文件系统路径，用显示名识别）。</summary>
+    private static string? GetDisplayName(IntPtr pidl)
+    {
+        try
+        {
+            var hr = NativeMethods.SHGetNameFromIDList(pidl, NativeMethods.SIGDN_NORMALDISPLAY, out var ptr);
+            if (hr != 0 || ptr == IntPtr.Zero)
+            {
+                return null;
+            }
+            var name = Marshal.PtrToStringUni(ptr);
+            NativeMethods.CoTaskMemFree(ptr);
+            return name;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>返回当前桌面上所有可见项的 文件名 -&gt; 位置。</summary>
-    public Dictionary<string, NativeMethods.POINT> GetAll()
+    public Dictionary<string, NativeMethods.POINT> GetAll() => GetAllCore(includeVirtual: false);
+
+    /// <summary>
+    /// 返回所有可见项的位置，含虚拟项（回收站/此电脑等）。
+    /// 虚拟项用 IconLayoutMath.VirtualKey 前缀的 key 区分，不会与真实文件名冲突。
+    /// </summary>
+    public Dictionary<string, NativeMethods.POINT> GetAllIncludingVirtual() => GetAllCore(includeVirtual: true);
+
+    private Dictionary<string, NativeMethods.POINT> GetAllCore(bool includeVirtual)
     {
         var result = new Dictionary<string, NativeMethods.POINT>(StringComparer.OrdinalIgnoreCase);
         var view = GetDesktopFolderView();
@@ -135,7 +164,19 @@ public sealed class DesktopIconLayout
                 var path = GetPath(pidl);
                 if (path is null)
                 {
-                    continue; // 虚拟项（此电脑/回收站等）没有文件系统路径，跳过
+                    // 虚拟项没有文件系统路径
+                    if (!includeVirtual)
+                    {
+                        continue;
+                    }
+                    var display = GetDisplayName(pidl);
+                    if (string.IsNullOrWhiteSpace(display) || !VirtualItems.Contains(display))
+                    {
+                        continue;
+                    }
+                    view.GetItemPosition(pidl, out var vpt);
+                    result[IconLayoutMath.VirtualKey(display)] = vpt;
+                    continue;
                 }
                 var name = Path.GetFileName(path);
                 if (VirtualItems.Contains(name))
@@ -218,7 +259,10 @@ public sealed class DesktopIconLayout
                 wanted[item.Name] = (item.X, item.Y);
             }
 
-            var remaining = 0;
+            // 本轮在视图里实际观测到的坐标。关键：迟到的图标此时还不在视图里，
+            // 不会被写入 observed，FindUnpositioned 会据此把它们算作"未到位"，
+            // 避免调用方误判为全部完成而提前退出（这正是切换后"几个图标乱序"的根因）。
+            var observed = new Dictionary<string, (int X, int Y)>(StringComparer.OrdinalIgnoreCase);
             var count = view.ItemCount(0);
             for (var i = 0; i < count; i++)
             {
@@ -227,21 +271,33 @@ public sealed class DesktopIconLayout
                 {
                     continue;
                 }
+                // 解析当前项的 key：真实文件用文件名，虚拟项用 VirtualKey(显示名)。
+                string key;
                 var path = GetPath(pidl);
                 if (path is null)
                 {
-                    continue;
+                    var display = GetDisplayName(pidl);
+                    if (string.IsNullOrWhiteSpace(display) || !VirtualItems.Contains(display))
+                    {
+                        continue;
+                    }
+                    key = IconLayoutMath.VirtualKey(display);
                 }
-                var name = Path.GetFileName(path);
-                if (!wanted.TryGetValue(name, out var target))
+                else
+                {
+                    key = Path.GetFileName(path);
+                }
+                if (!wanted.TryGetValue(key, out var target))
                 {
                     continue;
                 }
+                var name = key;
 
                 // 已在目标位置则跳过
                 view.GetItemPosition(pidl, out var now);
                 if (now.X == target.X && now.Y == target.Y)
                 {
+                    observed[name] = (now.X, now.Y);
                     continue;
                 }
 
@@ -249,14 +305,13 @@ public sealed class DesktopIconLayout
                 var pt = new NativeMethods.POINT(target.X, target.Y);
                 view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, POSITION_FLAGS);
 
-                // 回读校验
+                // 回读校验（无论成功与否都记录观测值）
                 view.GetItemPosition(pidl, out var after);
-                if (after.X != target.X || after.Y != target.Y)
-                {
-                    remaining++;
-                }
+                observed[name] = (after.X, after.Y);
             }
-            return remaining;
+
+            var unpositioned = IconLayoutMath.FindUnpositioned(wanted, observed);
+            return unpositioned.Count;
         }
         catch (Exception ex)
         {

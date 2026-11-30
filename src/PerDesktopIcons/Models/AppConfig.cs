@@ -39,6 +39,12 @@ public sealed class AppConfig
     /// </summary>
     public Dictionary<string, Dictionary<string, int>> IconSlots { get; set; } = new();
 
+    /// <summary>
+    /// 桌面虚拟项（回收站、此电脑等）的固定坐标。虚拟项不属于任何虚拟桌面，
+    /// 全部共用一份；切换时把它们还原到记录位置，避免被 Explorer 重排后顶掉图标。
+    /// </summary>
+    public Dictionary<string, IconPosition> VirtualItemPositions { get; set; } = new();
+
     /// <summary>A2 模式：首次启用时的桌面，退出时恢复它，避免留下改动。</summary>
     public string BaselineDesktopKey { get; set; } = string.Empty;
 

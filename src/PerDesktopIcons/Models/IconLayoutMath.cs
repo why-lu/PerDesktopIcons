@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace PerDesktopIcons.Models;
 
 /// <summary>
@@ -32,4 +34,39 @@ public static class IconLayoutMath
     /// <summary>图标库去重键：来源(用户/公共) + 文件名，大小写不敏感由调用方 HashSet 保证。</summary>
     public static string DedupeKey(bool isPublic, string name) =>
         (isPublic ? "P|" : "U|") + name;
+
+    /// <summary>虚拟项（回收站/此电脑等）在位置表中的 key 前缀。真实文件名不可能以此开头，避免冲突。</summary>
+    public const string VirtualKeyPrefix = "\u0001V|";
+
+    /// <summary>把虚拟项显示名转成位置表 key。</summary>
+    public static string VirtualKey(string displayName) => VirtualKeyPrefix + displayName;
+
+    /// <summary>判断是否虚拟项 key。</summary>
+    public static bool IsVirtualKey(string key) =>
+        key is not null && key.StartsWith(VirtualKeyPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 计算仍未到位的图标名：目标清单里的每一项，若在桌面视图中找不到（Explorer 异步加载迟到），
+    /// 或观测坐标与目标不一致，都算未到位。
+    /// 关键：不能只统计"视图里找得到且设置失败"的项——迟到的图标一旦被漏掉，
+    /// 调用方会误判为"全部到位"而提前结束，随后 Explorer 把迟到图标塞进默认槽位，造成乱序。
+    /// </summary>
+    /// <param name="targets">目标位置：文件名 -> (X, Y)。</param>
+    /// <param name="observed">本轮在桌面视图中实际观测到的位置：文件名 -> (X, Y)。</param>
+    /// <returns>仍未到位的图标名（顺序与 targets 一致）。</returns>
+    public static IReadOnlyList<string> FindUnpositioned(
+        IReadOnlyDictionary<string, (int X, int Y)> targets,
+        IReadOnlyDictionary<string, (int X, int Y)> observed)
+    {
+        var result = new List<string>();
+        foreach (var (name, target) in targets)
+        {
+            if (!observed.TryGetValue(name, out var now) ||
+                now.X != target.X || now.Y != target.Y)
+            {
+                result.Add(name);
+            }
+        }
+        return result;
+    }
 }

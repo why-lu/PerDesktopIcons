@@ -360,6 +360,7 @@ public static class NativeMethods
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     public const int SIGDN_FILESYSPATH = unchecked((int)0x80058000);
+    public const int SIGDN_NORMALDISPLAY = 0;
     public const int SHCNE_ASSOCCHANGED = 0x08000000;
     public const uint SHCNF_IDLIST = 0x0000;
 

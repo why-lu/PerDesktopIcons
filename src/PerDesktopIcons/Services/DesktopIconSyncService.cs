@@ -115,6 +115,9 @@ public sealed class DesktopIconSyncService : IDisposable
 
         // 启动时补登记此前直接加入桌面、尚未归属的文件。
         AdoptNewDesktopFiles();
+
+        // 启动时立即记录虚拟项（回收站/此电脑）基线位置，避免首次切换前还没捕获到。
+        CaptureVirtualItemPositions();
     }
 
     // ---------------------------------------------------------------- 撤销持久化
@@ -329,6 +332,7 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         ReconcileDesktopFiles();
         CapturePositionsIfChanged();
+        CaptureVirtualItemPositions();
     }
 
     /// <summary>
@@ -471,6 +475,47 @@ public sealed class DesktopIconSyncService : IDisposable
     }
 
     /// <summary>定时捕获用户手工拖动后的位置，避免崩溃或异常退出时丢失顺序。</summary>
+    /// <summary>
+    /// 记录虚拟项（回收站/此电脑等）的固定坐标。这些项不属于任何虚拟桌面、全部共用一份，
+    /// 且 Explorer 会在图标批量移出/移入时重排它们，必须在稳定期记下并在切换后还原，
+    /// 否则它们会占住图标的目标格位，把图标整体顶得顺延。
+    /// 只在稳定期调用（非切换期、过了切换冷却），避免记录到重排中的临时坐标。
+    /// </summary>
+    private void CaptureVirtualItemPositions()
+    {
+        if (_disposed || _switching || _movingFiles ||
+            DateTime.UtcNow - _lastSwitchAt < TimeSpan.FromSeconds(3))
+        {
+            return;
+        }
+        try
+        {
+            var all = _layout.GetAllIncludingVirtual();
+            var saved = _config.Current.VirtualItemPositions;
+            var changed = false;
+            foreach (var (key, pt) in all)
+            {
+                if (!IconLayoutMath.IsVirtualKey(key))
+                {
+                    continue;
+                }
+                if (!saved.TryGetValue(key, out var old) || old.X != pt.X || old.Y != pt.Y)
+                {
+                    saved[key] = new IconPosition { X = pt.X, Y = pt.Y };
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                _config.Save();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"记录虚拟项位置失败：{ex.Message}");
+        }
+    }
+
     private void CapturePositionsIfChanged()
     {
         if (_disposed || _switching || _movingFiles ||
@@ -748,6 +793,16 @@ public sealed class DesktopIconSyncService : IDisposable
             positions[name] = new IconPosition { X = x, Y = y };
             targets.Add((name, x, y));
         }
+
+        // 虚拟项（回收站/此电脑等）全局共用一份坐标，切换后原样还原到记录位置，
+        // 防止 Explorer 重排后占住图标格位导致图标整体顺延。只还原确实记录过的项。
+        foreach (var (vkey, pt) in _config.Current.VirtualItemPositions)
+        {
+            if (IconLayoutMath.IsVirtualKey(vkey) && IconLayoutMath.IsPositionValid(pt.X, pt.Y))
+            {
+                targets.Add((vkey, pt.X, pt.Y));
+            }
+        }
         return targets;
     }
 
@@ -759,13 +814,16 @@ public sealed class DesktopIconSyncService : IDisposable
     {
         var targets = BuildTargets(key);
         var calm = 0;
+        var lastRemaining = targets.Count;
         for (var pass = 0; pass < 20 && calm < 2; pass++)
         {
-            var remaining = _layout.SetPositions(targets);
-            calm = remaining == 0 ? calm + 1 : 0;
+            lastRemaining = _layout.SetPositions(targets);
+            calm = lastRemaining == 0 ? calm + 1 : 0;
             await Task.Delay(250);
         }
-        AppLogger.Info($"图标位置还原完成：{key[..8]} 连续稳定轮数={calm}");
+        // calm=2 表示连续两轮全部到位；否则把剩余未到位数量写进日志便于定位迟到图标。
+        var tail = calm >= 2 ? string.Empty : $"，仍有 {lastRemaining}/{targets.Count} 项未到位";
+        AppLogger.Info($"图标位置还原完成：{key[..8]} 连续稳定轮数={calm}{tail}");
     }
 
     private void SavePositions(string key)

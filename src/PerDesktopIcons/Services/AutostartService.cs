@@ -1,30 +1,34 @@
+using System.Diagnostics;
 using Microsoft.Win32;
 
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 开机自启：写 HKCU\Software\Microsoft\Windows\CurrentVersion\Run。
-/// 用用户级注册表项（管理员进程可写当前用户的项），不碰系统级配置，可随时回滚。
+/// 开机自启：用任务计划程序创建“登录时触发 + 最高权限运行”的任务。
+/// 程序 manifest 要求管理员权限，旧的 HKCU Run 项开机时会被 UAC 拦截（弹窗不点就不启动），
+/// 计划任务以最高权限运行可绕过该问题，实现真正的无人值守自启。
+/// 仍清理旧 Run 项，兼容从旧版本升级上来的用户。
 /// </summary>
 public static class AutostartService
 {
-    private const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-    private const string EntryName = "PerDesktopIcons";
+    private const string TaskName = "PerDesktopIcons_AutoStart";
 
-    /// <summary>读取当前自启状态，同时校正无效的旧路径。</summary>
+    private const string LegacyRunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    private const string LegacyEntryName = "PerDesktopIcons";
+
+    /// <summary>读取当前自启状态：计划任务是否存在且指向本程序。</summary>
     public static bool IsEnabled()
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, false);
-            var value = key?.GetValue(EntryName) as string;
-            if (string.IsNullOrWhiteSpace(value))
+            var output = RunSchtasks($"/Query /TN \"{TaskName}\" /FO LIST");
+            if (!output.Success)
             {
                 return false;
             }
-            // 值不是本程序路径则不算启用（避免误报其他软件）
             var exe = GetExePath();
-            return value.Contains(exe, StringComparison.OrdinalIgnoreCase);
+            // 查询输出里应含本程序路径（兼容路径大小写差异）
+            return output.Text.Contains(exe, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
@@ -33,24 +37,35 @@ public static class AutostartService
         }
     }
 
-    /// <summary>开启或关闭自启。</summary>
+    /// <summary>开启或关闭自启。开启时顺带清理旧 Run 项。</summary>
     public static bool SetEnabled(bool enabled)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
-            if (key is null)
-            {
-                return false;
-            }
             if (enabled)
             {
                 var exe = GetExePath();
-                key.SetValue(EntryName, $"\"{exe}\"", RegistryValueKind.String);
+                // /TR 用转义引号包住 exe 路径，避免空格路径被截断
+                var args = $"/Create /TN \"{TaskName}\" /TR \"\\\"{exe}\\\"\" /SC ONLOGON /RL HIGHEST /F";
+                var r = RunSchtasks(args);
+                if (!r.Success)
+                {
+                    AppLogger.Info($"创建自启任务失败：{r.Text.Trim()}");
+                    return false;
+                }
+                RemoveLegacyRunEntry();
+                AppLogger.Info("开机自启已开启（计划任务，登录时最高权限运行）");
             }
             else
             {
-                key.DeleteValue(EntryName, false);
+                var r = RunSchtasks($"/Delete /TN \"{TaskName}\" /F");
+                if (!r.Success && !r.Text.Contains("找不到", StringComparison.Ordinal) &&
+                    !r.Text.Contains("not found", StringComparison.OrdinalIgnoreCase))
+                {
+                    AppLogger.Info($"删除自启任务失败：{r.Text.Trim()}");
+                    return false;
+                }
+                AppLogger.Info("开机自启已关闭");
             }
             return true;
         }
@@ -61,9 +76,68 @@ public static class AutostartService
         }
     }
 
+    /// <summary>
+    /// 迁移旧版 Run 项：若存在旧 Run 项但没有计划任务，则创建任务并删除旧项。
+    /// 在程序启动时调用，让用户无感升级。
+    /// </summary>
+    public static void MigrateLegacyRunEntry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(LegacyRunKey, false);
+            var value = key?.GetValue(LegacyEntryName) as string;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return;
+            }
+            var exe = GetExePath();
+            // 旧项指向本程序才迁移，避免误处理其他软件
+            if (!value.Contains(exe, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            AppLogger.Info("检测到旧版 Run 项自启，迁移到计划任务");
+            SetEnabled(true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"迁移旧自启项失败：{ex.Message}");
+        }
+    }
+
+    private static void RemoveLegacyRunEntry()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(LegacyRunKey, true);
+            key?.DeleteValue(LegacyEntryName, false);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"清理旧 Run 项失败：{ex.Message}");
+        }
+    }
+
     private static string GetExePath()
     {
         // Environment.ProcessPath 是 .NET 6+ 官方 API，返回当前进程 exe 路径
         return Environment.ProcessPath ?? "PerDesktopIcons.exe";
+    }
+
+    private static (bool Success, string Text) RunSchtasks(string arguments)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "schtasks.exe",
+            Arguments = arguments,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 schtasks.exe");
+        var output = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        return (proc.ExitCode == 0, output);
     }
 }
