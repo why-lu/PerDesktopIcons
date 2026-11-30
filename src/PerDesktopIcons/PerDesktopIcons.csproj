@@ -8,12 +8,16 @@
     <RootNamespace>PerDesktopIcons</RootNamespace>
     <AssemblyName>PerDesktopIcons</AssemblyName>
     <!-- 程序版本：更新检测用它判断是否有新版本；发版时只改这里。 -->
-    <Version>1.0.8</Version>
-    <AssemblyVersion>1.0.8.0</AssemblyVersion>
-    <FileVersion>1.0.8.0</FileVersion>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- 自包含 WinUI：把 Windows App SDK Framework 的原生 DLL（如 Microsoft.UI.Xaml.dll）
+         直接放到 exe 同目录，不再依赖目标电脑预先安装 Windows App Runtime。
+         发布时需用 dotnet publish 指定 win-x64 并开启 .NET 自包含，才能真正绿色可拷。 -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
