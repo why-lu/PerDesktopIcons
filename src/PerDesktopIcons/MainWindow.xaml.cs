@@ -65,6 +65,8 @@ public sealed partial class MainWindow : Window
 
         // 顶部显示当前版本；启动时后台静默检查一次更新（失败静默，不影响主程序）
         VersionText.Text = $"版本 v{UpdateService.CurrentVersion}";
+        // Bing 缓存路径跟随程序所在盘，动态显示实际位置（避免写死 D 盘误导用户）
+        BingCacheHintText.Text = $"点列表项设为当前桌面壁纸（图片存到 {AppPaths.BingWallpapers}）";
         _ = CheckUpdateAsync(silent: true);
     }
 

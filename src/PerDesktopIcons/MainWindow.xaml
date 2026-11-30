@@ -337,7 +337,7 @@
                             <StackPanel Spacing="8">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Button x:Name="BingRefreshButton" Content="拉取最近壁纸" Click="BingRefreshButton_Click" />
-                                    <TextBlock Text="点列表项设为当前桌面壁纸（图片存到 D:\PerDesktopIcons\Wallpapers\Bing）"
+                                    <TextBlock x:Name="BingCacheHintText" Text="点列表项设为当前桌面壁纸"
                                                FontSize="11" TextWrapping="Wrap"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                                 </StackPanel>

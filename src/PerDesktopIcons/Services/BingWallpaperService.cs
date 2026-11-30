@@ -11,12 +11,12 @@ public static class BingWallpaperService
 {
     private static readonly HttpClient Http = CreateClient();
 
-    /// <summary>Bing 壁纸本地缓存目录（D 盘，避免占 C 盘）。</summary>
+    /// <summary>Bing 壁纸本地缓存目录（跟随 exe 所在盘，装到哪盘都能用）。</summary>
     public static string CacheDirectory
     {
         get
         {
-            var dir = Path.Combine(Path.GetPathRoot(AppContext.BaseDirectory) ?? "D:\\", "PerDesktopIcons", "Wallpapers", "Bing");
+            var dir = AppPaths.BingWallpapers;
             Directory.CreateDirectory(dir);
             return dir;
         }

@@ -11,7 +11,7 @@ namespace PerDesktopIcons.Services;
 /// <summary>
 /// 检查 GitHub Releases 更新，并把 zip 下载、解压成待安装目录；
 /// 真正的替换由生成的 .cmd 脚本在程序退出后执行（替换正在运行的 exe 必须靠外部进程）。
-/// 所有下载/暂存都在 D:\PerDesktopIcons\Update，不占 C 盘。
+/// 所有下载/暂存都在程序所在盘的 PerDesktopIcons\Update 下，装到任何盘的电脑都能用。
 /// </summary>
 public sealed class UpdateService : IDisposable
 {
@@ -20,7 +20,7 @@ public sealed class UpdateService : IDisposable
     private const string AssetName = "PerDesktopIcons-Win11-x64.zip";
     private const string ExeName = "PerDesktopIcons.exe";
 
-    private static readonly string UpdateRoot = @"D:\PerDesktopIcons\Update";
+    private static readonly string UpdateRoot = AppPaths.Update;
     private static readonly string DownloadDir = Path.Combine(UpdateRoot, "download");
     private static readonly string StagingDir = Path.Combine(UpdateRoot, "staging");
     private static readonly string ScriptPath = Path.Combine(UpdateRoot, "apply_update.cmd");

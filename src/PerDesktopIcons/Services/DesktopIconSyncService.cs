@@ -9,7 +9,9 @@ namespace PerDesktopIcons.Services;
 /// </summary>
 public sealed class DesktopIconSyncService : IDisposable
 {
-    private static readonly string StoreRoot = @"D:\PerDesktopIcons\DesktopIcons";
+    // 数据目录跟随 exe 所在盘，不再写死 D 盘（没有 D 盘的电脑也能运行）。
+    // 本机 exe 在 D 盘时仍是 D:\PerDesktopIcons\DesktopIcons，现有图标数据位置不变。
+    private static readonly string StoreRoot = AppPaths.DesktopIcons;
     private const string PublicSuffix = "（公共）";
 
     private readonly ConfigService _config;
@@ -42,7 +44,7 @@ public sealed class DesktopIconSyncService : IDisposable
             set => Source = value == "Public" ? DesktopSource.Public : DesktopSource.User;
         }
     }
-    private static readonly string UndoRoot = @"D:\PerDesktopIcons\Undo";
+    private static readonly string UndoRoot = AppPaths.Undo;
     private readonly List<UndoEntry> _undoStack = new();
     private readonly SessionJournal _journal;
     private readonly string _undoFilePath;
