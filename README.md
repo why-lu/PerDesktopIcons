@@ -135,6 +135,5 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 | Microsoft.WindowsAppSDK | MIT | WinUI 3 运行时与控件（已随程序打包） |
 | Microsoft.Windows.SDK.BuildTools | MIT | Windows SDK 编译工具 |
 | Slions.VirtualDesktop | MIT | 虚拟桌面枚举/切换/事件 |
-| Dexpot | 专有软件（仅功能参考） | 未使用其代码 |
 
 本项目源码采用 [MIT 许可证](LICENSE)。
