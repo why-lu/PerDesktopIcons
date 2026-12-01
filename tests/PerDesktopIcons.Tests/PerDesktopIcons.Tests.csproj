@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="../../src/PerDesktopIcons/Models/IconLayoutMath.cs" Link="IconLayoutMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconSyncMath.cs" Link="IconSyncMath.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Models/LogUploadMath.cs" Link="LogUploadMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/UpdateInfo.cs" Link="UpdateInfo.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/WallpaperSourceMath.cs" Link="WallpaperSourceMath.cs" />
   </ItemGroup>
