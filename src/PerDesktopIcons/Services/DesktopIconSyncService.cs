@@ -54,6 +54,14 @@ public sealed class DesktopIconSyncService : IDisposable
     private FileSystemWatcher? _userWatcher;
     private FileSystemWatcher? _publicWatcher;
 
+    /// <summary>
+    /// 切换桌面时因文件被其它程序占用（如 WPS 打开的 docx）而未能移出桌面的图标。
+    /// 这些文件实体仍留在桌面，但不是新桌面的图标，对账时必须跳过，否则会被误判为
+    /// "新出现的图标"登记到新桌面，表现为同一文件被复制到每个桌面。
+    /// key 为文件名，value 为它本应归属的桌面 key，便于占用解除后归位。
+    /// </summary>
+    private readonly Dictionary<string, string> _blockedByLock = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>图标清单发生变化（纳入新图标或清理已删除图标）时通知设置窗口刷新。</summary>
     public event Action? IconsChanged;
 
@@ -332,9 +340,65 @@ public sealed class DesktopIconSyncService : IDisposable
                 return;
             }
         }
+        ReleaseBlockedFiles();
         ReconcileDesktopFiles();
         CapturePositionsIfChanged();
         CaptureVirtualItemPositions();
+    }
+
+    /// <summary>
+    /// 处理切换时被占用而没能搬走的文件。占用解除后（例如用户关掉 WPS），
+    /// 把它搬回真正归属桌面的分组文件夹，让它从当前桌面消失；若当前桌面就是
+    /// 它的归属桌面，则它本就该显示，只清除标记。仍被占用则保留标记下次再试。
+    /// </summary>
+    private void ReleaseBlockedFiles()
+    {
+        if (_disposed || _switching || _movingFiles || _blockedByLock.Count == 0)
+        {
+            return;
+        }
+        lock (_sync)
+        {
+            var released = new List<string>();
+            foreach (var (name, ownerKey) in _blockedByLock)
+            {
+                // 归属桌面就是当前桌面：文件本应显示在桌面，无需搬移。
+                if (string.Equals(ownerKey, _currentKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    released.Add(name);
+                    continue;
+                }
+                // 找一个来源（用户桌面或公共桌面）里实际存在的文件。
+                var source = File.Exists(Path.Combine(UserDesktop, name)) ? DesktopSource.User
+                           : File.Exists(Path.Combine(PublicDesktop, name)) ? DesktopSource.Public
+                           : (DesktopSource?)null;
+                if (source is null)
+                {
+                    // 文件已被用户删除，标记失效。
+                    released.Add(name);
+                    continue;
+                }
+                var realDesktop = source == DesktopSource.User ? UserDesktop : PublicDesktop;
+                var src = Path.Combine(realDesktop, name);
+                var dst = Path.Combine(FolderFor(ownerKey, source.Value), name);
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                    if (File.Exists(dst)) File.Delete(dst);
+                    File.Move(src, dst); // 仍被占用会抛异常，保留标记下次再试
+                    released.Add(name);
+                    AppLogger.Info($"占用解除，文件已归位：{name} -> {ownerKey[..8]}");
+                }
+                catch
+                {
+                    // 还在使用中，下次定时再试。
+                }
+            }
+            foreach (var name in released)
+            {
+                _blockedByLock.Remove(name);
+            }
+        }
     }
 
     /// <summary>
@@ -459,9 +523,24 @@ public sealed class DesktopIconSyncService : IDisposable
         var added = false;
         foreach (var name in ScanDesktop(directory))
         {
-            if (ownKnown.Contains(name) || otherKnown.Contains(name))
+            string? blockedOwner = null;
+            lock (_sync)
             {
-                continue; // 另一来源已有同名图标：桌面不允许重名，跳过
+                if (_blockedByLock.TryGetValue(name, out var owner))
+                {
+                    blockedOwner = owner;
+                }
+            }
+            if (!IconSyncMath.ShouldAdoptAsNewIcon(
+                    name,
+                    ownKnown.Contains(name) || otherKnown.Contains(name),
+                    blockedOwner is not null))
+            {
+                if (blockedOwner is not null)
+                {
+                    AppLogger.Info($"跳过被占用暂留文件：{name}（归属 {blockedOwner[..8]}）");
+                }
+                continue; // 已登记 / 被占用暂留，都不纳入
             }
             ownKnown.Add(name);
             otherKnown.Add(name);
@@ -729,6 +808,12 @@ public sealed class DesktopIconSyncService : IDisposable
                 catch (Exception ex)
                 {
                     AppLogger.Info($"移出桌面图标 {name} 失败：{ex.Message}");
+                    // 文件被占用，实体仍留在桌面。记下它本应归属的桌面，
+                    // 让对账逻辑跳过它，避免被重复登记到其它桌面。
+                    lock (_sync)
+                    {
+                        _blockedByLock[name] = key;
+                    }
                 }
             }
         }

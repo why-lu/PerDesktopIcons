@@ -35,6 +35,33 @@ public static class IconSyncMath
         return missing;
     }
 
+    /// <summary>
+    /// 判断桌面上扫描到的一个文件是否应作为"新图标"纳入当前桌面。
+    /// 场景：切换桌面时若文件被其它程序占用（如 WPS 打开的 docx）而没能搬走，
+    /// 它会残留在桌面上；对账时不能把它误判为新图标登记到当前桌面，
+    /// 否则同一文件会被重复登记到多个桌面，表现为"被复制到每个桌面"。
+    /// </summary>
+    /// <param name="name">扫描到的文件名。</param>
+    /// <param name="alreadyKnown">当前桌面（或另一来源）清单里是否已有此名字。</param>
+    /// <param name="isBlockedByLock">该文件是否因被占用而暂留桌面、等待归位。</param>
+    /// <returns>true 表示应作为新图标纳入。</returns>
+    public static bool ShouldAdoptAsNewIcon(string name, bool alreadyKnown, bool isBlockedByLock)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+        if (alreadyKnown)
+        {
+            return false; // 清单里已有，不重复纳入
+        }
+        if (isBlockedByLock)
+        {
+            return false; // 被占用暂留的文件属于别的桌面
+        }
+        return true;
+    }
+
     /// <summary>物理扫描得到的一个图标候选位置。</summary>
     public sealed record IconCandidate(string Name, bool IsPublic, string DesktopLabel, string SourcePath);
 

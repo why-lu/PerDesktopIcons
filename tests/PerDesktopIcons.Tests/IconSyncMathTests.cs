@@ -194,4 +194,33 @@ public sealed class IconSyncMathTests
     {
         Assert.Empty(IconSyncMath.SelectUndoBatchIndexes(Array.Empty<string?>()));
     }
+
+    [Fact]
+    public void ShouldAdoptAsNewIcon_NormalNewFile_Adopts()
+    {
+        // 用户新放到桌面的文件：未登记、未被占用，应正常纳入
+        Assert.True(IconSyncMath.ShouldAdoptAsNewIcon("新建文件.docx", false, false));
+    }
+
+    [Fact]
+    public void ShouldAdoptAsNewIcon_BlockedByLock_Skips()
+    {
+        // 回归测试：WPS 等程序占用文件导致切换时没能搬走，
+        // 对账时不能把它当作新图标纳入当前桌面（否则同一文件被登记到多个桌面）
+        Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("实验报告模板.docx", false, true));
+    }
+
+    [Fact]
+    public void ShouldAdoptAsNewIcon_AlreadyKnown_Skips()
+    {
+        // 清单里已有的图标不重复纳入
+        Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("已有图标.lnk", true, false));
+    }
+
+    [Fact]
+    public void ShouldAdoptAsNewIcon_BlankName_Skips()
+    {
+        Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("", false, false));
+        Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("   ", false, false));
+    }
 }
