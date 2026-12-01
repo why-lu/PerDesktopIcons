@@ -4,7 +4,7 @@
 
 让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**——切换桌面时图标自动更换，位置与顺序保持不变。类似 Dexpot 的"每桌面不同图标"功能。
 
-- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署，**v2.0.0 起为完全自包含版**
+- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged，即不用 MSIX 安装），**v2.0.0 起为完全自包含版**（运行时随程序携带，两者不冲突）
 - 图标模式：**原生桌面图标**——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动
 - 位置还原：Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原坐标，批量提交 + 回读校验
 - 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测
@@ -123,9 +123,9 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 
 - Windows 未公开虚拟桌面管理 API；枚举/切换依赖内部 COM，系统大版本更新后可能需要升级 `Slions.VirtualDesktop`
 - 不自动创建/删除系统虚拟桌面，只接管已存在的桌面
-- 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；壁纸切换最多约 5 秒生效
+- 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；系统壁纸切换时立即生效，WE/Lively 壁纸经外部 CLI 同步可能有短暂延迟
 - 公共桌面需要管理员权限，因此 MSIX 打包不可行（MSIX 应用不能提权）
-- 设置窗口打开时的强制同步会等待桌面切换完成（约 1 秒）
+- 在设置窗口里点选桌面切换后，界面会分两次刷新（约 0.9 秒和 5 秒）以等待图标搬移完成，期间列表可能短暂滞后于实际桌面
 - 自包含版体积较大（约 121 MB），每次更新都会携带完整运行时
 
 ## 第三方依赖与许可证
