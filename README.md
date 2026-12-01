@@ -8,7 +8,6 @@
 - 图标模式：**原生桌面图标**——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动
 - 位置还原：Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原坐标，批量提交 + 回读校验
 - 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测
-- Dexpot 是闭源软件，本项目**只参考其功能行为**，不包含也不复制其任何代码
 
 > **风险提示**：项目依赖 Windows 未公开的虚拟桌面 COM 接口。系统大版本更新后可能失效，届时需升级依赖库。使用前请阅读下方"备份与回滚"。
 
