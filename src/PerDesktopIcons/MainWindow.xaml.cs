@@ -902,69 +902,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ---------------------------------------------------------------- 上传日志
-
-    /// <summary>
-    /// 手动上传日志：先展示脱敏后的内容让用户确认，确认后匿名上传到临时网盘，
-    /// 成功给链接可复制。全程不修改本地日志文件。
-    /// </summary>
-    private async void UploadLogButton_Click(object sender, RoutedEventArgs e)
-    {
-        UploadLogButton.IsEnabled = false;
-        try
-        {
-            using var service = new LogUploadService();
-            var preview = service.PreparePreview();
-            UploadPreviewText.Text = string.IsNullOrWhiteSpace(preview)
-                ? "（没有可上传的日志内容）"
-                : preview;
-
-            UploadConfirmDialog.XamlRoot = RootGrid.XamlRoot;
-            var confirm = await UploadConfirmDialog.ShowAsync();
-            if (confirm != ContentDialogResult.Primary)
-            {
-                return; // 用户取消，不上传
-            }
-
-            ShowStatus("正在上传日志…");
-            string link;
-            try
-            {
-                link = await service.UploadAsync(preview);
-                UploadResultMessage.Text = "上传成功。72 小时后自动删除。请把下面的链接发给开发者：";
-                UploadResultLink.Text = link;
-                UploadResultDialog.PrimaryButtonText = "复制链接";
-                AppLogger.Info($"用户上传了日志：{link}");
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Info($"上传日志失败：{ex.Message}");
-                UploadResultMessage.Text = $"上传失败：{ex.Message}\n\n本地日志已保留，可稍后重试。";
-                UploadResultLink.Text = string.Empty;
-                UploadResultDialog.PrimaryButtonText = string.Empty; // 失败时没有可复制的链接
-            }
-
-            UploadResultDialog.XamlRoot = RootGrid.XamlRoot;
-            var result = await UploadResultDialog.ShowAsync();
-            if (result == ContentDialogResult.Primary && !string.IsNullOrEmpty(UploadResultLink.Text))
-            {
-                var package = new DataPackage();
-                package.SetText(UploadResultLink.Text);
-                Clipboard.SetContent(package);
-                ShowStatus("链接已复制到剪贴板");
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"上传日志流程异常：{ex.Message}");
-            ShowStatus($"上传日志出错：{ex.Message}");
-        }
-        finally
-        {
-            UploadLogButton.IsEnabled = true;
-        }
-    }
-
     // ---------------------------------------------------------------- 更新
 
     private void CheckUpdateButton_Click(object sender, RoutedEventArgs e) => _ = CheckUpdateAsync(silent: false);

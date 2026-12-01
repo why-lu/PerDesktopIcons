@@ -34,8 +34,6 @@
                         Padding="10,2" FontSize="12" />
                 <Button x:Name="InstallUpdateButton" Content="下载并安装" Click="InstallUpdateButton_Click"
                         Padding="10,2" FontSize="12" IsEnabled="False" />
-                <Button x:Name="UploadLogButton" Content="上传日志" Click="UploadLogButton_Click"
-                        Padding="10,2" FontSize="12" />
             </StackPanel>
             <ProgressBar x:Name="UpdateProgressBar" Height="3" Minimum="0" Maximum="100" Value="0"
                          IsIndeterminate="False" Visibility="Collapsed" />
@@ -379,30 +377,5 @@
         <TextBlock x:Name="ActionStatusText" Grid.Row="2" Text="" FontSize="12"
                    Margin="0,8,0,0" MinHeight="16" TextWrapping="Wrap"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-
-        <!-- 上传日志：确认弹窗（展示脱敏后的内容，用户确认才上传） -->
-        <ContentDialog x:Name="UploadConfirmDialog" Title="上传日志到临时网盘"
-                       PrimaryButtonText="确认上传" CloseButtonText="取消"
-                       DefaultButton="Close" MaxWidth="760">
-            <StackPanel Spacing="10">
-                <TextBlock TextWrapping="Wrap" FontSize="13">
-                    将把运行日志匿名上传到第三方临时网盘（72 小时后自动删除），用于排查问题。
-                    用户目录已脱敏，但图标文件名会保留（排查必需）。请确认下方内容后再上传。
-                </TextBlock>
-                <ScrollViewer Height="320" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Auto">
-                    <TextBox x:Name="UploadPreviewText" IsReadOnly="True" TextWrapping="NoWrap"
-                             FontFamily="Consolas" FontSize="11" AcceptsReturn="True" />
-                </ScrollViewer>
-            </StackPanel>
-        </ContentDialog>
-
-        <!-- 上传日志：结果弹窗（成功显示链接+复制；失败显示错误） -->
-        <ContentDialog x:Name="UploadResultDialog" Title="上传结果"
-                       PrimaryButtonText="复制链接" CloseButtonText="关闭" MaxWidth="620">
-            <StackPanel Spacing="10">
-                <TextBlock x:Name="UploadResultMessage" TextWrapping="Wrap" FontSize="13" />
-                <TextBox x:Name="UploadResultLink" IsReadOnly="True" TextWrapping="Wrap" FontSize="12" />
-            </StackPanel>
-        </ContentDialog>
     </Grid>
 </Window>
