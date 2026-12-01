@@ -4,7 +4,7 @@
 
 让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**——切换桌面时图标自动更换，位置与顺序保持不变。类似 Dexpot 的"每桌面不同图标"功能。
 
-- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署
+- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged）部署，**v2.0.0 起为完全自包含版**
 - 图标模式：**原生桌面图标**——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动
 - 位置还原：Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原坐标，批量提交 + 回读校验
 - 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测
@@ -21,22 +21,29 @@
 - [x] 拖入/新建文件到桌面自动归入当前桌面（文件系统监听 + 定时兜底）
 - [x] 图标库：按"物理文件是否还在"汇总所有桌面的图标（真实桌面 + 各桌面分组文件夹），显示真实文件图标，多选批量加入当前桌面
 - [x] 跨桌面搬移：在"桌面管理"列表或"图标库"里选中图标，选目标桌面即可移过去（从其它桌面移除，只保留在目标桌面）
-- [x] 更新检测：启动时后台检查 GitHub Releases，设置窗口顶部显示版本与"检查更新/下载并安装"按钮；安装前自动备份，失败自动回滚，全程在 D 盘暂存
-- [x] 误删撤销："撤销删除"按钮或 Ctrl+Z（备份到 `D:\PerDesktopIcons\Undo`，重启后仍可撤销，7 天自动清理）
+- [x] 搜索框：两个图标列表都支持输入即过滤（名称/文件名/来源/所属桌面），不影响删除、移动等批量操作
+- [x] 误删撤销："撤销删除"按钮或 Ctrl+Z，一次批量删除整批还原（备份在程序所在盘的 `PerDesktopIcons\Undo`，重启后仍可撤销，7 天自动清理）
+- [x] 更新检测：启动时后台检查 GitHub Releases，设置窗口顶部显示版本与"检查更新/下载并安装"按钮；安装前自动备份，失败自动回滚，全程在程序所在盘的 `PerDesktopIcons\Update` 暂存
 - [x] 设置窗口多选删除、上移/下移排版、开机自启开关、托盘快速切桌面、运行日志开关
+- [x] 界面细节：工具栏按操作性质分组、删除按钮警示色、底部操作反馈状态条、列表空状态引导
 
 **每桌面壁纸**
-- [x] 每个虚拟桌面可设不同壁纸（自选自选图片或系统自带壁纸，带缩略图），切换时自动换
+- [x] 每个虚拟桌面可设不同壁纸（自选图片或系统自带壁纸，带缩略图），切换时自动换
 - [x] Wallpaper Engine 集成：检测安装状态、WE 壁纸库带缩略图、按桌面绑定 WE 壁纸、切换时通过官方 CLI 同步
+- [x] Lively Wallpaper 集成：检测安装状态、壁纸库带缩略图、按桌面绑定、切换时通过官方 CLI 同步
+- [x] Bing 每日壁纸：拉取最近壁纸并缓存到本地，点选设为当前桌面壁纸（无需 API key）
+- [x] 壁纸页手风琴分区：系统壁纸 / WE / Lively / Bing / 使用说明可分别展开折叠
 - [x] 程序退出时自动恢复原壁纸，不留痕迹
 
 **其他**
 - [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
-- [x] 核心布局逻辑单元测试（16 个用例）
+- [x] 核心布局逻辑单元测试（67 个用例）
 
 ## 下载（推荐）
 
-从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Win11-x64.zip`，解压后运行 `PerDesktopIcons.exe` 即可——**无需安装 .NET 或任何依赖**。
+从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Win11-x64.zip`，解压后运行 `PerDesktopIcons.exe` 即可。
+
+**v2.0.0 起为完全自包含版**：包内已包含 .NET 运行时和 WinUI 3 运行时（`Microsoft.UI.Xaml.dll` 等），**无需安装 .NET、无需安装 Windows App Runtime、无需任何开发工具**，可解压到任意盘的任意目录直接运行，也能整个目录拷到别的电脑用。
 
 启动时会弹 UAC，请点是（需管理员权限管理公共桌面图标）。
 
@@ -49,21 +56,33 @@
 | Windows 11 23H2（build 22631） | ✅ 库有配置，未实机验证 |
 | Windows 11 22H2（build 22621） | ✅ 库有配置，未实机验证 |
 | Windows 11 21H2（build 22000） | ⚠️ 库有配置，未实机验证 |
-| Windows 10 | ❌ 不支持（已停止支持，功能残缺） |
+| Windows 10 20H1+（build 19041+） | ⚠️ 依赖库声明支持，但本项目未正式验证 |
 
-**一份二进制覆盖全部 Win11 版本**：项目用 `net8.0-windows10.0.19041.0` 基线编译，Windows App SDK 1.8 最低支持 Win10 1809；`Slions.VirtualDesktop` 在运行时按系统 build 探测虚拟桌面 COM 接口。
+**一份二进制覆盖全部 Win11 版本**：项目用 `net8.0-windows10.0.19041.0` 基线编译，`Slions.VirtualDesktop` 在运行时按系统 build 探测虚拟桌面 COM 接口。
 
 > ⚠️ **重要**：虚拟桌面管理依赖 Windows **未公开** COM 接口，其 IID/vtable 随 build 变化。历史上多次出现系统小更新后接口变动导致第三方工具失效的情况。程序启动时会自动探测，若当前 build 不受支持，设置页顶部会明确提示"虚拟桌面不可用"——此时图标/壁纸切换功能无法工作。遇到这种情况请更新 `Slions.VirtualDesktop` 依赖或提 issue。
 
 ## 安装与运行
 
-**环境要求**
-- Windows 11 64 位（全版本，见上表）
+**运行要求**
+- Windows 11 64 位（全版本，见上表）；Win10 20H1+ 理论上可用但未验证
+- 管理员权限（UAC 弹窗请点"是"）
+- **无需安装任何依赖**（v2.0.0 起）
+
+**构建要求（仅开发时需要）**
 - .NET SDK 8 或更高（项目 TFM 为 net8.0-windows10.0.19041.0）
 - Windows 11 SDK 10.0.19041+（或调整 csproj 的 TargetFramework）
 - Visual Studio 2026/2022（可选，命令行也行）
 
 **构建**
+
+发布自包含版本（与 Release 包一致）：
+```bash
+dotnet publish src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --self-contained true -o <输出目录>
+```
+> csproj 已设置 `WindowsAppSDKSelfContained=true`，发布时会自动把 WinUI 原生运行时一起打进输出目录。
+
+开发调试构建：
 ```bash
 dotnet restore src/PerDesktopIcons/PerDesktopIcons.csproj
 dotnet build  src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug
@@ -88,14 +107,16 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 
 程序退出时会把初始桌面图标恢复回去；误删可通过 Ctrl+Z 撤销（一次批量删除一次全还原）。若程序被强制结束，下次启动会根据会话日志自动归位图标。
 
-设置窗口顶部可检查并安装更新：点击"下载并安装"后，新版下载到 `D:\PerDesktopIcons\Update`，程序退出后由外部脚本**先备份整个程序目录**再替换；任何一步失败都会自动从备份回滚并重启旧版，更新日志在 `D:\PerDesktopIcons\Update\update.log`。检测依赖 GitHub API，网络不通时静默跳过，不影响主程序。
+**数据目录**：程序的所有运行时数据都放在**exe 所在盘**的 `PerDesktopIcons` 文件夹下（例如 exe 在 D 盘就是 `D:\PerDesktopIcons`，在 C 盘就是 `C:\PerDesktopIcons`），换电脑、换盘符都能用。
+
+设置窗口顶部可检查并安装更新：点击"下载并安装"后，新版下载到上述数据目录的 `Update` 子目录，程序退出后由外部脚本**先备份整个程序目录**再替换；任何一步失败都会自动从备份回滚并重启旧版，更新日志在 `<数据目录>\Update\update.log`。检测依赖 GitHub API，网络不通时静默跳过，不影响主程序。
 
 ## 工作原理
 
-1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到 `D:\PerDesktopIcons\DesktopIcons\<桌面GUID>\User|Public\`
+1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到 `<数据目录>\DesktopIcons\<桌面GUID>\User|Public\`
 2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件；管理员进程收不到通知时用 5 秒轮询兜底
 3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置；因 Explorer 会异步重排，设置后回读校验并重试到连续两轮无差异
-4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper`
+4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper`，Lively 用其 CLI
 5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
 
 ## 已知限制
@@ -105,12 +126,13 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 - 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；壁纸切换最多约 5 秒生效
 - 公共桌面需要管理员权限，因此 MSIX 打包不可行（MSIX 应用不能提权）
 - 设置窗口打开时的强制同步会等待桌面切换完成（约 1 秒）
+- 自包含版体积较大（约 121 MB），每次更新都会携带完整运行时
 
 ## 第三方依赖与许可证
 
 | 依赖 | 许可证 | 用途 |
 | --- | --- | --- |
-| Microsoft.WindowsAppSDK | MIT | WinUI 3 运行时与控件 |
+| Microsoft.WindowsAppSDK | MIT | WinUI 3 运行时与控件（已随程序打包） |
 | Microsoft.Windows.SDK.BuildTools | MIT | Windows SDK 编译工具 |
 | Slions.VirtualDesktop | MIT | 虚拟桌面枚举/切换/事件 |
 | Dexpot | 专有软件（仅功能参考） | 未使用其代码 |
