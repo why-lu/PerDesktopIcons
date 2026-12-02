@@ -100,12 +100,8 @@ public sealed class DynamicIslandService : IDisposable
         return await InstallAsync(target, progress);
     }
 
-    /// <summary>
-    /// 启动安装包静默安装（Inno Setup 的 /VERYSILENT），等安装进程退出后自动打开 WinIslands。
-    /// 等待有 5 分钟上限，避免安装包卡住时界面永久等待。
-    /// </summary>
-    private static async Task<string> InstallAsync(string path, Action<string>? progress,
-        CancellationToken ct = default)
+    /// <summary>启动安装包静默安装（Inno Setup 的 /VERYSILENT）。</summary>
+    private static Task<string> InstallAsync(string path, Action<string>? progress)
     {
         progress?.Invoke("正在安装（可能弹 UAC，请点是）…");
         var psi = new ProcessStartInfo(path)
@@ -118,57 +114,9 @@ public sealed class DynamicIslandService : IDisposable
         {
             throw new IOException("无法启动安装包");
         }
+        // 不阻塞等待：Inno Setup 静默安装完会自行退出，用户可在托盘看到 WinIslands。
         AppLogger.Info($"已启动 WinIslands 安装包：{path}");
-
-        // 等安装进程退出（Inno Setup 静默安装完成后会自行结束）。
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromMinutes(5));
-        try
-        {
-            await proc.WaitForExitAsync(timeoutCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            AppLogger.Info("等待安装超时，仍尝试打开 WinIslands");
-        }
-
-        // 安装完自动打开（用户要求"下完自动打开"）。找不到 exe 也不报错，
-        // 因为 WinIslands 通常自带开机自启，且用户可手动从开始菜单打开。
-        var exe = FindInstalledExe();
-        if (exe is not null)
-        {
-            try
-            {
-                progress?.Invoke("安装完成，正在打开 WinIslands…");
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
-                AppLogger.Info($"已自动打开 WinIslands：{exe}");
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Info($"自动打开 WinIslands 失败（已忽略）：{ex.Message}");
-            }
-        }
-        else
-        {
-            AppLogger.Info("未找到 WinIslands.exe，跳过自动打开");
-        }
-        return path;
-    }
-
-    /// <summary>在常见安装位置查找 WinIslands.exe。</summary>
-    private static string? FindInstalledExe()
-    {
-        var candidates = new List<string>();
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        candidates.Add(Path.Combine(local, "Programs", "WinIslands", "WinIslands.exe"));
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        candidates.Add(Path.Combine(pf, "WinIslands", "WinIslands.exe"));
-        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        if (!string.IsNullOrEmpty(pf86))
-        {
-            candidates.Add(Path.Combine(pf86, "WinIslands", "WinIslands.exe"));
-        }
-        return candidates.FirstOrDefault(File.Exists);
+        return Task.FromResult(path);
     }
 
     /// <summary>查询最新 Release 的 Windows 安装包地址，带 3 次重试。</summary>
