@@ -67,30 +67,42 @@ public sealed class DynamicIslandService : IDisposable
 
     /// <summary>
     /// 从 GitHub Release 取最新 Windows 安装包地址，下载到数据目录并静默安装。
-    /// 针对国内网络：查询与下载都自动重试 3 次，下载超时放宽到 10 分钟
-    /// （安装包约 129MB），并支持断点续传式校验（已完整下载过则跳过）。
     /// 返回安装包的完整路径，供 UI 显示结果。任何失败都抛异常给 UI 展示。
     /// </summary>
     public async Task<string> DownloadAndInstallAsync(Action<string>? progress = null,
         CancellationToken ct = default)
     {
-        // 下载 129MB 需要几分钟，且国内访问 GitHub 波动大，必须用独立的长超时客户端。
-        using var net = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-        net.DefaultRequestHeaders.Add("User-Agent", "PerDesktopIcons-DynamicIsland/1.0");
-
-        var (url, fileName, expectedSize) = await GetReleaseAssetAsync(net, progress, ct);
+        progress?.Invoke("查询最新版本…");
+        using var api = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        api.DefaultRequestHeaders.Add("User-Agent", "PerDesktopIcons-DynamicIsland/1.0");
+        var json = await api.GetStringAsync(
+            $"https://api.github.com/repos/{WinIslandsRepo}/releases/latest", ct);
+        using var doc = JsonDocument.Parse(json);
+        string? url = null, fileName = null;
+        foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
+        {
+            var name = a.GetProperty("name").GetString() ?? string.Empty;
+            if (name.StartsWith(AssetName, StringComparison.OrdinalIgnoreCase) &&
+                name.EndsWith("-for-Windows.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                url = a.GetProperty("browser_download_url").GetString();
+                fileName = name;
+                break;
+            }
+        }
+        if (url is null || fileName is null)
+        {
+            throw new IOException("未找到 WinIslands 的 Windows 安装包");
+        }
 
         Directory.CreateDirectory(DownloadDir);
         var target = Path.Combine(DownloadDir, fileName);
-
-        // 已下载过且大小一致：直接复用，不重复下载。
-        if (!File.Exists(target) || new FileInfo(target).Length != expectedSize)
+        progress?.Invoke($"正在下载 {fileName}…");
+        using (var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct))
         {
-            await DownloadWithRetryAsync(net, url, target, expectedSize, progress, ct);
-        }
-        else
-        {
-            progress?.Invoke("安装包已存在，直接安装…");
+            resp.EnsureSuccessStatusCode();
+            using var fs = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+            await resp.Content.CopyToAsync(fs, ct);
         }
 
         progress?.Invoke("正在安装（可能弹 UAC，请点是）…");
@@ -107,85 +119,6 @@ public sealed class DynamicIslandService : IDisposable
         // 不阻塞等待：Inno Setup 静默安装完会自行退出，用户可在托盘看到 WinIslands。
         AppLogger.Info($"已启动 WinIslands 安装包：{target}");
         return target;
-    }
-
-    /// <summary>查询最新 Release 的 Windows 安装包地址，带 3 次重试。</summary>
-    private async Task<(string Url, string FileName, long Size)> GetReleaseAssetAsync(
-        HttpClient net, Action<string>? progress, CancellationToken ct)
-    {
-        const int max = 3;
-        Exception? last = null;
-        for (var i = 1; i <= max; i++)
-        {
-            try
-            {
-                progress?.Invoke($"查询最新版本（第 {i}/{max} 次）…");
-                var json = await net.GetStringAsync(
-                    $"https://api.github.com/repos/{WinIslandsRepo}/releases/latest", ct);
-                using var doc = JsonDocument.Parse(json);
-                foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
-                {
-                    var name = a.GetProperty("name").GetString() ?? string.Empty;
-                    if (name.StartsWith(AssetName, StringComparison.OrdinalIgnoreCase) &&
-                        name.EndsWith("-for-Windows.exe", StringComparison.OrdinalIgnoreCase))
-                    {
-                        return (a.GetProperty("browser_download_url").GetString() ?? string.Empty,
-                                name, a.GetProperty("size").GetInt64());
-                    }
-                }
-                throw new IOException("未找到 WinIslands 的 Windows 安装包");
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                last = ex;
-                AppLogger.Info($"查询灵动岛版本第 {i} 次失败：{ex.Message}");
-                if (i < max) await Task.Delay(1000 * i, ct); // 退避 1s / 2s
-            }
-        }
-        throw new IOException($"查询版本失败（重试 {max} 次）：{last?.Message}");
-    }
-
-    /// <summary>下载安装包，带 3 次重试与实时进度；每次失败后清掉不完整文件。</summary>
-    private async Task DownloadWithRetryAsync(HttpClient net, string url, string target,
-        long expectedSize, Action<string>? progress, CancellationToken ct)
-    {
-        const int max = 3;
-        Exception? last = null;
-        for (var i = 1; i <= max; i++)
-        {
-            try
-            {
-                progress?.Invoke($"正在下载（第 {i}/{max} 次）…");
-                using var resp = await net.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-                resp.EnsureSuccessStatusCode();
-                using var fs = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-                using var stream = await resp.Content.ReadAsStreamAsync(ct);
-                var buffer = new byte[81920];
-                long total = 0;
-                int read;
-                while ((read = await stream.ReadAsync(buffer, ct)) > 0)
-                {
-                    await fs.WriteAsync(buffer.AsMemory(0, read), ct);
-                    total += read;
-                    var pct = expectedSize > 0 ? (int)(total * 100 / expectedSize) : 0;
-                    progress?.Invoke($"正在下载… {pct}%({total / 1048576}MB / {expectedSize / 1048576}MB)");
-                }
-                if (expectedSize > 0 && total != expectedSize)
-                {
-                    throw new IOException($"下载不完整：{total}/{expectedSize} 字节");
-                }
-                AppLogger.Info($"灵动岛安装包下载完成：{total} 字节");
-                return;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                last = ex;
-                AppLogger.Info($"下载灵动岛第 {i} 次失败：{ex.Message}");
-                try { if (File.Exists(target)) File.Delete(target); } catch { /* 忽略清理失败 */ }
-                if (i < max) await Task.Delay(1000 * i, ct);
-            }
-        }
-        throw new IOException($"下载失败（重试 {max} 次）：{last?.Message}\n请检查网络后重试。");
     }
 
     public void Dispose()
