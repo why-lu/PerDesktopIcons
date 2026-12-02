@@ -74,37 +74,27 @@ public sealed class DynamicIslandService : IDisposable
     public async Task<string> DownloadAndInstallAsync(Action<string>? progress = null,
         CancellationToken ct = default)
     {
-        Directory.CreateDirectory(DownloadDir);
-
-        // 优先用本地已下载的安装包：国内访问 GitHub 常 SSL 失败/超时，
-        // 只要本地有体积合理的 WinIslands 安装包，就直接安装，完全不联网。
-        var local = Directory.GetFiles(DownloadDir, "WinIslands-*-for-Windows.exe")
-            .Where(p => new FileInfo(p).Length > 10L * 1024 * 1024) // >10MB 才视为完整包
-            .OrderByDescending(p => new FileInfo(p).LastWriteTime)
-            .FirstOrDefault();
-        if (local is not null)
-        {
-            progress?.Invoke($"检测到已下载的安装包：{Path.GetFileName(local)}，直接安装…");
-            return await InstallAsync(local, progress);
-        }
-
-        // 本地没有包才联网下载：129MB 需要几分钟，国内访问波动大，
-        // 必须用独立的长超时客户端 + 重试。
+        // 下载 129MB 需要几分钟，且国内访问 GitHub 波动大，必须用独立的长超时客户端。
         using var net = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         net.DefaultRequestHeaders.Add("User-Agent", "PerDesktopIcons-DynamicIsland/1.0");
 
         var (url, fileName, expectedSize) = await GetReleaseAssetAsync(net, progress, ct);
+
+        Directory.CreateDirectory(DownloadDir);
         var target = Path.Combine(DownloadDir, fileName);
-        await DownloadWithRetryAsync(net, url, target, expectedSize, progress, ct);
 
-        return await InstallAsync(target, progress);
-    }
+        // 已下载过且大小一致：直接复用，不重复下载。
+        if (!File.Exists(target) || new FileInfo(target).Length != expectedSize)
+        {
+            await DownloadWithRetryAsync(net, url, target, expectedSize, progress, ct);
+        }
+        else
+        {
+            progress?.Invoke("安装包已存在，直接安装…");
+        }
 
-    /// <summary>启动安装包静默安装（Inno Setup 的 /VERYSILENT）。</summary>
-    private static Task<string> InstallAsync(string path, Action<string>? progress)
-    {
         progress?.Invoke("正在安装（可能弹 UAC，请点是）…");
-        var psi = new ProcessStartInfo(path)
+        var psi = new ProcessStartInfo(target)
         {
             UseShellExecute = true,
             Arguments = "/VERYSILENT /NORESTART",
@@ -115,8 +105,8 @@ public sealed class DynamicIslandService : IDisposable
             throw new IOException("无法启动安装包");
         }
         // 不阻塞等待：Inno Setup 静默安装完会自行退出，用户可在托盘看到 WinIslands。
-        AppLogger.Info($"已启动 WinIslands 安装包：{path}");
-        return Task.FromResult(path);
+        AppLogger.Info($"已启动 WinIslands 安装包：{target}");
+        return target;
     }
 
     /// <summary>查询最新 Release 的 Windows 安装包地址，带 3 次重试。</summary>
