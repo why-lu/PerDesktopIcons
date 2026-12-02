@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private (bool Available, int Count, string Error)? _supportProbe; // 虚拟桌面支持探测结果（缓存）
     private UpdateInfo? _availableUpdate;   // 检查到的新版本（null 表示当前已是最新/未知）
     private readonly DispatcherQueueTimer _statusTimer; // 底部状态条：几秒后自动清空反馈
+    private readonly DynamicIslandService _island = new(); // 灵动岛集成（默认关闭，只推送显示）
 
     public MainWindow()
     {
@@ -60,8 +61,12 @@ public sealed partial class MainWindow : Window
         if (_host.Icons is not null)
         {
             _host.Icons.IconsChanged += OnIconsChanged;
+            _host.Icons.DesktopSwitched += OnDesktopSwitched; // 切桌面时推送到灵动岛
         }
         Closed += OnWindowClosed;
+
+        // 灵动岛集成配置（默认关闭）
+        LoadIslandSettings();
 
         // 顶部显示当前版本；启动时后台静默检查一次更新（失败静默，不影响主程序）
         VersionText.Text = $"版本 v{UpdateService.CurrentVersion}";
@@ -75,7 +80,9 @@ public sealed partial class MainWindow : Window
         if (_host.Icons is not null)
         {
             _host.Icons.IconsChanged -= OnIconsChanged;
+            _host.Icons.DesktopSwitched -= OnDesktopSwitched;
         }
+        _island.Dispose();
     }
 
     private void OnIconsChanged()
@@ -899,6 +906,79 @@ public sealed partial class MainWindow : Window
             WallpaperPathText.Text = item.Path;
             BingStatusText.Text = $"已设为当前桌面：{item.FileName}";
             ShowStatus($"Bing 壁纸已设到当前桌面：{item.FileName}");
+        }
+    }
+
+    // ---------------------------------------------------------------- 灵动岛（WinIslands 集成）
+
+    private void LoadIslandSettings()
+    {
+        var cfg = _host.Config.Current;
+        DynamicIslandToggle.IsOn = cfg.EnableDynamicIsland;
+        IslandPortBox.Text = cfg.DynamicIslandPort.ToString();
+        _ = RefreshIslandStatusAsync();
+    }
+
+    private async Task RefreshIslandStatusAsync()
+    {
+        var port = ParseIslandPort();
+        IslandStatusText.Text = "检测中…";
+        var ok = await _island.IsAvailableAsync(port);
+        IslandStatusText.Text = ok ? "● 已连接 WinIslands" : "○ 未检测到 WinIslands（需先安装并启用上岛 API）";
+    }
+
+    private static int ParseIslandPort(string? text = null)
+    {
+        return int.TryParse(text, out var p) && p is >= 1 and <= 65535 ? p : 9840;
+    }
+
+    private void DynamicIslandToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        _host.Config.Current.EnableDynamicIsland = DynamicIslandToggle.IsOn;
+        _host.Config.Save();
+        ShowStatus(DynamicIslandToggle.IsOn ? "灵动岛集成已开启" : "灵动岛集成已关闭");
+        if (DynamicIslandToggle.IsOn) _ = RefreshIslandStatusAsync();
+    }
+
+    private void IslandPortBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_loading) return;
+        var port = ParseIslandPort(IslandPortBox.Text);
+        _host.Config.Current.DynamicIslandPort = port;
+        _host.Config.Save();
+    }
+
+    /// <summary>桌面切换完成（所有路径汇聚点）：开启集成时推送桌面名+图标数到灵动岛。</summary>
+    private void OnDesktopSwitched(string key)
+    {
+        if (!_host.Config.Current.EnableDynamicIsland) return;
+        var index = _desktopIds.FindIndex(id => id.ToString("N") == key) + 1;
+        if (index < 1) index = 1;
+        var title = DynamicIslandMath.BuildTitle(index, _icons.Count);
+        _ = _island.PushAsync(_host.Config.Current.DynamicIslandPort, title);
+    }
+
+    /// <summary>下载并安装 WinIslands（第三方开源软件，用户主动点击触发）。</summary>
+    private async void InstallIslandButton_Click(object sender, RoutedEventArgs e)
+    {
+        InstallIslandButton.IsEnabled = false;
+        try
+        {
+            var path = await _island.DownloadAndInstallAsync(msg => IslandInstallText.Text = msg);
+            IslandInstallText.Text = $"安装已启动：{path}\n请在 WinIslands 设置 → 上岛 API 里勾选“启用上岛 API”，然后回到这里开启集成。";
+            ShowStatus("灵动岛安装包已启动，请按提示完成安装");
+            _ = RefreshIslandStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"安装灵动岛失败：{ex.Message}");
+            IslandInstallText.Text = $"安装失败：{ex.Message}\n可稍后重试，或手动从 GitHub 下载 WinIslands 安装。";
+            ShowStatus($"安装失败：{ex.Message}");
+        }
+        finally
+        {
+            InstallIslandButton.IsEnabled = true;
         }
     }
 

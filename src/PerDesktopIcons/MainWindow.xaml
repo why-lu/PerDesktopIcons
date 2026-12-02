@@ -371,6 +371,57 @@
                 </Grid>
                 </ScrollViewer>
             </TabViewItem>
+
+            <!-- 灵动岛（WinIslands 集成） -->
+            <TabViewItem Header="灵动岛" IsClosable="False">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="14" Margin="4,10,4,4">
+                        <TextBlock Text="把当前桌面信息显示在 WinIslands 灵动岛上" FontSize="15" FontWeight="SemiBold" />
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14">
+                            <StackPanel Spacing="10">
+                                <ToggleSwitch x:Name="DynamicIslandToggle" Header="启用灵动岛集成"
+                                              OffContent="关闭" OnContent="开启" Toggled="DynamicIslandToggle_Toggled" />
+                                <TextBlock Text="开启后，切换虚拟桌面时会在灵动岛上显示“桌面 N · X 个图标”。默认关闭。"
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="上岛 API 端口：" FontSize="12" VerticalAlignment="Center" />
+                                    <TextBox x:Name="IslandPortBox" Width="90" Text="9840" FontSize="12"
+                                             TextChanged="IslandPortBox_TextChanged" />
+                                    <TextBlock x:Name="IslandStatusText" Text="" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                CornerRadius="8" Padding="14">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="安装 WinIslands 灵动岛" FontSize="13" FontWeight="SemiBold" />
+                                <TextBlock Text="需要先把 WinIslands（第三方开源软件，MIT 许可）装到本机，才能显示桌面信息。点击下方按钮会自动下载并安装。"
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                                <Button x:Name="InstallIslandButton" Content="下载并安装灵动岛" Click="InstallIslandButton_Click" />
+                                <TextBlock x:Name="IslandInstallText" Text="" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Expander Header="使用说明" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <StackPanel Spacing="6">
+                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="1. 点“下载并安装灵动岛”，等待安装完成（可能弹 UAC，请点是）；2. 在 WinIslands 设置 → 上岛 API 里勾选“启用上岛 API”；3. 回到这里打开“启用灵动岛集成”；4. 切换虚拟桌面，岛上会显示“桌面 N · X 个图标”。" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           Text="说明：集成默认关闭，不影响不想用灵动岛的用户。推送失败会静默忽略，绝不影响本程序正常管理图标。" />
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabViewItem>
         </TabView>
 
         <!-- 底部状态条：操作后显示简短反馈，几秒后自动清空；不弹窗、不遮挡内容 -->
