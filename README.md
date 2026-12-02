@@ -36,8 +36,7 @@
 
 **其他**
 - [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
-- [x] 灵动岛集成（可选）：一键下载安装 WinIslands 开源灵动岛，开启后切桌面时岛上显示"桌面 N · X 个图标"（默认关闭，详见下方说明）
-- [x] 核心布局逻辑单元测试（76 个用例）
+- [x] 核心布局逻辑单元测试（71 个用例）
 - [x] 被占用文件保护：WPS 等程序打开桌面文件时切桌面，文件不会被错误登记到其它桌面（v2.0.1 修复）
 
 ## 下载（推荐）
@@ -133,7 +132,6 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 - 公共桌面需要管理员权限，因此 MSIX 打包不可行（MSIX 应用不能提权）
 - 在设置窗口里点选桌面切换后，界面会分两次刷新（约 0.9 秒和 5 秒）以等待图标搬移完成，期间列表可能短暂滞后于实际桌面
 - 自包含版体积较大（约 121 MB），每次更新都会携带完整运行时
-- 灵动岛集成依赖第三方开源软件 **WinIslands**（MIT）：默认关闭，不影响不用灵动岛的用户；需先在 WinIslands 设置里启用"上岛 API"才能显示。集成只推送"桌面 N · X 个图标"文字，不带按钮、不接收指令，推送失败静默忽略
 
 ## 第三方依赖与许可证
 
@@ -142,6 +140,5 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 | Microsoft.WindowsAppSDK | MIT | WinUI 3 运行时与控件（已随程序打包） |
 | Microsoft.Windows.SDK.BuildTools | MIT | Windows SDK 编译工具 |
 | Slions.VirtualDesktop | MIT | 虚拟桌面枚举/切换/事件 |
-| WinIslands | MIT | 可选：灵动岛显示（用户自行下载安装，本程序只通过本地 API 推送文字） |
 
 本项目源码采用 [MIT 许可证](LICENSE)。

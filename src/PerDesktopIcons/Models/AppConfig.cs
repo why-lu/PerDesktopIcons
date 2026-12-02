@@ -74,12 +74,6 @@ public sealed class AppConfig
 
     /// <summary>每个虚拟桌面对应的 Lively 壁纸路径。</summary>
     public Dictionary<string, string> DesktopLivelyWallpapers { get; set; } = new();
-
-    /// <summary>是否把当前桌面信息推送到 WinIslands 灵动岛（默认关闭）。</summary>
-    public bool EnableDynamicIsland { get; set; }
-
-    /// <summary>WinIslands 上岛 API 端口（默认 9840）。</summary>
-    public int DynamicIslandPort { get; set; } = 9840;
 }
 
 /// <summary>单个桌面图标的位置。</summary>

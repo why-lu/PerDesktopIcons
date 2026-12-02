@@ -65,9 +65,6 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>图标清单发生变化（纳入新图标或清理已删除图标）时通知设置窗口刷新。</summary>
     public event Action? IconsChanged;
 
-    /// <summary>虚拟桌面切换完成后触发（热键/列表点击/轮询所有路径都会走到这里）。</summary>
-    public event Action<string>? DesktopSwitched;
-
     public string UserDesktop { get; }
     public string PublicDesktop { get; }
 
@@ -1095,7 +1092,6 @@ public sealed class DesktopIconSyncService : IDisposable
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
             IconsChanged?.Invoke();
-            DesktopSwitched?.Invoke(targetKey);
         }
         catch (Exception ex)
         {
