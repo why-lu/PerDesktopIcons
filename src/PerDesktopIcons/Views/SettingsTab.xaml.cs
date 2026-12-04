@@ -66,6 +66,25 @@ public sealed partial class SettingsTab : UserControl
             _autostartInitialized = true;
             _ = LoadAutostartStateAsync();
         }
+        RefreshBackupSummary();
+    }
+
+    private void RefreshBackupSummary()
+    {
+        var (latest, count) = InitialBackupService.GetBackupSummary(AppPaths.Backups);
+        if (latest is null)
+        {
+            BackupStatusText.Text = "首次运行会自动备份原始桌面（单文件限 50 MB），也可随时点击“立即备份”";
+        }
+        else
+        {
+            var localTime = latest.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            var kindLabel = latest.Kind == "Initial" ? "首次自动备份" : "手动备份";
+            var skippedSuffix = latest.SkippedLargeFiles.Count > 0
+                ? $"，跳过 {latest.SkippedLargeFiles.Count} 个大文件"
+                : string.Empty;
+            BackupStatusText.Text = $"最近备份：{kindLabel}（{localTime}，{latest.CopiedCount} 个文件{skippedSuffix} · 共 {count} 份）";
+        }
     }
 
     private async Task LoadAutostartStateAsync()
@@ -178,6 +197,55 @@ public sealed partial class SettingsTab : UserControl
     private void OpenLogFolderButton_Click(object sender, RoutedEventArgs e)
     {
         OpenDirectory(_host.Config.ConfigDirectory);
+    }
+
+    private async void BackupNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed || !BackupNowButton.IsEnabled) return;
+        BackupNowButton.IsEnabled = false;
+        try
+        {
+            var manifest = await Task.Run(() => _host.Icons is not null
+                ? _host.Icons.CreateManualBackup()
+                : InitialBackupService.CreateManualBackup(
+                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+                    AppPaths.Backups));
+            if (_closed) return;
+            RefreshBackupSummary();
+            var skipped = manifest.SkippedLargeFiles.Count > 0
+                ? $"（跳过 {manifest.SkippedLargeFiles.Count} 个超过 50 MB 的文件）"
+                : string.Empty;
+            StatusMessage?.Invoke($"已备份当前桌面 {manifest.CopiedCount} 个文件{skipped}");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"手动备份桌面失败：{ex.Message}");
+            if (!_closed)
+            {
+                StatusMessage?.Invoke("备份失败，请查看日志");
+            }
+        }
+        finally
+        {
+            if (!_closed)
+            {
+                BackupNowButton.IsEnabled = true;
+            }
+        }
+    }
+
+    private void OpenBackupFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.Backups);
+        }
+        catch
+        {
+            // 目录创建失败交由 OpenDirectory 提示
+        }
+        OpenDirectory(AppPaths.Backups);
     }
 
     private void OpenDirectory(string path)

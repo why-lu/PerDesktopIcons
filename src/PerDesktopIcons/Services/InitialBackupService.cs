@@ -1,0 +1,182 @@
+using System.Text.Json;
+using PerDesktopIcons.Models;
+
+namespace PerDesktopIcons.Services;
+
+/// <summary>单次桌面原始备份的元数据清单。</summary>
+public sealed class DesktopBackupManifest
+{
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public string Kind { get; set; } = "Initial";
+    public string UserDesktop { get; set; } = string.Empty;
+    public string PublicDesktop { get; set; } = string.Empty;
+    public int CopiedCount { get; set; }
+    public List<string> SkippedLargeFiles { get; set; } = new();
+    public List<string> FailedFiles { get; set; } = new();
+    public long MaxFileSizeBytes { get; set; }
+}
+
+/// <summary>
+/// 首次运行自动备份与手动桌面快照备份服务：
+/// 在程序第一次接管桌面图标前，将用户桌面与公共桌面的原始文件原样冷备份到 `PerDesktopIcons\Backups\Initial`，
+/// 按单文件大小上限（默认 50 MB）跳过超大文件避免阻塞启动，并在 manifest.json 中完整记录明细。
+/// </summary>
+public static class InitialBackupService
+{
+    public const string ManifestFileName = "manifest.json";
+    public const string InitialFolderName = "Initial";
+    public const long DefaultMaxFileSizeBytes = 50L * 1024 * 1024; // 50 MB
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
+    };
+
+    /// <summary>
+    /// 若 `Backups\Initial\manifest.json` 尚不存在，则创建一次性的首次运行原始桌面冷备份；
+    /// 已存在时直接返回 null，绝不覆盖原始备份。
+    /// </summary>
+    public static DesktopBackupManifest? EnsureInitialBackup(
+        string userDesktop,
+        string publicDesktop,
+        string backupsRoot,
+        long maxFileSizeBytes = DefaultMaxFileSizeBytes)
+    {
+        var initialDir = Path.Combine(backupsRoot, InitialFolderName);
+        if (File.Exists(Path.Combine(initialDir, ManifestFileName)))
+        {
+            return null;
+        }
+        return CreateSnapshot(userDesktop, publicDesktop, initialDir, maxFileSizeBytes, kind: "Initial");
+    }
+
+    /// <summary>创建带时间戳的手动桌面备份快照（`Backups\Manual-yyyyMMdd-HHmmss`）。</summary>
+    public static DesktopBackupManifest CreateManualBackup(
+        string userDesktop,
+        string publicDesktop,
+        string backupsRoot,
+        long maxFileSizeBytes = DefaultMaxFileSizeBytes)
+    {
+        var folderName = $"Manual-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var targetDir = Path.Combine(backupsRoot, folderName);
+        return CreateSnapshot(userDesktop, publicDesktop, targetDir, maxFileSizeBytes, kind: "Manual");
+    }
+
+    /// <summary>将用户桌面与公共桌面的顶层文件备份至目标目录，并原子写入 manifest.json。</summary>
+    public static DesktopBackupManifest CreateSnapshot(
+        string userDesktop,
+        string publicDesktop,
+        string targetDir,
+        long maxFileSizeBytes = DefaultMaxFileSizeBytes,
+        string kind = "Initial")
+    {
+        Directory.CreateDirectory(targetDir);
+        var manifest = new DesktopBackupManifest
+        {
+            CreatedAtUtc = DateTime.UtcNow,
+            Kind = kind,
+            UserDesktop = userDesktop,
+            PublicDesktop = publicDesktop,
+            MaxFileSizeBytes = maxFileSizeBytes,
+        };
+
+        CopyDesktopFiles(userDesktop, Path.Combine(targetDir, "User"), "User", maxFileSizeBytes, manifest);
+        CopyDesktopFiles(publicDesktop, Path.Combine(targetDir, "Public"), "Public", maxFileSizeBytes, manifest);
+
+        var manifestPath = Path.Combine(targetDir, ManifestFileName);
+        var json = JsonSerializer.Serialize(manifest, JsonOptions);
+        AtomicFileStore.WriteAllTextAtomic(manifestPath, json);
+        return manifest;
+    }
+
+    public static DesktopBackupManifest? TryReadManifest(string snapshotDir)
+    {
+        try
+        {
+            var path = Path.Combine(snapshotDir, ManifestFileName);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+            var json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize<DesktopBackupManifest>(json, JsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>扫描 Backups 根目录，返回最近一次备份清单与总备份份数，供设置页展示。</summary>
+    public static (DesktopBackupManifest? Latest, int SnapshotCount) GetBackupSummary(string backupsRoot)
+    {
+        try
+        {
+            if (!Directory.Exists(backupsRoot))
+            {
+                return (null, 0);
+            }
+            var manifests = Directory.GetDirectories(backupsRoot)
+                .Select(TryReadManifest)
+                .Where(m => m is not null)
+                .Cast<DesktopBackupManifest>()
+                .OrderByDescending(m => m.CreatedAtUtc)
+                .ToList();
+            return (manifests.FirstOrDefault(), manifests.Count);
+        }
+        catch
+        {
+            return (null, 0);
+        }
+    }
+
+    private static void CopyDesktopFiles(
+        string sourceDesktop,
+        string destFolder,
+        string label,
+        long maxFileSizeBytes,
+        DesktopBackupManifest manifest)
+    {
+        if (string.IsNullOrWhiteSpace(sourceDesktop) || !Directory.Exists(sourceDesktop))
+        {
+            return;
+        }
+
+        string[] files;
+        try
+        {
+            files = Directory.GetFiles(sourceDesktop);
+        }
+        catch (Exception ex)
+        {
+            manifest.FailedFiles.Add($"{label}: {ex.Message}");
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            if (string.IsNullOrEmpty(name) || IconSyncMath.IsIgnoredDesktopFile(name))
+            {
+                continue;
+            }
+            try
+            {
+                var info = new FileInfo(file);
+                if (maxFileSizeBytes > 0 && info.Length > maxFileSizeBytes)
+                {
+                    manifest.SkippedLargeFiles.Add($"{label}/{name}");
+                    continue;
+                }
+                Directory.CreateDirectory(destFolder);
+                File.Copy(file, Path.Combine(destFolder, name), overwrite: true);
+                manifest.CopiedCount++;
+            }
+            catch (Exception ex)
+            {
+                manifest.FailedFiles.Add($"{label}/{name}: {ex.Message}");
+            }
+        }
+    }
+}

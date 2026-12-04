@@ -30,6 +30,9 @@ public static class AppPaths
     /// <summary>删除操作的撤销备份。</summary>
     public static string Undo => Path.Combine(_root, "Undo");
 
+    /// <summary>首次运行自动冷备份与手动桌面快照目录。</summary>
+    public static string Backups => Path.Combine(_root, "Backups");
+
     /// <summary>更新包下载与暂存。</summary>
     public static string Update => Path.Combine(_root, "Update");
 

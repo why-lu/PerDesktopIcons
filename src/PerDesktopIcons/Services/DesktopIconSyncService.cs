@@ -48,6 +48,10 @@ public sealed class DesktopIconSyncService : IDisposable
     public bool IsVisible { get; private set; } = true;
     public bool CanUndo => _undo.CanUndo && !_disposed;
 
+    /// <summary>手动创建一份当前桌面（用户+公共）的冷备份快照。</summary>
+    public DesktopBackupManifest CreateManualBackup() =>
+        InitialBackupService.CreateManualBackup(UserDesktop, PublicDesktop, AppPaths.Backups);
+
     public DesktopIconSyncService(ConfigService config, DesktopService desktops)
     {
         _config = config;
@@ -69,6 +73,24 @@ public sealed class DesktopIconSyncService : IDisposable
         RecoverFromCrashIfNeeded();
 
         _currentKey = _desktops.CurrentKey;
+        var isFirstEverRun = string.IsNullOrEmpty(_config.Current.BaselineDesktopKey)
+                             && _config.Current.DesktopIconSets.Count == 0;
+        if (isFirstEverRun)
+        {
+            try
+            {
+                var initial = InitialBackupService.EnsureInitialBackup(UserDesktop, PublicDesktop, AppPaths.Backups);
+                if (initial is not null)
+                {
+                    AppLogger.Info($"首次运行自动备份原始桌面完成：已备份 {initial.CopiedCount} 个文件，跳过大文件 {initial.SkippedLargeFiles.Count} 个，目录={AppPaths.Backups}");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"首次运行自动备份原始桌面失败（不影响启动）：{ex.Message}");
+            }
+        }
+
         if (!_config.Current.DesktopIconSets.ContainsKey(_currentKey))
         {
             _config.Current.DesktopIconSets[_currentKey] = IconFileMover.ScanDesktop(UserDesktop);
