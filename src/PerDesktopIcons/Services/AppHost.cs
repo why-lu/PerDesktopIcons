@@ -36,7 +36,7 @@ public sealed class AppHost
 
         Icons = new DesktopIconSyncService(Config, Desktops);
 
-        Tray = new TrayHost(Desktops);
+        Tray = new TrayHost(Desktops, Config.Current.Hotkeys);
         Tray.RequestSettings += OpenSettings;
         Tray.RequestToggleOverlay += () => _ = SetIconsVisibleSafeAsync(!(Icons?.IsVisible ?? true));
         Tray.RequestExit += Exit;

@@ -55,6 +55,7 @@ public sealed class ConfigService
             Current.DesktopIconSets ??= new Dictionary<string, List<string>>();
             Current.PublicDesktopIconSets ??= new Dictionary<string, List<string>>();
             Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
+            Current.IconPositionsByDisplay ??= new Dictionary<string, Dictionary<string, Dictionary<string, IconPosition>>>();
             Current.IconSlots ??= new Dictionary<string, Dictionary<string, int>>();
             Current.VirtualItemPositions ??= new Dictionary<string, IconPosition>();
             Current.DesktopWallpapers ??= new Dictionary<string, string>();

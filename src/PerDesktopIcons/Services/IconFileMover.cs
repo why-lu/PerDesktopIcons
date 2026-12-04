@@ -1,3 +1,5 @@
+using PerDesktopIcons.Models;
+
 namespace PerDesktopIcons.Services;
 
 /// <summary>
@@ -49,9 +51,7 @@ public sealed class IconFileMover
             }
             return Directory.GetFiles(directory)
                 .Select(path => Path.GetFileName(path) ?? string.Empty)
-                .Where(name => !string.IsNullOrEmpty(name))
-                .Where(name => !name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase))
-                .Where(name => !name.StartsWith("~$", StringComparison.Ordinal))
+                .Where(name => !IconSyncMath.IsIgnoredDesktopFile(name))
                 .Where(name => !VirtualNames.Contains(name))
                 .ToList();
         }

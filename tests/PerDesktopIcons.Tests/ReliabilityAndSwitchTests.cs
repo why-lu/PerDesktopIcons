@@ -108,4 +108,39 @@ public sealed class ReliabilityAndSwitchTests
         Assert.True(firstWasCanceled);
         Assert.Equal("desktop-3", executed[^1]);
     }
+
+    [Theory]
+    [InlineData("desktop.ini", true)]
+    [InlineData("Thumbs.db", true)]
+    [InlineData("~$报告.docx", true)]
+    [InlineData("未确认 811321.crdownload", true)]
+    [InlineData("archive.zip.part", true)]
+    [InlineData("download.tmp", true)]
+    [InlineData("movie.mp4.!qb", true)]
+    [InlineData("Google Chrome.lnk", false)]
+    [InlineData("实验报告.docx", false)]
+    public void IconSyncMath_IsIgnoredDesktopFile_FiltersTempDownloads(string fileName, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.IsIgnoredDesktopFile(fileName));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Users\Alice\OneDrive\Desktop", true)]
+    [InlineData(@"C:\Users\Alice\OneDrive - Contoso\Desktop", true)]
+    [InlineData(@"C:\Users\Alice\Desktop", false)]
+    [InlineData(@"D:\Desktop", false)]
+    [InlineData("", false)]
+    public void IconSyncMath_IsOneDrivePath_DetectsSyncedDesktop(string path, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.IsOneDrivePath(path));
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1, "1920x1080@1")]
+    [InlineData(3840, 1080, 2, "3840x1080@2")]
+    [InlineData(0, 0, 0, "default")]
+    public void IconLayoutMath_BuildDisplaySignature_FormatsCleanly(int w, int h, int monitors, string expected)
+    {
+        Assert.Equal(expected, IconLayoutMath.BuildDisplaySignature(w, h, monitors));
+    }
 }

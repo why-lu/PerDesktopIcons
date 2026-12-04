@@ -4,12 +4,15 @@ using PerDesktopIcons.Models;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// Bing 每日壁纸：通过公开接口拉取最近若干天的壁纸，下载原图到本地缓存。
+/// Bing 每日壁纸：通过公开接口拉取最近若干天的壁纸，并发原子下载到本地缓存，并限制缓存上限。
 /// 无需 API key。接口不稳定或网络失败时静默返回空，不影响主程序。
 /// </summary>
 public static class BingWallpaperService
 {
+    private const int MaxCachedWallpapers = 40;
+    private const int MaxConcurrentDownloads = 4;
     private static readonly HttpClient Http = CreateClient();
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     /// <summary>Bing 壁纸本地缓存目录（跟随 exe 所在盘，装到哪盘都能用）。</summary>
     public static string CacheDirectory
@@ -42,16 +45,12 @@ public static class BingWallpaperService
         public List<BingImage>? Images { get; set; }
     }
 
-    /// <summary>
-    /// 拉取壁纸并下载到缓存，返回可选择的壁纸项。
-    /// Bing 单次最多 8 张，接口用 idx 翻页；实测 idx=0 与 idx=7 能拿到两批不同日期，
-    /// 之后接口会重复，故默认拉两批（约 16 张）并按缓存文件名去重。
-    /// </summary>
+    /// <summary>拉取壁纸并有界并发原子下载到缓存，自动清理超额旧图。</summary>
     public static async Task<IReadOnlyList<WallpaperItem>> FetchAsync(int batchSize = 8)
     {
-        var result = new List<WallpaperItem>();
+        var jobs = new List<(string FullUrl, string LocalPath, string Title)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var offsets = new[] { 0, 7 }; // 两批；实测 idx>=15 接口返回重复内容，不再往后翻
+        var offsets = new[] { 0, 7 };
         try
         {
             var cacheDir = CacheDirectory;
@@ -65,10 +64,7 @@ public static class BingWallpaperService
                     continue;
                 }
                 var json = await resp.Content.ReadAsStringAsync();
-                var data = JsonSerializer.Deserialize<BingResponse>(json, new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true,
-                });
+                var data = JsonSerializer.Deserialize<BingResponse>(json, JsonOptions);
                 if (data?.Images is null) continue;
 
                 foreach (var img in data.Images)
@@ -77,36 +73,79 @@ public static class BingWallpaperService
                     if (string.IsNullOrEmpty(fullUrl)) continue;
 
                     var fileName = WallpaperSourceMath.BingCacheFileName(img.Startdate ?? string.Empty, img.Title ?? string.Empty);
-                    if (!seen.Add(fileName)) continue; // 两批之间去重
-                    var localPath = Path.Combine(cacheDir, fileName);
+                    if (!seen.Add(fileName)) continue;
 
-                    try
-                    {
-                        // 已缓存则跳过重复下载（用日期+标题命名，内容稳定）
-                        if (!File.Exists(localPath))
-                        {
-                            var bytes = await Http.GetByteArrayAsync(fullUrl);
-                            await File.WriteAllBytesAsync(localPath, bytes);
-                        }
-                        result.Add(new WallpaperItem
-                        {
-                            Path = localPath,
-                            FileName = string.IsNullOrEmpty(img.Title) ? Path.GetFileName(localPath) : img.Title,
-                            PreviewPath = localPath,
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        AppLogger.Info($"Bing 壁纸下载失败：{ex.Message}");
-                    }
+                    var localPath = Path.Combine(cacheDir, fileName);
+                    var title = string.IsNullOrEmpty(img.Title) ? Path.GetFileName(localPath) : img.Title;
+                    jobs.Add((fullUrl, localPath, title));
                 }
             }
-            AppLogger.Info($"Bing 壁纸加载：{result.Count} 张");
+
+            using var gate = new SemaphoreSlim(MaxConcurrentDownloads);
+            var tasks = jobs.Select(async job =>
+            {
+                await gate.WaitAsync();
+                try
+                {
+                    if (!File.Exists(job.LocalPath))
+                    {
+                        var bytes = await Http.GetByteArrayAsync(job.FullUrl);
+                        var tmp = $"{job.LocalPath}.{Guid.NewGuid():N}.tmp";
+                        try
+                        {
+                            await File.WriteAllBytesAsync(tmp, bytes);
+                            File.Move(tmp, job.LocalPath, overwrite: true);
+                        }
+                        catch
+                        {
+                            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+                            throw;
+                        }
+                    }
+                    return new WallpaperItem
+                    {
+                        Path = job.LocalPath,
+                        FileName = job.Title,
+                        PreviewPath = job.LocalPath,
+                    };
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Info($"Bing 壁纸下载失败：{ex.Message}");
+                    return null;
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            });
+
+            var downloaded = (await Task.WhenAll(tasks)).OfType<WallpaperItem>().ToList();
+            PruneOldCache(cacheDir);
+            AppLogger.Info($"Bing 壁纸加载：{downloaded.Count} 张");
+            return downloaded;
         }
         catch (Exception ex)
         {
             AppLogger.Info($"Bing 壁纸获取失败：{ex.Message}");
+            return Array.Empty<WallpaperItem>();
         }
-        return result;
+    }
+
+    private static void PruneOldCache(string cacheDir)
+    {
+        try
+        {
+            var files = Directory.GetFiles(cacheDir, "bing_*.jpg")
+                .Select(p => new FileInfo(p))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Skip(MaxCachedWallpapers)
+                .ToList();
+            foreach (var old in files)
+            {
+                try { old.Delete(); } catch { }
+            }
+        }
+        catch { /* 清理失败不影响主流程 */ }
     }
 }

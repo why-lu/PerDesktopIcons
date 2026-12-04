@@ -36,6 +36,11 @@
             </StackPanel>
             <ProgressBar x:Name="UpdateProgressBar" Height="3" Minimum="0" Maximum="100" Value="0"
                          IsIndeterminate="False" Visibility="Collapsed" />
+            <InfoBar x:Name="OneDriveWarningBar" Severity="Warning" IsOpen="False" IsClosable="True"
+                     Title="检测到桌面位于 OneDrive 同步目录"
+                     Message="切换虚拟桌面会高频移动桌面文件，可能触发 OneDrive 反复同步或产生冲突副本。建议在 OneDrive 设置中关闭“桌面”文件夹备份后再使用。" />
+            <InfoBar x:Name="HotkeyWarningBar" Severity="Informational" IsOpen="False" IsClosable="True"
+                     Title="部分全局热键已被其它程序占用" />
         </StackPanel>
 
         <TabView Grid.Row="1" x:Name="MainTabView" IsAddTabButtonVisible="False" TabWidthMode="Equal">

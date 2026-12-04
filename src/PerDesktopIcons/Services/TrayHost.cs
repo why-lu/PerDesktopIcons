@@ -22,14 +22,20 @@ public sealed class TrayHost : IDisposable
     private IntPtr _hwnd;
     private IntPtr _customIcon = IntPtr.Zero;
     private bool _disposed;
+    private readonly List<string> _failedHotkeys = new();
+    private readonly IReadOnlyDictionary<string, int>? _customHotkeys;
+
+    /// <summary>注册失败的全局热键标签（供设置窗口展示冲突提醒）。</summary>
+    public IReadOnlyList<string> FailedHotkeys => _failedHotkeys;
 
     public event Action? RequestSettings;
     public event Action? RequestToggleOverlay;
     public event Action? RequestExit;
 
-    public TrayHost(DesktopService desktops)
+    public TrayHost(DesktopService desktops, IReadOnlyDictionary<string, int>? customHotkeys = null)
     {
         _desktops = desktops;
+        _customHotkeys = customHotkeys;
         _wndProc = WndProc;
         s_rootedProc = _wndProc;
         _taskbarCreatedMsg = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
@@ -87,27 +93,35 @@ public sealed class TrayHost : IDisposable
 
     private void RegisterHotKeys()
     {
+        _failedHotkeys.Clear();
         var modifiers = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
-        // Ctrl+Alt+1~4
-        for (var i = 0; i < 4; i++)
+        var bindings = new (int Id, string ActionKey, uint DefaultVk, string DefaultLabel)[]
         {
-            if (!NativeMethods.RegisterHotKey(_hwnd, i + 1, modifiers, (uint)(0x31 + i)))
+            (1, "desktop1", 0x31, "Ctrl+Alt+1"),
+            (2, "desktop2", 0x32, "Ctrl+Alt+2"),
+            (3, "desktop3", 0x33, "Ctrl+Alt+3"),
+            (4, "desktop4", 0x34, "Ctrl+Alt+4"),
+            (5, "prev",     0x25, "Ctrl+Alt+Left"),
+            (6, "next",     0x27, "Ctrl+Alt+Right"),
+            (7, "toggle",   0x53, "Ctrl+Alt+S"),
+        };
+
+        foreach (var (id, actionKey, defaultVk, defaultLabel) in bindings)
+        {
+            var vk = defaultVk;
+            var label = defaultLabel;
+            if (_customHotkeys is not null &&
+                _customHotkeys.TryGetValue(actionKey, out var customVk) &&
+                customVk > 0)
             {
-                AppLogger.Warn($"全局热键 Ctrl+Alt+{i + 1} 注册失败（可能已被其他软件占用）");
+                vk = (uint)customVk;
+                label = $"Ctrl+Alt+VK(0x{vk:X2})";
             }
-        }
-        // Ctrl+Alt+Left / Right / S
-        if (!NativeMethods.RegisterHotKey(_hwnd, 5, modifiers, 0x25))
-        {
-            AppLogger.Warn("全局热键 Ctrl+Alt+Left 注册失败（可能已被其他软件占用）");
-        }
-        if (!NativeMethods.RegisterHotKey(_hwnd, 6, modifiers, 0x27))
-        {
-            AppLogger.Warn("全局热键 Ctrl+Alt+Right 注册失败（可能已被其他软件占用）");
-        }
-        if (!NativeMethods.RegisterHotKey(_hwnd, 7, modifiers, 0x53))
-        {
-            AppLogger.Warn("全局热键 Ctrl+Alt+S 注册失败（可能已被其他软件占用）");
+            if (!NativeMethods.RegisterHotKey(_hwnd, id, modifiers, vk))
+            {
+                _failedHotkeys.Add(label);
+                AppLogger.Warn($"全局热键 {label} 注册失败（可能已被其他软件占用）");
+            }
         }
     }
 

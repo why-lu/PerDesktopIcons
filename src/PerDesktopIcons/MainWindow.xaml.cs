@@ -55,6 +55,15 @@ public sealed partial class MainWindow : Window
         Closed += OnWindowClosed;
 
         VersionText.Text = $"版本 v{UpdateService.CurrentVersion}";
+        if (_host.Icons?.IsOneDriveDesktop == true)
+        {
+            OneDriveWarningBar.IsOpen = true;
+        }
+        if (_host.Tray is { FailedHotkeys.Count: > 0 })
+        {
+            HotkeyWarningBar.Message = $"以下热键注册失败：{string.Join("、", _host.Tray.FailedHotkeys)}（可在 config.json 的 Hotkeys 字段自定义键码，或先关闭占用软件）";
+            HotkeyWarningBar.IsOpen = true;
+        }
         _ = CheckUpdateAsync(silent: true);
     }
 
@@ -92,9 +101,10 @@ public sealed partial class MainWindow : Window
         }
         var desktopLabel = currentIndex >= 0 ? $"桌面 {currentIndex + 1}" : "未知桌面";
         var shortKey = IconSyncMath.ShortKey(currentKey);
+        var displaySig = _host.Icons?.CurrentDisplaySignature ?? "default";
         CurrentDesktopText.Text = probe.Available
-            ? $"当前桌面：{desktopLabel}（{shortKey}）| 虚拟桌面支持正常（{desktopIds.Count} 个桌面）"
-            : $"当前桌面：{desktopLabel}（{shortKey}）| 虚拟桌面不可用";
+            ? $"当前桌面：{desktopLabel}（{shortKey}）| 虚拟桌面支持正常（{desktopIds.Count} 个桌面）| 屏幕档位：{displaySig}"
+            : $"当前桌面：{desktopLabel}（{shortKey}）| 虚拟桌面不可用 | 屏幕档位：{displaySig}";
 
         if (probe.Available)
         {

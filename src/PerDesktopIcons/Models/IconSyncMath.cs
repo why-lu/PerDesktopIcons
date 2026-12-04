@@ -166,6 +166,48 @@ public static class IconSyncMath
     }
 
     /// <summary>
+    /// 判断桌面文件名是否属于系统元文件或浏览器/办公软件的未完成临时文件，扫描时应跳过，
+    /// 避免把 Chrome .crdownload / Firefox .part / Office ~$ 锁文件误登记为桌面图标并在切换时搬走。
+    /// </summary>
+    public static bool IsIgnoredDesktopFile(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return true;
+        }
+        var name = fileName.Trim();
+        if (name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) ||
+            name.Equals("thumbs.db", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("~$", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        var ext = Path.GetExtension(name);
+        return ext.Equals(".crdownload", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".part", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".partial", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".tmp", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".opdownload", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".downloading", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".!ut", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".!qb", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 检测用户桌面目录是否位于 OneDrive 同步目录内（如 C:\Users\xxx\OneDrive\Desktop）。
+    /// 切换桌面高频搬移文件会触发 OneDrive 反复同步或冲突副本，适合在设置页给出友好提示。
+    /// </summary>
+    public static bool IsOneDrivePath(string? directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return false;
+        }
+        var segments = directoryPath.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(s => s.StartsWith("OneDrive", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// 计算手动添加图标到桌面时的目标文件名：.exe 源文件会生成 .lnk 快捷方式，
     /// 必须把后缀改为 .lnk（WScript.Shell.CreateShortcut 要求路径以 .lnk 或 .url 结尾），
     /// 重名时自动追加 " (2)"、" (3)" 后缀。

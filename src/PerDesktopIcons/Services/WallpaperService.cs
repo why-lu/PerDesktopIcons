@@ -16,6 +16,9 @@ public static class WallpaperService
     private const uint SPI_GETDESKWALLPAPER = 0x0073;
     private const uint SPIF_UPDATEINIFILE = 0x01;
     private const uint SPIF_SENDCHANGE = 0x02;
+    private const int MaxThumbCacheEntries = 200;
+    private static readonly object ThumbCacheLock = new();
+    private static readonly Dictionary<string, SoftwareBitmapSource> ThumbCache = new(StringComparer.OrdinalIgnoreCase);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -121,6 +124,28 @@ public static class WallpaperService
         {
             return null;
         }
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        string? cacheKey = null;
+        try
+        {
+            var ticks = File.GetLastWriteTimeUtc(path).Ticks;
+            cacheKey = $"{path}|{width}x{height}|{ticks}";
+            lock (ThumbCacheLock)
+            {
+                if (ThumbCache.TryGetValue(cacheKey, out var cached))
+                {
+                    return cached;
+                }
+            }
+        }
+        catch
+        {
+            // 忽略缓存键异常
+        }
         try
         {
             using var fileStream = File.OpenRead(path);
@@ -145,6 +170,17 @@ public static class WallpaperService
             }
             var source = new SoftwareBitmapSource();
             await source.SetBitmapAsync(bitmap);
+            if (cacheKey is not null)
+            {
+                lock (ThumbCacheLock)
+                {
+                    if (ThumbCache.Count >= MaxThumbCacheEntries)
+                    {
+                        ThumbCache.Clear();
+                    }
+                    ThumbCache[cacheKey] = source;
+                }
+            }
             return source;
         }
         catch (Exception ex)

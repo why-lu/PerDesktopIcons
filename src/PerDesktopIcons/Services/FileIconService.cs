@@ -17,6 +17,9 @@ public static class FileIconService
 {
     private const uint DI_NORMAL = 0x0003;
     private const uint SHGFI_USEFILEATTRIBUTES = 0x00000010;
+    private const int MaxCacheEntries = 256;
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, SoftwareBitmapSource> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     [ComImport]
     [Guid("000214F9-0000-0000-C000-000000000046")]
@@ -47,12 +50,30 @@ public static class FileIconService
     [Guid("00021401-0000-0000-C000-000000000046")]
     private class ShellLink { }
 
-    /// <summary>取文件路径的真实图标，失败返回 null。</summary>
+    /// <summary>取文件路径的真实图标（带基于修改时间的内存缓存），失败返回 null。</summary>
     public static async Task<SoftwareBitmapSource?> GetIconAsync(string path, int size = 32)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             return null;
+        }
+
+        string? cacheKey = null;
+        try
+        {
+            var ticks = File.GetLastWriteTimeUtc(path).Ticks;
+            cacheKey = $"{path}|{size}|{ticks}";
+            lock (CacheLock)
+            {
+                if (IconCache.TryGetValue(cacheKey, out var cached))
+                {
+                    return cached;
+                }
+            }
+        }
+        catch
+        {
+            // 取时间戳失败时跳过缓存直接读取
         }
 
         // 快捷方式解析成目标路径；.url 文件解析出 URL，用浏览器图标兜底
@@ -87,6 +108,17 @@ public static class FileIconService
             }
             var source = new SoftwareBitmapSource();
             await source.SetBitmapAsync(bitmap);
+            if (cacheKey is not null)
+            {
+                lock (CacheLock)
+                {
+                    if (IconCache.Count >= MaxCacheEntries)
+                    {
+                        IconCache.Clear();
+                    }
+                    IconCache[cacheKey] = source;
+                }
+            }
             return source;
         }
         catch (Exception ex)
@@ -103,9 +135,11 @@ public static class FileIconService
     /// <summary>解析 .lnk 的目标路径。</summary>
     private static string? ResolveShortcutTarget(string shortcutPath)
     {
+        object? comObj = null;
         try
         {
-            var link = (IShellLinkW)new ShellLink();
+            comObj = new ShellLink();
+            var link = (IShellLinkW)comObj;
             var persist = (System.Runtime.InteropServices.ComTypes.IPersistFile)link;
             persist.Load(shortcutPath, 0);
             var sb = new StringBuilder(1024);
@@ -116,6 +150,13 @@ public static class FileIconService
         {
             AppLogger.Info($"解析快捷方式失败 {shortcutPath}：{ex.Message}");
             return null;
+        }
+        finally
+        {
+            if (comObj is not null && Marshal.IsComObject(comObj))
+            {
+                Marshal.FinalReleaseComObject(comObj);
+            }
         }
     }
 

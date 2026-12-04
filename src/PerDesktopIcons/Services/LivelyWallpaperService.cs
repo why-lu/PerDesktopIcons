@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Win32;
 using PerDesktopIcons.Models;
@@ -5,17 +6,33 @@ using PerDesktopIcons.Models;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// Lively Wallpaper 集成：检测安装、列出壁纸库、通过官方命令行切换壁纸。
-/// Lively 是免费开源的动态壁纸应用（GitHub: rocksdanister/lively），无需 API key。
-/// 官方命令行：Lively.exe setwp --file &lt;path&gt; --monitor &lt;id&gt;
-/// 参考：https://github.com/rocksdanister/lively/wiki/Command-Line-Controls
+/// Lively Wallpaper 集成：检测安装（兼容 Installer 与 Microsoft Store 版）、列出壁纸库、通过官方 CLI 切换壁纸。
 /// </summary>
 public static class LivelyWallpaperService
 {
-    /// <summary>检测 Lively 安装，返回主程序目录（找不到返回 null）。</summary>
+    private static readonly TimeSpan CliTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>检测 Lively 安装，返回主程序目录或 Store 安装路径（找不到返回 null）。</summary>
     public static string? FindInstallDir()
     {
-        // 1) 注册表卸载项（installer 版）
+        var dir = FindDesktopInstallDir();
+        if (!string.IsNullOrEmpty(dir))
+        {
+            return dir;
+        }
+
+        // Microsoft Store 版：优先检查 Store exe，若只检测到壁纸库目录也视为已安装
+        var storeExe = FindStoreExe();
+        if (!string.IsNullOrEmpty(storeExe))
+        {
+            return Path.GetDirectoryName(storeExe);
+        }
+        var lib = GetLibraryRoot();
+        return lib is not null && Directory.Exists(lib) ? lib : null;
+    }
+
+    private static string? FindDesktopInstallDir()
+    {
         try
         {
             var paths = new[]
@@ -46,48 +63,42 @@ public static class LivelyWallpaperService
             AppLogger.Info($"查 Lively 注册表失败：{ex.Message}");
         }
 
-        // 2) 常见安装路径
         var candidates = new[]
         {
             @"C:\Program Files\Lively Wallpaper",
             @"C:\Program Files (x86)\Lively Wallpaper",
         };
-        var found = candidates.FirstOrDefault(d => Directory.Exists(d) && File.Exists(Path.Combine(d, "Lively.exe")));
-        if (found is not null) return found;
-
-        // 3) Microsoft Store 版：从 AppData 的壁纸库反推（库目录存在即认为已安装）
-        var lib = GetLibraryRoot();
-        if (lib is not null && Directory.Exists(lib))
-        {
-            return null; // 库存在但 exe 路径特殊，切换时用 FindExe() 再定位
-        }
-        return null;
+        return candidates.FirstOrDefault(d => Directory.Exists(d) && File.Exists(Path.Combine(d, "Lively.exe")));
     }
 
-    /// <summary>定位可执行的 Lively.exe（installer 版或 Store 版均尝试）。</summary>
+    private static string? FindStoreExe()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var candidates = new[]
+        {
+            Path.Combine(local, "Microsoft", "WindowsApps", "Lively.exe"),
+            Path.Combine(local, "Apps", "2N1BE27Y0DW2T", "Lively.exe"),
+        };
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
     private static string? FindExe()
     {
-        var dir = FindInstallDir();
+        var dir = FindDesktopInstallDir();
         if (!string.IsNullOrEmpty(dir))
         {
             var exe = Path.Combine(dir, "Lively.exe");
             if (File.Exists(exe)) return exe;
         }
-        // Store 版常见路径
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var storeExe = Path.Combine(local, "Apps", "2N1BE27Y0DW2T", "Lively.exe");
-        if (File.Exists(storeExe)) return storeExe;
-        return null;
+        return FindStoreExe();
     }
 
-    /// <summary>Lively 壁纸库根目录（installer 版）。</summary>
     private static string? GetLibraryRoot()
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var installer = Path.Combine(local, "Lively Wallpaper", "Library", "wallpapers");
         if (Directory.Exists(installer)) return installer;
 
-        // Microsoft Store 版
         var packages = Path.Combine(local, "Packages");
         try
         {
@@ -151,7 +162,6 @@ public static class LivelyWallpaperService
         return result;
     }
 
-    /// <summary>从壁纸目录里挑一张图片作为预览（找不到返回 null）。</summary>
     private static string? FindPreviewImage(string dir)
     {
         var exts = new[] { ".png", ".jpg", ".jpeg", ".webp", ".gif" };
@@ -167,9 +177,7 @@ public static class LivelyWallpaperService
     }
 
     /// <summary>
-    /// 切换 Lively 壁纸。官方 CLI：Lively.exe setwp --file &lt;path&gt; --monitor 0。
-    /// 命令把指令交给已运行实例后退出；未运行时 Lively 会自动处理。
-    /// 返回命令是否成功送达（退出码 0）。
+    /// 切换 Lively 壁纸。并发读取 stdout/stderr 并带 10 秒超时，杜绝缓冲区写满导致的死锁或挂起。
     /// </summary>
     public static async Task<bool> ApplyWallpaperAsync(string wallpaperPath)
     {
@@ -182,7 +190,7 @@ public static class LivelyWallpaperService
 
         try
         {
-            var psi = new System.Diagnostics.ProcessStartInfo(exe)
+            var psi = new ProcessStartInfo(exe)
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -195,14 +203,24 @@ public static class LivelyWallpaperService
             psi.ArgumentList.Add(wallpaperPath);
             psi.ArgumentList.Add("--monitor");
             psi.ArgumentList.Add("0");
-            using var proc = System.Diagnostics.Process.Start(psi);
+            using var proc = Process.Start(psi);
             if (proc is null) return false;
-            var output = await proc.StandardOutput.ReadToEndAsync();
-            var err = await proc.StandardError.ReadToEndAsync();
-            await proc.WaitForExitAsync();
+
+            using var cts = new CancellationTokenSource(CliTimeout);
+            var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            await proc.WaitForExitAsync(cts.Token);
+            await Task.WhenAll(outTask, errTask);
+
             var ok = proc.ExitCode == 0;
-            AppLogger.Info($"Lively 切换壁纸：{Path.GetFileName(wallpaperPath)} 成功={ok}{(ok ? "" : $" 错误={err.Trim()}")}");
+            var err = errTask.Result.Trim();
+            AppLogger.Info($"Lively 切换壁纸：{Path.GetFileName(wallpaperPath)} 成功={ok}{(ok ? "" : $" 错误={err}")}");
             return ok;
+        }
+        catch (OperationCanceledException)
+        {
+            AppLogger.Warn($"Lively 切换壁纸超时（>{CliTimeout.TotalSeconds}s）：{Path.GetFileName(wallpaperPath)}");
+            return false;
         }
         catch (Exception ex)
         {

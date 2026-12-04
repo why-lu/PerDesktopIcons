@@ -31,8 +31,14 @@ public sealed class AppConfig
     /// <summary>A2 模式：每个桌面管理的公共桌面图标文件名。</summary>
     public Dictionary<string, List<string>> PublicDesktopIconSets { get; set; } = new();
 
-    /// <summary>A2 模式：每个桌面、每个图标的保存位置（虚拟屏幕像素）。</summary>
+    /// <summary>A2 模式：每个桌面、每个图标的保存位置（虚拟屏幕像素，单档兼容回退）。</summary>
     public Dictionary<string, Dictionary<string, IconPosition>> IconPositions { get; set; } = new();
+
+    /// <summary>
+    /// 多显示器 / 分辨率分档位置：displaySignature (如 "1920x1080@1") -> desktopKey -> fileName -> IconPosition。
+    /// 笔记本插拔外接显示器时按不同分辨率独立保存与还原，互不覆盖。
+    /// </summary>
+    public Dictionary<string, Dictionary<string, Dictionary<string, IconPosition>>> IconPositionsByDisplay { get; set; } = new();
 
     /// <summary>
     /// A2 模式：每个图标的稳定槽位（0 起）。新图标追加到末尾，不重排已有图标。

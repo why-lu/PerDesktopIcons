@@ -1,4 +1,5 @@
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
 
@@ -41,6 +42,8 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public string UserDesktop => _mover.UserDesktop;
     public string PublicDesktop => _mover.PublicDesktop;
+    public bool IsOneDriveDesktop => IconSyncMath.IsOneDrivePath(UserDesktop);
+    public string CurrentDisplaySignature => GetCurrentDisplaySignature();
     public bool IsVisible { get; private set; } = true;
     public bool CanUndo => _undo.CanUndo && !_disposed;
 
@@ -499,12 +502,34 @@ public sealed class DesktopIconSyncService : IDisposable
         return slots;
     }
 
+    private static string GetCurrentDisplaySignature()
+    {
+        var w = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN);
+        var h = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN);
+        var monitors = NativeMethods.GetSystemMetrics(NativeMethods.SM_CMONITORS);
+        return IconLayoutMath.BuildDisplaySignature(w, h, monitors);
+    }
+
     private Dictionary<string, IconPosition> PositionsFor(string key)
     {
-        if (!_config.Current.IconPositions.TryGetValue(key, out var positions))
+        var displaySig = GetCurrentDisplaySignature();
+        if (!_config.Current.IconPositionsByDisplay.TryGetValue(displaySig, out var byDesktop))
+        {
+            byDesktop = new Dictionary<string, Dictionary<string, IconPosition>>(StringComparer.OrdinalIgnoreCase);
+            _config.Current.IconPositionsByDisplay[displaySig] = byDesktop;
+        }
+        if (!byDesktop.TryGetValue(key, out var positions))
         {
             positions = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
-            _config.Current.IconPositions[key] = positions;
+            // 首次进入某个分辨率档位时，继承旧版单档坐标作为起点（无缝兼容历史配置）
+            if (_config.Current.IconPositions.TryGetValue(key, out var legacy))
+            {
+                foreach (var (name, pos) in legacy)
+                {
+                    positions[name] = new IconPosition { X = pos.X, Y = pos.Y };
+                }
+            }
+            byDesktop[key] = positions;
         }
         return positions;
     }

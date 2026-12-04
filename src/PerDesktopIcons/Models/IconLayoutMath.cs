@@ -54,6 +54,18 @@ public static class IconLayoutMath
         parsingName.StartsWith("::{", StringComparison.Ordinal);
 
     /// <summary>
+    /// 生成显示器布局签名（如 "1920x1080@1" 或 "3840x1080@2"），用于按屏幕分辨率/显示器数量
+    /// 分档保存和还原图标坐标，避免笔记本插拔外接显示器后图标坐标互相覆盖。
+    /// </summary>
+    public static string BuildDisplaySignature(int virtualWidth, int virtualHeight, int monitorCount)
+    {
+        var w = Math.Max(0, virtualWidth);
+        var h = Math.Max(0, virtualHeight);
+        var m = Math.Max(1, monitorCount);
+        return w > 0 && h > 0 ? $"{w}x{h}@{m}" : "default";
+    }
+
+    /// <summary>
     /// 计算仍未到位的图标名：目标清单里的每一项，若在桌面视图中找不到（Explorer 异步加载迟到），
     /// 或观测坐标与目标不一致，都算未到位。
     /// 关键：不能只统计"视图里找得到且设置失败"的项——迟到的图标一旦被漏掉，
