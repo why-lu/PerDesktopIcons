@@ -1,0 +1,222 @@
+using PerDesktopIcons.Models;
+using Xunit;
+
+namespace PerDesktopIcons.Tests;
+
+public sealed class UiStateMathTests
+{
+    [Theory]
+    [InlineData(null, "System")]
+    [InlineData("", "System")]
+    [InlineData("   ", "System")]
+    [InlineData("unknown", "System")]
+    [InlineData("system", "System")]
+    [InlineData("LIGHT", "Light")]
+    [InlineData("dark", "Dark")]
+    [InlineData(" Dark ", "Dark")]
+    public void NormalizeAppTheme_HandlesNullEmptyCaseAndUnknown(string? raw, string expected)
+    {
+        Assert.Equal(expected, UiStateMath.NormalizeAppTheme(raw));
+    }
+
+    [Fact]
+    public void ResolveActiveWallpaperHero_FollowsDesktopZOrderAndRespectsEnableFlags()
+    {
+        const string bingDir = @"D:\PerDesktopIcons\Wallpapers";
+        const string bingFile = @"D:\PerDesktopIcons\Wallpapers\bing_20261204_snow.jpg";
+        const string staticFile = @"C:\Windows\Web\Wallpaper\Windows\img0.jpg";
+        const string weFile = @"D:\Steam\workshop\123\scene.pkg";
+        const string wePreview = @"D:\Steam\workshop\123\preview.jpg";
+        const string livelyFile = @"D:\Lively\wallpapers\fluid\index.html";
+        const string livelyPreview = @"D:\Lively\wallpapers\fluid\thumb.jpg";
+
+        // 1. All enabled -> Wallpaper Engine wins
+        var heroWe = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: true, wePath: weFile, weName: "Cyber City", wePreviewPath: wePreview,
+            enableLively: true, livelyPath: livelyFile, livelyName: "Fluid", livelyPreviewPath: livelyPreview,
+            enableStatic: true, staticPath: staticFile, bingCacheDir: bingDir);
+        Assert.Equal(WallpaperHeroSource.WallpaperEngine, heroWe.Source);
+        Assert.Equal("Wallpaper Engine", heroWe.SourceBadge);
+        Assert.Equal("Cyber City", heroWe.DisplayName);
+        Assert.Equal(wePreview, heroWe.PreviewPath);
+
+        // 2. WE disabled -> Lively wins
+        var heroLively = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: weFile, weName: "Cyber City", wePreviewPath: wePreview,
+            enableLively: true, livelyPath: livelyFile, livelyName: "Fluid", livelyPreviewPath: livelyPreview,
+            enableStatic: true, staticPath: staticFile, bingCacheDir: bingDir);
+        Assert.Equal(WallpaperHeroSource.LivelyWallpaper, heroLively.Source);
+        Assert.Equal("Lively Wallpaper", heroLively.SourceBadge);
+        Assert.Equal("Fluid", heroLively.DisplayName);
+        Assert.Equal(livelyPreview, heroLively.PreviewPath);
+
+        // 3. Dynamic disabled, static set -> StaticImage
+        var heroStatic = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: weFile, weName: "Cyber City", wePreviewPath: wePreview,
+            enableLively: false, livelyPath: livelyFile, livelyName: "Fluid", livelyPreviewPath: livelyPreview,
+            enableStatic: true, staticPath: staticFile, bingCacheDir: bingDir);
+        Assert.Equal(WallpaperHeroSource.StaticImage, heroStatic.Source);
+        Assert.Equal("静态壁纸", heroStatic.SourceBadge);
+        Assert.Equal("img0.jpg", heroStatic.DisplayName);
+        Assert.Equal(staticFile, heroStatic.PreviewPath);
+
+        // 4. Static path inside Bing cache -> BingDaily badge
+        var heroBing = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: null, weName: null, wePreviewPath: null,
+            enableLively: false, livelyPath: null, livelyName: null, livelyPreviewPath: null,
+            enableStatic: true, staticPath: bingFile, bingCacheDir: bingDir);
+        Assert.Equal(WallpaperHeroSource.BingDaily, heroBing.Source);
+        Assert.Equal("Bing 壁纸", heroBing.SourceBadge);
+        Assert.Equal("bing_20261204_snow.jpg", heroBing.DisplayName);
+        Assert.Equal(bingFile, heroBing.PreviewPath);
+
+        // 5. Nothing configured -> None
+        var heroNone = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: null, weName: null, wePreviewPath: null,
+            enableLively: false, livelyPath: null, livelyName: null, livelyPreviewPath: null,
+            enableStatic: false, staticPath: null, bingCacheDir: bingDir);
+        Assert.Equal(WallpaperHeroSource.None, heroNone.Source);
+        Assert.Equal("系统默认", heroNone.SourceBadge);
+        Assert.Equal(string.Empty, heroNone.PreviewPath);
+    }
+
+    [Fact]
+    public void ResolveActiveWallpaperHero_FallsBackPreviewPathWhenMissing()
+    {
+        var hero = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: true, wePath: @"D:\Steam\workshop\456\project.json", weName: null, wePreviewPath: null,
+            enableLively: false, livelyPath: null, livelyName: null, livelyPreviewPath: null,
+            enableStatic: false, staticPath: null, bingCacheDir: null);
+
+        Assert.Equal(WallpaperHeroSource.WallpaperEngine, hero.Source);
+        Assert.Equal("project.json", hero.DisplayName);
+        Assert.Equal(string.Empty, hero.PreviewPath);
+    }
+
+    [Fact]
+    public void BuildDesktopSummaries_ProducesOneBasedIndexCurrentFlagAndCounts()
+    {
+        var d1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        var d2 = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var d3 = Guid.Parse("33333333-3333-3333-3333-333333333333");
+        var counts = new Dictionary<string, int>
+        {
+            [d1.ToString("N")] = 12,
+            [d2.ToString("N")] = 0,
+            [d3.ToString("N")] = 5,
+        };
+
+        var items = UiStateMath.BuildDesktopSummaries(
+            new[] { d1, d2, d3 },
+            d2.ToString("N"),
+            k => counts.TryGetValue(k, out var c) ? c : 0);
+
+        Assert.Equal(3, items.Count);
+        Assert.Equal(1, items[0].Index);
+        Assert.Equal("桌面 1", items[0].Name);
+        Assert.Equal(12, items[0].IconCount);
+        Assert.False(items[0].IsCurrent);
+        Assert.Equal("12 项", items[0].CountLabel);
+
+        Assert.Equal(2, items[1].Index);
+        Assert.True(items[1].IsCurrent);
+        Assert.Equal("0 项", items[1].CountLabel);
+
+        Assert.Equal(3, items[2].Index);
+        Assert.Equal(5, items[2].IconCount);
+        Assert.False(items[2].IsCurrent);
+    }
+
+    [Fact]
+    public void BuildHotkeyDisplayItems_MatchesDefaultAndCustomConflicts()
+    {
+        var custom = new Dictionary<string, int>
+        {
+            ["desktop1"] = 0x70, // F1
+            ["desktop2"] = 0,    // invalid -> fallback to default Ctrl+Alt+2
+            ["toggle"] = -5,     // invalid -> fallback to default Ctrl+Alt+S
+        };
+        var failed = new[] { "Ctrl+Alt+VK(0x70)", "Ctrl+Alt+S" };
+
+        var items = UiStateMath.BuildHotkeyDisplayItems(custom, failed);
+
+        Assert.Equal(7, items.Count);
+        var d1 = Assert.Single(items, i => i.ActionKey == "desktop1");
+        Assert.Equal("Ctrl+Alt+VK(0x70)", d1.ShortcutLabel);
+        Assert.True(d1.IsConflicted);
+
+        var d2 = Assert.Single(items, i => i.ActionKey == "desktop2");
+        Assert.Equal("Ctrl+Alt+2", d2.ShortcutLabel);
+        Assert.False(d2.IsConflicted);
+
+        var toggle = Assert.Single(items, i => i.ActionKey == "toggle");
+        Assert.Equal("Ctrl+Alt+S", toggle.ShortcutLabel);
+        Assert.True(toggle.IsConflicted);
+    }
+
+    [Theory]
+    [InlineData(1040, 96u, 1040)]
+    [InlineData(1040, 144u, 1560)]
+    [InlineData(860, 144u, 1290)]
+    [InlineData(720, 192u, 1440)]
+    [InlineData(1040, 0u, 1040)]
+    public void ScaleByDpi_ScalesDipsAndGuardsZeroDpi(int dip, uint dpi, int expectedPixels)
+    {
+        Assert.Equal(expectedPixels, UiStateMath.ScaleByDpi(dip, dpi));
+    }
+
+    [Fact]
+    public void ComputeFilteredMoveTargetIndex_MovesToAdjacentVisibleItemInFullList()
+    {
+        // Full list: [A(0), B(1), C(2), D(3), E(4)]
+        // Filtered view contains only indices [1 (B), 4 (E)]
+        var full = new[] { "A", "B", "C", "D", "E" };
+        var visible = new[] { "B", "E" };
+
+        // Moving E (visible index 1, full index 4) up (-1) should target B's full index (1)
+        var upTarget = UiStateMath.ComputeFilteredMoveTargetIndex(full, visible, "E", -1);
+        Assert.Equal(1, upTarget);
+
+        // Moving B (visible index 0, full index 1) down (+1) should target E's full index (4)
+        var downTarget = UiStateMath.ComputeFilteredMoveTargetIndex(full, visible, "B", +1);
+        Assert.Equal(4, downTarget);
+
+        // At top/bottom boundary of visible list -> -1
+        Assert.Equal(-1, UiStateMath.ComputeFilteredMoveTargetIndex(full, visible, "B", -1));
+        Assert.Equal(-1, UiStateMath.ComputeFilteredMoveTargetIndex(full, visible, "E", +1));
+    }
+
+    [Theory]
+    [InlineData(WallpaperHeroSource.None, "使用系统默认壁纸")]
+    [InlineData(WallpaperHeroSource.WallpaperEngine, "暂无缩略图预览")]
+    [InlineData(WallpaperHeroSource.LivelyWallpaper, "暂无缩略图预览")]
+    [InlineData(WallpaperHeroSource.StaticImage, "暂无缩略图预览")]
+    [InlineData(WallpaperHeroSource.BingDaily, "暂无缩略图预览")]
+    public void ResolveHeroPlaceholderText_DistinguishesDefaultFromMissingPreview(WallpaperHeroSource source, string expected)
+    {
+        Assert.Equal(expected, UiStateMath.ResolveHeroPlaceholderText(source));
+    }
+
+    [Theory]
+    [InlineData(138, 96u, 142)]
+    [InlineData(207, 144u, 142)]
+    [InlineData(0, 96u, 148)]
+    [InlineData(-10, 96u, 148)]
+    [InlineData(276, 192u, 142)]
+    public void ComputeTitleBarInsetDip_ConvertsPhysicalInsetAndFallsBackSafely(int rightInsetPx, uint dpi, int expectedDip)
+    {
+        Assert.Equal(expectedDip, UiStateMath.ComputeTitleBarInsetDip(rightInsetPx, dpi));
+    }
+
+    [Theory]
+    [InlineData("桌面 1", WallpaperHeroSource.StaticImage, true, "桌面 1 · 当前生效壁纸")]
+    [InlineData("桌面 1", WallpaperHeroSource.StaticImage, false, "桌面 1 · 已选静态壁纸（同步已关闭）")]
+    [InlineData("桌面 2", WallpaperHeroSource.BingDaily, false, "桌面 2 · 已选静态壁纸（同步已关闭）")]
+    [InlineData("桌面 1", WallpaperHeroSource.WallpaperEngine, false, "桌面 1 · 当前生效壁纸")]
+    [InlineData("桌面 1", WallpaperHeroSource.None, false, "桌面 1 · 当前壁纸")]
+    public void FormatHeroDesktopLabel_IndicatesWhenStaticSyncIsDisabled(
+        string desktopName, WallpaperHeroSource source, bool enableStatic, string expected)
+    {
+        Assert.Equal(expected, UiStateMath.FormatHeroDesktopLabel(desktopName, source, enableStatic));
+    }
+}

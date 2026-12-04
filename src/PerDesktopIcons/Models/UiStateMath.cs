@@ -1,0 +1,292 @@
+namespace PerDesktopIcons.Models;
+
+/// <summary>桌面壁纸英雄预览卡的当前来源类型。</summary>
+public enum WallpaperHeroSource
+{
+    None,
+    StaticImage,
+    BingDaily,
+    WallpaperEngine,
+    LivelyWallpaper,
+}
+
+/// <summary>桌面壁纸页顶部 16:9 英雄预览卡的展示快照。</summary>
+public sealed record ActiveWallpaperHero(
+    WallpaperHeroSource Source,
+    string SourceBadge,
+    string DisplayName,
+    string FilePath,
+    string PreviewPath);
+
+/// <summary>虚拟桌面右侧摘要卡片的数据项。</summary>
+public sealed record DesktopSummaryItem(
+    int Index,
+    string Key,
+    string Name,
+    int IconCount,
+    bool IsCurrent,
+    string CountLabel)
+{
+    public string IndexText => Index.ToString();
+    public string ComboDisplayName => IsCurrent ? $"{Name}（当前）" : Name;
+}
+
+/// <summary>设置页快捷键速查表的数据项。</summary>
+public sealed record HotkeyDisplayItem(
+    string ActionKey,
+    string Description,
+    string ShortcutLabel,
+    bool IsConflicted);
+
+/// <summary>
+/// 纯 C# UI 状态推导逻辑（无 WinUI 依赖，便于独立单元测试）：
+/// 主题值归一化、多源壁纸英雄卡优先级裁决、虚拟桌面摘要构建、全局快捷键与冲突映射。
+/// </summary>
+public static class UiStateMath
+{
+    private static readonly (string ActionKey, string Description, string DefaultLabel)[] DefaultHotkeys =
+    {
+        ("desktop1", "切换到桌面 1", "Ctrl+Alt+1"),
+        ("desktop2", "切换到桌面 2", "Ctrl+Alt+2"),
+        ("desktop3", "切换到桌面 3", "Ctrl+Alt+3"),
+        ("desktop4", "切换到桌面 4", "Ctrl+Alt+4"),
+        ("prev",     "切换到上一个桌面", "Ctrl+Alt+Left"),
+        ("next",     "切换到下一个桌面", "Ctrl+Alt+Right"),
+        ("toggle",   "显示 / 隐藏桌面图标", "Ctrl+Alt+S"),
+    };
+
+    /// <summary>将配置中的主题字符串归一化为 "System" / "Light" / "Dark"。</summary>
+    public static string NormalizeAppTheme(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "System";
+        }
+        var trimmed = raw.Trim();
+        if (trimmed.Equals("Light", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Light";
+        }
+        if (trimmed.Equals("Dark", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Dark";
+        }
+        return "System";
+    }
+
+    /// <summary>
+    /// 按 Windows 桌面真实渲染层级裁决英雄预览卡应展示的壁纸：
+    /// 已启用 Wallpaper Engine > 已启用 Lively Wallpaper > 静态/Bing 壁纸 > 系统默认。
+    /// </summary>
+    public static ActiveWallpaperHero ResolveActiveWallpaperHero(
+        bool enableWe,
+        string? wePath,
+        string? weName,
+        string? wePreviewPath,
+        bool enableLively,
+        string? livelyPath,
+        string? livelyName,
+        string? livelyPreviewPath,
+        bool enableStatic,
+        string? staticPath,
+        string? bingCacheDir)
+    {
+        _ = enableStatic;
+
+        if (enableWe && !string.IsNullOrWhiteSpace(wePath))
+        {
+            var path = wePath.Trim();
+            var name = string.IsNullOrWhiteSpace(weName) ? Path.GetFileName(path) : weName.Trim();
+            var preview = string.IsNullOrWhiteSpace(wePreviewPath) ? string.Empty : wePreviewPath.Trim();
+            return new ActiveWallpaperHero(
+                WallpaperHeroSource.WallpaperEngine,
+                "Wallpaper Engine",
+                name,
+                path,
+                preview);
+        }
+
+        if (enableLively && !string.IsNullOrWhiteSpace(livelyPath))
+        {
+            var path = livelyPath.Trim();
+            var name = string.IsNullOrWhiteSpace(livelyName) ? Path.GetFileName(path) : livelyName.Trim();
+            var preview = string.IsNullOrWhiteSpace(livelyPreviewPath) ? string.Empty : livelyPreviewPath.Trim();
+            return new ActiveWallpaperHero(
+                WallpaperHeroSource.LivelyWallpaper,
+                "Lively Wallpaper",
+                name,
+                path,
+                preview);
+        }
+
+        if (!string.IsNullOrWhiteSpace(staticPath))
+        {
+            var path = staticPath.Trim();
+            var isBing = IsPathInsideDirectory(path, bingCacheDir);
+            return new ActiveWallpaperHero(
+                isBing ? WallpaperHeroSource.BingDaily : WallpaperHeroSource.StaticImage,
+                isBing ? "Bing 壁纸" : "静态壁纸",
+                Path.GetFileName(path),
+                path,
+                path);
+        }
+
+        return new ActiveWallpaperHero(
+            WallpaperHeroSource.None,
+            "系统默认",
+            "未设置独立壁纸",
+            string.Empty,
+            string.Empty);
+    }
+
+    /// <summary>构建虚拟桌面摘要列表（1 起编号、当前标记与图标数量标签）。</summary>
+    public static IReadOnlyList<DesktopSummaryItem> BuildDesktopSummaries(
+        IReadOnlyList<Guid> desktopIds,
+        string? currentKey,
+        Func<string, int> countResolver)
+    {
+        var result = new List<DesktopSummaryItem>(desktopIds.Count);
+        for (var i = 0; i < desktopIds.Count; i++)
+        {
+            var key = desktopIds[i].ToString("N");
+            var count = Math.Max(0, countResolver(key));
+            var isCurrent = !string.IsNullOrEmpty(currentKey) &&
+                            string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase);
+            result.Add(new DesktopSummaryItem(
+                Index: i + 1,
+                Key: key,
+                Name: $"桌面 {i + 1}",
+                IconCount: count,
+                IsCurrent: isCurrent,
+                CountLabel: $"{count} 项"));
+        }
+        return result;
+    }
+
+    /// <summary>构建设置页全局快捷键列表，并与 TrayHost.FailedHotkeys 匹配冲突状态。</summary>
+    public static IReadOnlyList<HotkeyDisplayItem> BuildHotkeyDisplayItems(
+        IReadOnlyDictionary<string, int>? customHotkeys,
+        IReadOnlyList<string>? failedHotkeys)
+    {
+        var failedSet = failedHotkeys is { Count: > 0 }
+            ? new HashSet<string>(failedHotkeys, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var result = new List<HotkeyDisplayItem>(DefaultHotkeys.Length);
+        foreach (var (actionKey, description, defaultLabel) in DefaultHotkeys)
+        {
+            var label = defaultLabel;
+            if (customHotkeys is not null &&
+                customHotkeys.TryGetValue(actionKey, out var customVk) &&
+                customVk > 0)
+            {
+                label = $"Ctrl+Alt+VK(0x{(uint)customVk:X2})";
+            }
+            result.Add(new HotkeyDisplayItem(
+                ActionKey: actionKey,
+                Description: description,
+                ShortcutLabel: label,
+                IsConflicted: failedSet.Contains(label)));
+        }
+        return result;
+    }
+
+    private static bool IsPathInsideDirectory(string filePath, string? directoryPath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(directoryPath))
+        {
+            return false;
+        }
+        try
+        {
+            var fullFile = Path.GetFullPath(filePath);
+            var fullDir = Path.GetFullPath(directoryPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                          + Path.DirectorySeparatorChar;
+            return fullFile.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>将逻辑 DIP 尺寸按窗口 DPI（96 为 100%）换算为物理像素，供 AppWindow.Resize/MinSize 使用。</summary>
+    public static int ScaleByDpi(int dip, uint dpi)
+    {
+        var effectiveDpi = dpi == 0 ? 96u : dpi;
+        return (int)Math.Round(dip * (effectiveDpi / 96.0));
+    }
+
+    /// <summary>
+    /// 在可能处于搜索过滤状态的视图中，计算选中项向上/向下移动一位时对应到完整列表的目标索引；
+    /// 已在可见列表边界或找不到项时返回 -1。
+    /// </summary>
+    public static int ComputeFilteredMoveTargetIndex<T>(
+        IReadOnlyList<T> fullList,
+        IReadOnlyList<T> visibleList,
+        T selectedItem,
+        int delta)
+    {
+        if (delta == 0 || fullList.Count == 0 || visibleList.Count == 0)
+        {
+            return -1;
+        }
+        var comparer = EqualityComparer<T>.Default;
+        var visibleIndex = -1;
+        for (var i = 0; i < visibleList.Count; i++)
+        {
+            if (comparer.Equals(visibleList[i], selectedItem))
+            {
+                visibleIndex = i;
+                break;
+            }
+        }
+        var targetVisibleIndex = visibleIndex + delta;
+        if (visibleIndex < 0 || targetVisibleIndex < 0 || targetVisibleIndex >= visibleList.Count)
+        {
+            return -1;
+        }
+        var neighbor = visibleList[targetVisibleIndex];
+        for (var i = 0; i < fullList.Count; i++)
+        {
+            if (comparer.Equals(fullList[i], neighbor))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>区分“系统默认未配置”与“已配置但无缩略图预览”时的英雄卡占位提示文案。</summary>
+    public static string ResolveHeroPlaceholderText(WallpaperHeroSource source) =>
+        source == WallpaperHeroSource.None ? "使用系统默认壁纸" : "暂无缩略图预览";
+
+    /// <summary>
+    /// 将 AppWindow.TitleBar.RightInset（物理像素）按当前窗口 DPI 换算为安全留白 DIP；
+    /// 尚未初始化（<= 0）时回退默认留白宽度。
+    /// </summary>
+    public static int ComputeTitleBarInsetDip(int rightInsetPx, uint dpi, int fallbackDip = 148)
+    {
+        if (rightInsetPx <= 0)
+        {
+            return fallbackDip;
+        }
+        var scale = (dpi == 0 ? 96u : dpi) / 96.0;
+        return (int)Math.Ceiling(rightInsetPx / scale) + 4;
+    }
+
+    /// <summary>生成英雄预览卡顶部桌面状态标题，当静态/Bing 同步开关关闭时明确标注。</summary>
+    public static string FormatHeroDesktopLabel(string desktopDisplayName, WallpaperHeroSource source, bool enableStatic)
+    {
+        var name = string.IsNullOrWhiteSpace(desktopDisplayName) ? "当前桌面" : desktopDisplayName.Trim();
+        if (source == WallpaperHeroSource.None)
+        {
+            return $"{name} · 当前壁纸";
+        }
+        if ((source == WallpaperHeroSource.StaticImage || source == WallpaperHeroSource.BingDaily) && !enableStatic)
+        {
+            return $"{name} · 已选静态壁纸（同步已关闭）";
+        }
+        return $"{name} · 当前生效壁纸";
+    }
+}

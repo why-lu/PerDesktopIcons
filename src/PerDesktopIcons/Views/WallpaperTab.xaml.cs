@@ -6,41 +6,159 @@ using PerDesktopIcons.Services;
 
 namespace PerDesktopIcons.Views;
 
-/// <summary>桌面壁纸页签：封装系统自带壁纸、自选图片、Wallpaper Engine、Lively Wallpaper 与 Bing 每日壁纸。</summary>
+/// <summary>桌面壁纸页：顶部 16:9 多源英雄预览卡 + 四源 SelectorBar 与统一圆角缩略图网格。</summary>
 public sealed partial class WallpaperTab : UserControl
 {
     private readonly AppHost _host = App.Host;
     private IntPtr _ownerHwnd;
-    private bool _loading = true;
+    private bool _bingCacheLoaded;
+    private string _currentKey = string.Empty;
+    private string _desktopDisplayName = "当前桌面";
+    private List<WallpaperItem> _weItems = new();
+    private List<WallpaperItem> _livelyItems = new();
+    private ActiveWallpaperHero _currentHero = new(WallpaperHeroSource.None, "系统默认", "未设置独立壁纸", string.Empty, string.Empty);
+
+    // 独立并发事件抑制与版本号，彻底消除多异步任务间的 _loading 互相覆盖和过期缩略图回写
+    private bool _suppressStaticToggle;
+    private bool _suppressWeToggle;
+    private bool _suppressLivelyToggle;
+    private bool _suppressSystemSelection;
+    private bool _suppressWeSelection;
+    private bool _suppressLivelySelection;
+    private bool _suppressBingSelection;
+
+    private int _heroVersion;
+    private int _systemVersion;
+    private int _weVersion;
+    private int _livelyVersion;
+    private int _bingVersion;
+
+    private string ActiveDesktopKey => string.IsNullOrEmpty(_currentKey) ? _host.Desktops.CurrentKey : _currentKey;
 
     public event Action<string>? StatusMessage;
 
     public WallpaperTab()
     {
         InitializeComponent();
-        BingCacheHintText.Text = $"点列表项设为当前桌面壁纸（图片存到 {AppPaths.BingWallpapers}）";
+        BingCacheHintText.Text = $"缓存目录：{AppPaths.BingWallpapers}";
     }
 
     public void Initialize(IntPtr ownerHwnd) => _ownerHwnd = ownerHwnd;
 
-    public void RefreshState(string currentKey)
+    public void RefreshState(string currentKey, string desktopDisplayName = "当前桌面")
     {
-        _loading = true;
+        _currentKey = currentKey;
+        _desktopDisplayName = string.IsNullOrWhiteSpace(desktopDisplayName) ? "当前桌面" : desktopDisplayName;
+
+        _suppressStaticToggle = true;
         WallpaperToggle.IsOn = _host.Config.Current.EnableDesktopWallpaper;
-        var wp = _host.Icons?.GetWallpaper(currentKey);
-        WallpaperPathText.Text = string.IsNullOrEmpty(wp) ? "未设置" : wp;
+        _suppressStaticToggle = false;
+
+        HeroDesktopLabel.Text = $"{_desktopDisplayName} · 当前生效壁纸";
+
+        _ = RefreshHeroAsync();
         _ = LoadSystemWallpapersAsync(currentKey);
         _ = LoadWeStatusAsync(currentKey);
         _ = LoadLivelyStatusAsync(currentKey);
-        _loading = false;
+        if (_bingCacheLoaded)
+        {
+            _ = LoadBingCachedAsync();
+        }
+    }
+
+    private void SourceSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
+    {
+        var selected = sender.SelectedItem;
+        SystemPanel.Visibility = ReferenceEquals(selected, SystemSourceItem) ? Visibility.Visible : Visibility.Collapsed;
+        WePanel.Visibility = ReferenceEquals(selected, WeSourceItem) ? Visibility.Visible : Visibility.Collapsed;
+        LivelyPanel.Visibility = ReferenceEquals(selected, LivelySourceItem) ? Visibility.Visible : Visibility.Collapsed;
+        BingPanel.Visibility = ReferenceEquals(selected, BingSourceItem) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (ReferenceEquals(selected, BingSourceItem) && !_bingCacheLoaded)
+        {
+            _bingCacheLoaded = true;
+            _ = LoadBingCachedAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- Hero 预览卡
+
+    private async Task RefreshHeroAsync()
+    {
+        var version = Interlocked.Increment(ref _heroVersion);
+        var key = ActiveDesktopKey;
+        var cfg = _host.Config.Current;
+
+        var wePath = _host.Icons?.GetWeWallpaper(key);
+        var weMatch = !string.IsNullOrEmpty(wePath)
+            ? _weItems.FirstOrDefault(i => string.Equals(i.Path, wePath, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        var livelyPath = _host.Icons?.GetLivelyWallpaper(key);
+        var livelyMatch = !string.IsNullOrEmpty(livelyPath)
+            ? _livelyItems.FirstOrDefault(i => string.Equals(i.Path, livelyPath, StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        var staticPath = _host.Icons?.GetWallpaper(key);
+
+        var hero = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: cfg.EnableWallpaperEngineSync,
+            wePath: wePath,
+            weName: weMatch?.FileName,
+            wePreviewPath: weMatch is null ? null : (string.IsNullOrEmpty(weMatch.PreviewPath) ? weMatch.Path : weMatch.PreviewPath),
+            enableLively: cfg.EnableLivelySync,
+            livelyPath: livelyPath,
+            livelyName: livelyMatch?.FileName,
+            livelyPreviewPath: livelyMatch is null ? null : (string.IsNullOrEmpty(livelyMatch.PreviewPath) ? livelyMatch.Path : livelyMatch.PreviewPath),
+            enableStatic: cfg.EnableDesktopWallpaper,
+            staticPath: staticPath,
+            bingCacheDir: AppPaths.BingWallpapers);
+
+        _currentHero = hero;
+        HeroDesktopLabel.Text = UiStateMath.FormatHeroDesktopLabel(_desktopDisplayName, hero.Source, cfg.EnableDesktopWallpaper);
+        HeroSourceBadgeText.Text = hero.SourceBadge;
+        HeroTitleText.Text = hero.DisplayName;
+        HeroPlaceholderText.Text = UiStateMath.ResolveHeroPlaceholderText(hero.Source);
+        HeroPathText.Text = string.IsNullOrEmpty(hero.FilePath)
+            ? "从下方壁纸库选择，或点击“选择本地图片…”为当前桌面设定壁纸"
+            : hero.FilePath;
+        ToolTipService.SetToolTip(HeroPathText, string.IsNullOrEmpty(hero.FilePath) ? null : hero.FilePath);
+        ClearWallpaperButton.IsEnabled = hero.Source != WallpaperHeroSource.None;
+
+        if (string.IsNullOrEmpty(hero.PreviewPath))
+        {
+            HeroPreviewBrush.ImageSource = null;
+            HeroPreviewRect.Visibility = Visibility.Collapsed;
+            HeroPlaceholder.Visibility = Visibility.Visible;
+            return;
+        }
+
+        var thumb = await WallpaperService.GetThumbnailAsync(hero.PreviewPath, 416, 234);
+        if (version != _heroVersion)
+        {
+            return;
+        }
+
+        if (thumb is not null)
+        {
+            HeroPreviewBrush.ImageSource = thumb;
+            HeroPreviewRect.Visibility = Visibility.Visible;
+            HeroPlaceholder.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            HeroPreviewBrush.ImageSource = null;
+            HeroPreviewRect.Visibility = Visibility.Collapsed;
+            HeroPlaceholder.Visibility = Visibility.Visible;
+        }
     }
 
     private void WallpaperToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_suppressStaticToggle) return;
         _host.Config.Current.EnableDesktopWallpaper = WallpaperToggle.IsOn;
         _host.Config.Save();
-        var key = _host.Desktops.CurrentKey;
+        var key = ActiveDesktopKey;
         if (WallpaperToggle.IsOn)
         {
             var wp = _host.Icons?.GetWallpaper(key);
@@ -57,6 +175,7 @@ public sealed partial class WallpaperTab : UserControl
                 WallpaperService.Set(original);
             }
         }
+        _ = RefreshHeroAsync();
     }
 
     private void PickWallpaperButton_Click(object sender, RoutedEventArgs e)
@@ -67,67 +186,119 @@ public sealed partial class WallpaperTab : UserControl
         {
             return;
         }
-        ApplyWallpaperSelection(path);
+        _suppressSystemSelection = true;
+        SystemWallpaperGrid.SelectedItem = (SystemWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
+            ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+        _suppressSystemSelection = false;
+
+        _suppressBingSelection = true;
+        BingWallpaperGrid.SelectedItem = (BingWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
+            ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+        _suppressBingSelection = false;
+
+        ApplyStaticWallpaperSelection(path);
     }
 
     private void ClearWallpaperButton_Click(object sender, RoutedEventArgs e)
     {
-        var key = _host.Desktops.CurrentKey;
-        _host.Icons?.SetWallpaper(key, null);
-        WallpaperPathText.Text = "未设置";
-        var original = _host.Config.Current.OriginalWallpaper;
-        if (!string.IsNullOrEmpty(original))
+        var key = ActiveDesktopKey;
+        switch (_currentHero.Source)
         {
-            WallpaperService.Set(original);
+            case WallpaperHeroSource.WallpaperEngine:
+                _host.Icons?.SetWeWallpaper(key, null);
+                _suppressWeSelection = true;
+                WeWallpaperGrid.SelectedItem = null;
+                _suppressWeSelection = false;
+                StatusMessage?.Invoke("已清除当前桌面的 Wallpaper Engine 壁纸");
+                break;
+
+            case WallpaperHeroSource.LivelyWallpaper:
+                _host.Icons?.SetLivelyWallpaper(key, null);
+                _suppressLivelySelection = true;
+                LivelyWallpaperGrid.SelectedItem = null;
+                _suppressLivelySelection = false;
+                StatusMessage?.Invoke("已清除当前桌面的 Lively 壁纸");
+                break;
+
+            case WallpaperHeroSource.StaticImage:
+            case WallpaperHeroSource.BingDaily:
+                _host.Icons?.SetWallpaper(key, null);
+                var original = _host.Config.Current.OriginalWallpaper;
+                if (!string.IsNullOrEmpty(original))
+                {
+                    WallpaperService.Set(original);
+                }
+                _suppressSystemSelection = true;
+                SystemWallpaperGrid.SelectedItem = null;
+                _suppressSystemSelection = false;
+                _suppressBingSelection = true;
+                BingWallpaperGrid.SelectedItem = null;
+                _suppressBingSelection = false;
+                StatusMessage?.Invoke("已清除当前桌面壁纸");
+                break;
+
+            default:
+                return;
         }
-        SystemWallpaperList.SelectedItem = null;
-        StatusMessage?.Invoke("已清除当前桌面壁纸");
+        _ = RefreshHeroAsync();
     }
 
-    private void SystemWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ApplyStaticWallpaperSelection(string path)
     {
-        if (_loading || SystemWallpaperList.SelectedItem is not WallpaperItem item) return;
-        ApplyWallpaperSelection(item.Path);
-    }
-
-    private void ApplyWallpaperSelection(string path)
-    {
-        var key = _host.Desktops.CurrentKey;
+        var key = ActiveDesktopKey;
         if (_host.Icons?.SetWallpaper(key, path) == true)
         {
-            WallpaperPathText.Text = path;
             if (!_host.Config.Current.EnableDesktopWallpaper)
             {
                 _host.Config.Current.EnableDesktopWallpaper = true;
                 _host.Config.Save();
+                _suppressStaticToggle = true;
                 WallpaperToggle.IsOn = true;
+                _suppressStaticToggle = false;
             }
+            _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"已将壁纸设到当前桌面：{Path.GetFileName(path)}");
         }
     }
 
+    // ---------------------------------------------------------------- 系统自带壁纸
+
+    private void SystemWallpaperGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSystemSelection || SystemWallpaperGrid.SelectedItem is not WallpaperItem item) return;
+        ApplyStaticWallpaperSelection(item.Path);
+    }
+
     private async Task LoadSystemWallpapersAsync(string currentKey)
     {
+        var version = Interlocked.Increment(ref _systemVersion);
         try
         {
-            var paths = WallpaperService.GetSystemWallpapers();
-            var items = paths.Select(p => new WallpaperItem
-            {
-                Path = p,
-                FileName = Path.GetFileName(p),
-            }).ToList();
-            SystemWallpaperList.ItemsSource = items;
+            var items = await Task.Run(() => WallpaperService.GetSystemWallpapers()
+                .Select(p => new WallpaperItem
+                {
+                    Path = p,
+                    FileName = Path.GetFileName(p),
+                })
+                .ToList());
+            if (version != _systemVersion) return;
 
+            _suppressSystemSelection = true;
+            SystemWallpaperGrid.ItemsSource = items;
             var current = _host.Icons?.GetWallpaper(currentKey);
             if (!string.IsNullOrEmpty(current))
             {
-                SystemWallpaperList.SelectedItem = items.FirstOrDefault(
+                SystemWallpaperGrid.SelectedItem = items.FirstOrDefault(
                     w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
             }
+            _suppressSystemSelection = false;
 
             foreach (var item in items)
             {
-                item.Preview = await WallpaperService.GetThumbnailAsync(item.Path);
+                if (version != _systemVersion) return;
+                var thumb = await WallpaperService.GetThumbnailAsync(item.Path, 240, 135);
+                if (version != _systemVersion) return;
+                item.Preview = thumb;
             }
         }
         catch (Exception ex)
@@ -140,44 +311,66 @@ public sealed partial class WallpaperTab : UserControl
 
     private async Task LoadWeStatusAsync(string currentKey)
     {
+        var version = Interlocked.Increment(ref _weVersion);
         try
         {
-            var installed = WallpaperEngineService.FindInstallDir();
+            var (installed, items) = await Task.Run(() =>
+            {
+                var dir = WallpaperEngineService.FindInstallDir();
+                var list = dir is null ? new List<WallpaperItem>() : WallpaperEngineService.ListWallpaperItems().ToList();
+                return (dir, list);
+            });
+            if (version != _weVersion) return;
+
             if (installed is null)
             {
-                WeStatusText.Text = "未检测到 Wallpaper Engine（Steam 应用 431960）";
+                _weItems = new List<WallpaperItem>();
+                WeStatusText.Text = "未检测到安装（Steam AppID 431960）";
                 WeSyncToggle.IsEnabled = false;
-                WeWallpaperList.IsEnabled = false;
                 WeClearButton.IsEnabled = false;
-                WeCurrentText.Text = "WE 当前壁纸：-";
+                WeWallpaperGrid.Visibility = Visibility.Collapsed;
+                WeEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
 
             WeStatusText.Text = $"已安装：{installed}";
             WeSyncToggle.IsEnabled = true;
-            WeWallpaperList.IsEnabled = true;
             WeClearButton.IsEnabled = true;
+
+            _suppressWeToggle = true;
             WeSyncToggle.IsOn = _host.Config.Current.EnableWallpaperEngineSync;
+            _suppressWeToggle = false;
 
-            var weCurrent = WallpaperEngineService.GetCurrentWallpaper();
-            WeCurrentText.Text = string.IsNullOrEmpty(weCurrent)
-                ? "WE 当前壁纸：-"
-                : $"WE 当前壁纸：{Path.GetFileName(weCurrent)}";
+            _weItems = items;
+            _suppressWeSelection = true;
+            WeWallpaperGrid.ItemsSource = items;
 
-            var items = WallpaperEngineService.ListWallpaperItems().ToList();
-            WeWallpaperList.ItemsSource = items;
+            var hasItems = items.Count > 0;
+            WeWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            WeEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasItems)
+            {
+                WeEmptyTitle.Text = "未扫描到 Wallpaper Engine 壁纸";
+                WeEmptySubtitle.Text = "请确认已在 Steam 创意工坊订阅或下载壁纸";
+            }
 
             var selected = _host.Icons?.GetWeWallpaper(currentKey);
             if (!string.IsNullOrEmpty(selected))
             {
-                WeWallpaperList.SelectedItem = items.FirstOrDefault(d =>
+                WeWallpaperGrid.SelectedItem = items.FirstOrDefault(d =>
                     string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
             }
+            _suppressWeSelection = false;
+
+            _ = RefreshHeroAsync();
 
             foreach (var item in items)
             {
+                if (version != _weVersion) return;
                 var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
-                item.Preview = await WallpaperService.GetThumbnailAsync(previewFile, 160, 90);
+                var thumb = await WallpaperService.GetThumbnailAsync(previewFile, 240, 135);
+                if (version != _weVersion) return;
+                item.Preview = thumb;
             }
         }
         catch (Exception ex)
@@ -188,74 +381,106 @@ public sealed partial class WallpaperTab : UserControl
 
     private void WeSyncToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        WeDetails.Visibility = WeSyncToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
-        if (_loading) return;
+        if (_suppressWeToggle) return;
         _host.Config.Current.EnableWallpaperEngineSync = WeSyncToggle.IsOn;
         _host.Config.Save();
+        _ = RefreshHeroAsync();
     }
 
-    private void WeWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void WeWallpaperGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || WeWallpaperList.SelectedItem is not WallpaperItem item) return;
-        var key = _host.Desktops.CurrentKey;
+        if (_suppressWeSelection || WeWallpaperGrid.SelectedItem is not WallpaperItem item) return;
+        var key = ActiveDesktopKey;
         if (_host.Icons?.SetWeWallpaper(key, item.Path) == true)
         {
             if (!_host.Config.Current.EnableWallpaperEngineSync)
             {
                 _host.Config.Current.EnableWallpaperEngineSync = true;
                 _host.Config.Save();
+                _suppressWeToggle = true;
                 WeSyncToggle.IsOn = true;
+                _suppressWeToggle = false;
             }
-            WeCurrentText.Text = $"当前桌面已设：{item.FileName}";
+            _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"WE 壁纸已设到当前桌面：{item.FileName}");
         }
     }
 
     private void WeClearButton_Click(object sender, RoutedEventArgs e)
     {
-        var key = _host.Desktops.CurrentKey;
+        var key = ActiveDesktopKey;
         _host.Icons?.SetWeWallpaper(key, null);
-        WeWallpaperList.SelectedItem = null;
-        WeCurrentText.Text = "当前桌面未设置 WE 壁纸";
+        _suppressWeSelection = true;
+        WeWallpaperGrid.SelectedItem = null;
+        _suppressWeSelection = false;
+        _ = RefreshHeroAsync();
+        StatusMessage?.Invoke("已清除当前桌面的 Wallpaper Engine 壁纸");
     }
 
     // ---------------------------------------------------------------- Lively Wallpaper
 
     private async Task LoadLivelyStatusAsync(string currentKey)
     {
+        var version = Interlocked.Increment(ref _livelyVersion);
         try
         {
-            var installed = LivelyWallpaperService.FindInstallDir();
+            var (installed, items) = await Task.Run(() =>
+            {
+                var dir = LivelyWallpaperService.FindInstallDir();
+                var list = dir is null ? new List<WallpaperItem>() : LivelyWallpaperService.ListWallpaperItems().ToList();
+                return (dir, list);
+            });
+            if (version != _livelyVersion) return;
+
             if (installed is null)
             {
-                LivelyStatusText.Text = "未检测到 Lively Wallpaper（免费开源，官网 rocksdanister.com/lively）";
+                _livelyItems = new List<WallpaperItem>();
+                LivelyStatusText.Text = "未检测到安装（开源免费：rocksdanister.com/lively）";
                 LivelySyncToggle.IsEnabled = false;
-                LivelyWallpaperList.IsEnabled = false;
                 LivelyClearButton.IsEnabled = false;
-                LivelyCurrentText.Text = "Lively 当前壁纸：-";
+                LivelyWallpaperGrid.Visibility = Visibility.Collapsed;
+                LivelyEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
 
             LivelyStatusText.Text = $"已安装：{installed}";
             LivelySyncToggle.IsEnabled = true;
-            LivelyWallpaperList.IsEnabled = true;
             LivelyClearButton.IsEnabled = true;
-            LivelySyncToggle.IsOn = _host.Config.Current.EnableLivelySync;
 
-            var items = LivelyWallpaperService.ListWallpaperItems().ToList();
-            LivelyWallpaperList.ItemsSource = items;
+            _suppressLivelyToggle = true;
+            LivelySyncToggle.IsOn = _host.Config.Current.EnableLivelySync;
+            _suppressLivelyToggle = false;
+
+            _livelyItems = items;
+            _suppressLivelySelection = true;
+            LivelyWallpaperGrid.ItemsSource = items;
+
+            var hasItems = items.Count > 0;
+            LivelyWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            LivelyEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasItems)
+            {
+                LivelyEmptyTitle.Text = "未扫描到 Lively 壁纸";
+                LivelyEmptySubtitle.Text = "请在 Lively Wallpaper 中添加壁纸后再刷新";
+            }
 
             var selected = _host.Icons?.GetLivelyWallpaper(currentKey);
             if (!string.IsNullOrEmpty(selected))
             {
-                LivelyWallpaperList.SelectedItem = items.FirstOrDefault(d =>
+                LivelyWallpaperGrid.SelectedItem = items.FirstOrDefault(d =>
                     string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
             }
+            _suppressLivelySelection = false;
+
+            _ = RefreshHeroAsync();
 
             foreach (var item in items)
             {
+                if (version != _livelyVersion) return;
                 var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
-                item.Preview = await WallpaperService.GetThumbnailAsync(previewFile, 160, 90);
+                var thumb = await WallpaperService.GetThumbnailAsync(previewFile, 240, 135);
+                if (version != _livelyVersion) return;
+                item.Preview = thumb;
             }
         }
         catch (Exception ex)
@@ -266,35 +491,40 @@ public sealed partial class WallpaperTab : UserControl
 
     private void LivelySyncToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        LivelyDetails.Visibility = LivelySyncToggle.IsOn ? Visibility.Visible : Visibility.Collapsed;
-        if (_loading) return;
+        if (_suppressLivelyToggle) return;
         _host.Config.Current.EnableLivelySync = LivelySyncToggle.IsOn;
         _host.Config.Save();
+        _ = RefreshHeroAsync();
     }
 
-    private void LivelyWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void LivelyWallpaperGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || LivelyWallpaperList.SelectedItem is not WallpaperItem item) return;
-        var key = _host.Desktops.CurrentKey;
+        if (_suppressLivelySelection || LivelyWallpaperGrid.SelectedItem is not WallpaperItem item) return;
+        var key = ActiveDesktopKey;
         if (_host.Icons?.SetLivelyWallpaper(key, item.Path) == true)
         {
             if (!_host.Config.Current.EnableLivelySync)
             {
                 _host.Config.Current.EnableLivelySync = true;
                 _host.Config.Save();
+                _suppressLivelyToggle = true;
                 LivelySyncToggle.IsOn = true;
+                _suppressLivelyToggle = false;
             }
-            LivelyCurrentText.Text = $"当前桌面已设：{item.FileName}";
+            _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"Lively 壁纸已设到当前桌面：{item.FileName}");
         }
     }
 
     private void LivelyClearButton_Click(object sender, RoutedEventArgs e)
     {
-        var key = _host.Desktops.CurrentKey;
+        var key = ActiveDesktopKey;
         _host.Icons?.SetLivelyWallpaper(key, null);
-        LivelyWallpaperList.SelectedItem = null;
-        LivelyCurrentText.Text = "Lively 当前：-";
+        _suppressLivelySelection = true;
+        LivelyWallpaperGrid.SelectedItem = null;
+        _suppressLivelySelection = false;
+        _ = RefreshHeroAsync();
+        StatusMessage?.Invoke("已清除当前桌面的 Lively 壁纸");
     }
 
     // ---------------------------------------------------------------- Bing 每日壁纸
@@ -302,7 +532,9 @@ public sealed partial class WallpaperTab : UserControl
     private async void BingRefreshButton_Click(object sender, RoutedEventArgs e)
     {
         BingRefreshButton.IsEnabled = false;
-        BingStatusText.Text = "正在拉取…";
+        BingLoadingRing.Visibility = Visibility.Visible;
+        BingLoadingRing.IsActive = true;
+        BingStatusText.Text = "正在拉取最近 Bing 每日壁纸…";
         try
         {
             var fresh = await BingWallpaperService.FetchAsync(8);
@@ -311,54 +543,72 @@ public sealed partial class WallpaperTab : UserControl
         }
         catch (Exception ex)
         {
-            BingStatusText.Text = $"失败：{ex.Message}";
+            BingStatusText.Text = $"拉取失败：{ex.Message}";
             StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
         }
         finally
         {
+            BingLoadingRing.IsActive = false;
+            BingLoadingRing.Visibility = Visibility.Collapsed;
             BingRefreshButton.IsEnabled = true;
         }
     }
 
     private async Task LoadBingCachedAsync(IEnumerable<WallpaperItem>? fresh = null)
     {
-        var cache = new List<WallpaperItem>();
-        if (Directory.Exists(BingWallpaperService.CacheDirectory))
+        var version = Interlocked.Increment(ref _bingVersion);
+        var freshList = fresh?.ToList();
+        var all = await Task.Run(() =>
         {
-            foreach (var f in Directory.GetFiles(BingWallpaperService.CacheDirectory, "bing_*.jpg"))
+            var cache = new List<WallpaperItem>();
+            if (Directory.Exists(BingWallpaperService.CacheDirectory))
             {
-                cache.Add(new WallpaperItem { Path = f, FileName = Path.GetFileNameWithoutExtension(f), PreviewPath = f });
+                foreach (var f in Directory.GetFiles(BingWallpaperService.CacheDirectory, "bing_*.jpg")
+                             .OrderByDescending(File.GetLastWriteTimeUtc))
+                {
+                    cache.Add(new WallpaperItem
+                    {
+                        Path = f,
+                        FileName = Path.GetFileNameWithoutExtension(f),
+                        PreviewPath = f,
+                    });
+                }
             }
-        }
-        var all = (fresh ?? Enumerable.Empty<WallpaperItem>())
-            .Concat(cache)
-            .GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .ToList();
+            return (freshList ?? Enumerable.Empty<WallpaperItem>())
+                .Concat(cache)
+                .GroupBy(x => x.Path, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+        });
+        if (version != _bingVersion) return;
 
-        BingWallpaperList.ItemsSource = all;
-        BingStatusText.Text = all.Count > 0 ? $"共 {all.Count} 张" : "拉取失败或网络不通";
+        _suppressBingSelection = true;
+        BingWallpaperGrid.ItemsSource = all;
+        var current = _host.Icons?.GetWallpaper(ActiveDesktopKey);
+        if (!string.IsNullOrEmpty(current))
+        {
+            BingWallpaperGrid.SelectedItem = all.FirstOrDefault(
+                w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
+        }
+        _suppressBingSelection = false;
+
+        var hasItems = all.Count > 0;
+        BingWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+        BingEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+        BingStatusText.Text = hasItems ? $"本地已缓存 {all.Count} 张壁纸" : "暂无本地缓存";
 
         foreach (var item in all)
         {
-            item.Preview = await WallpaperService.GetThumbnailAsync(item.PreviewPath, 160, 90);
+            if (version != _bingVersion) return;
+            var thumb = await WallpaperService.GetThumbnailAsync(item.PreviewPath, 240, 135);
+            if (version != _bingVersion) return;
+            item.Preview = thumb;
         }
     }
 
-    private void BingWallpaperList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void BingWallpaperGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || BingWallpaperList.SelectedItem is not WallpaperItem item) return;
-        if (_host.Icons?.SetWallpaper(_host.Desktops.CurrentKey, item.Path) == true)
-        {
-            if (!_host.Config.Current.EnableDesktopWallpaper)
-            {
-                _host.Config.Current.EnableDesktopWallpaper = true;
-                _host.Config.Save();
-                WallpaperToggle.IsOn = true;
-            }
-            WallpaperPathText.Text = item.Path;
-            BingStatusText.Text = $"已设为当前桌面：{item.FileName}";
-            StatusMessage?.Invoke($"Bing 壁纸已设到当前桌面：{item.FileName}");
-        }
+        if (_suppressBingSelection || BingWallpaperGrid.SelectedItem is not WallpaperItem item) return;
+        ApplyStaticWallpaperSelection(item.Path);
     }
 }

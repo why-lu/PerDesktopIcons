@@ -16,6 +16,9 @@ public sealed class AppConfig
     /// <summary>是否随 Windows 启动。</summary>
     public bool AutoStart { get; set; }
 
+    /// <summary>应用外观主题："System"（跟随系统） / "Light" / "Dark"。</summary>
+    public string AppTheme { get; set; } = "System";
+
     /// <summary>拖动结束时是否对齐到网格。</summary>
     public bool SnapToGrid { get; set; }
 

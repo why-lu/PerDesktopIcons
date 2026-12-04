@@ -1,0 +1,17 @@
+# PerDesktopIcons 项目开发与发布约定
+
+## 发布与文档同步（必做）
+
+- **每次发布新版本或合入面向用户的改动时，必须自动同步更新 `README.md`**：
+  - 核对并更新功能清单（新能力标注版本号）、界面入口描述（如「设置与关于」页）、单元测试总数、系统要求与已知限制。
+  - 同步升级 `src/PerDesktopIcons/PerDesktopIcons.csproj` 中的 `Version`、`AssemblyVersion` 与 `FileVersion`。
+- 发布前必须先运行全量单元测试与自包含编译核验：
+  - `dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj -c Release --nologo`
+  - `dotnet build src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --nologo`
+- 推送 `main` 并打 `vX.Y.Z` Tag 后，跟踪 GitHub Actions 的 `CI` 与 `Release` 两条流水线确认绿灯通过，并核验 `PerDesktopIcons-Win11-x64.zip` 与 `SHA256SUMS.txt` 资产上线。
+
+## 工程约束
+
+- 本项目以管理员权限运行（管理公共桌面图标），文件选择统一走 Win32 `NativeMethods.ShowOpenFileDialog`，不要替换为 UWP `FileOpenPicker`。
+- UI 层全部采用 Windows App SDK 1.8 原生 WinUI 3 控件与 `Styles/FluentStyles.xaml`，避免引入额外第三方 UI NuGet 包；配色优先使用 `{ThemeResource ...}` 语义画刷以兼容浅色/深色主题。
+- 涉及 WinUI 3 `AppWindow` 尺寸、最小窗口限制与自定义标题栏留白时，需按 `NativeMethods.GetDpiForWindow(hwnd)` 换算物理像素与逻辑 DIP。

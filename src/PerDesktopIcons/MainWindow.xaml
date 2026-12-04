@@ -7,56 +7,153 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    Title="PerDesktopIcons 设置">
+    Title="PerDesktopIcons">
 
-    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Padding="20">
+    <Window.SystemBackdrop>
+        <MicaBackdrop Kind="Base" />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="RootGrid"
+          Loaded="RootGrid_Loaded"
+          SizeChanged="RootGrid_SizeChanged"
+          ActualThemeChanged="RootGrid_ActualThemeChanged">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="UndoAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
+            <RowDefinition Height="48" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,12">
-            <TextBlock Text="PerDesktopIcons" FontSize="24" FontWeight="SemiBold" />
-            <TextBlock x:Name="CurrentDesktopText" Text="当前桌面：-" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <TextBlock x:Name="SupportStatusText" Text="" FontSize="12" TextWrapping="Wrap" Visibility="Collapsed"
-                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                <TextBlock x:Name="VersionText" Text="版本：-" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <TextBlock x:Name="UpdateStatusText" Text="" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdateButton_Click"
-                        Padding="10,2" FontSize="12" />
-                <Button x:Name="InstallUpdateButton" Content="下载并安装" Click="InstallUpdateButton_Click"
-                        Padding="10,2" FontSize="12" IsEnabled="False" />
+        <!-- 自定义 Win11 一体化延伸标题栏 -->
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="TitleBarRightSpacer" Width="148" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧拖动区：图标 + 应用标题 -->
+            <Grid x:Name="AppTitleBarDragArea" Grid.Column="0" Background="Transparent" Padding="16,0,12,0">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image x:Name="TitleBarIcon" Width="18" Height="18" Stretch="Uniform" />
+                    <TextBlock Text="PerDesktopIcons" FontSize="13" FontWeight="SemiBold"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 右侧状态胶囊 + 可点击更新徽章（不阻挡拖动区） -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                        VerticalAlignment="Center" Margin="0,0,8,0">
+                <Border Style="{StaticResource TagPillBorderStyle}" Padding="10,4">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Grid VerticalAlignment="Center">
+                            <Ellipse x:Name="DesktopStatusOkDot" Width="7" Height="7"
+                                     Fill="{ThemeResource SystemFillColorSuccessBrush}" />
+                            <Ellipse x:Name="DesktopStatusErrorDot" Width="7" Height="7" Visibility="Collapsed"
+                                     Fill="{ThemeResource SystemFillColorCriticalBrush}" />
+                        </Grid>
+                        <TextBlock x:Name="TitleDesktopStatusText" Text="当前桌面：-"
+                                   FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <Button x:Name="TitleUpdateButton" Visibility="Collapsed"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Padding="10,3" FontSize="12"
+                        Click="TitleUpdateButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <FontIcon Glyph="&#xE896;" FontSize="12" />
+                        <TextBlock x:Name="TitleUpdateButtonText" Text="发现新版本" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
-            <ProgressBar x:Name="UpdateProgressBar" Height="3" Minimum="0" Maximum="100" Value="0"
-                         IsIndeterminate="False" Visibility="Collapsed" />
-            <InfoBar x:Name="OneDriveWarningBar" Severity="Warning" IsOpen="False" IsClosable="True"
-                     Title="检测到桌面位于 OneDrive 同步目录"
-                     Message="切换虚拟桌面会高频移动桌面文件，可能触发 OneDrive 反复同步或产生冲突副本。建议在 OneDrive 设置中关闭“桌面”文件夹备份后再使用。" />
-            <InfoBar x:Name="HotkeyWarningBar" Severity="Informational" IsOpen="False" IsClosable="True"
-                     Title="部分全局热键已被其它程序占用" />
-        </StackPanel>
+        </Grid>
 
-        <TabView Grid.Row="1" x:Name="MainTabView" IsAddTabButtonVisible="False" TabWidthMode="Equal">
-            <TabViewItem Header="桌面管理" IsClosable="False">
-                <views:DesktopIconsTab x:Name="DesktopIconsView" />
-            </TabViewItem>
-            <TabViewItem Header="图标库" IsClosable="False">
-                <views:IconLibraryTab x:Name="IconLibraryView" />
-            </TabViewItem>
-            <TabViewItem Header="桌面壁纸" IsClosable="False">
-                <views:WallpaperTab x:Name="WallpaperView" />
-            </TabViewItem>
-        </TabView>
+        <!-- 左侧 Win11 NavigationView + 4 视图容器 -->
+        <NavigationView x:Name="NavView" Grid.Row="1"
+                        PaneDisplayMode="Auto"
+                        OpenPaneLength="204"
+                        CompactModeThresholdWidth="780"
+                        ExpandedModeThresholdWidth="920"
+                        IsBackButtonVisible="Collapsed"
+                        IsSettingsVisible="False"
+                        SelectionChanged="NavView_SelectionChanged">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="DesktopNavItem" Tag="desktop" Content="桌面管理" IsSelected="True">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8A9;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="LibraryNavItem" Tag="library" Content="图标库">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8F1;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="WallpaperNavItem" Tag="wallpaper" Content="桌面壁纸">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xEB9F;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
 
-        <TextBlock x:Name="ActionStatusText" Grid.Row="2" Text="" FontSize="12"
-                   Margin="0,8,0,0" MinHeight="16" TextWrapping="Wrap"
-                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem x:Name="SettingsNavItem" Tag="settings" Content="设置与关于">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE713;" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="SettingsUpdateBadge" Visibility="Collapsed" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Grid Padding="24,14,24,18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 全局重要提示条（仅触发时展开） -->
+                <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
+                    <InfoBar x:Name="SupportErrorBar" Severity="Error" IsOpen="False" IsClosable="False"
+                             Title="当前系统虚拟桌面接口不可用" />
+                    <InfoBar x:Name="OneDriveWarningBar" Severity="Warning" IsOpen="False" IsClosable="True"
+                             Title="检测到桌面位于 OneDrive 同步目录"
+                             Message="切换虚拟桌面会高频移动桌面文件，可能触发 OneDrive 反复同步或产生冲突副本。建议在 OneDrive 设置中关闭“桌面”文件夹备份后再使用。" />
+                    <InfoBar x:Name="HotkeyWarningBar" Severity="Informational" IsOpen="False" IsClosable="True"
+                             Title="部分全局热键已被其它程序占用">
+                        <InfoBar.ActionButton>
+                            <Button Content="查看热键" Click="OpenHotkeySettingsButton_Click" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+                </StackPanel>
+
+                <!-- 四个页面容器（按 Visibility 切换以保留输入与滚动状态） -->
+                <Grid Grid.Row="1">
+                    <views:DesktopIconsTab x:Name="DesktopIconsView" Visibility="Visible" />
+                    <views:IconLibraryTab x:Name="IconLibraryView" Visibility="Collapsed" />
+                    <views:WallpaperTab x:Name="WallpaperView" Visibility="Collapsed" />
+                    <views:SettingsTab x:Name="SettingsView" Visibility="Collapsed" />
+                </Grid>
+
+                <!-- 底部轻量悬浮反馈胶囊 -->
+                <Border x:Name="StatusToastBorder" Grid.Row="1" Visibility="Collapsed"
+                        HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Margin="0,0,0,8" Padding="14,8" CornerRadius="20"
+                        Background="{ThemeResource AcrylicBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE73E;" FontSize="13"
+                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock x:Name="ActionStatusText" Text="" FontSize="12"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </NavigationView>
     </Grid>
 </Window>

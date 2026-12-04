@@ -830,6 +830,21 @@ public sealed class DesktopIconSyncService : IDisposable
         return result.AsReadOnly();
     }
 
+    /// <summary>只读查询指定虚拟桌面（用户+公共）的已登记图标总数，供 UI 桌面卡片展示。</summary>
+    public int GetIconCount(string desktopKey)
+    {
+        if (string.IsNullOrWhiteSpace(desktopKey))
+        {
+            return 0;
+        }
+        lock (_sync)
+        {
+            var userCount = _config.Current.DesktopIconSets.TryGetValue(desktopKey, out var userSet) ? userSet.Count : 0;
+            var publicCount = _config.Current.PublicDesktopIconSets.TryGetValue(desktopKey, out var publicSet) ? publicSet.Count : 0;
+            return userCount + publicCount;
+        }
+    }
+
     public IReadOnlyList<ManagedIconInfo> GetCurrentIconInfos()
     {
         var allKeys = AllKeys().ToList();

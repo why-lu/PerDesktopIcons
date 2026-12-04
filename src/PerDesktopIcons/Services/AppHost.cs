@@ -99,13 +99,15 @@ public sealed class AppHost
         }
     }
 
-    /// <summary>把指定文件作为图标加入当前桌面（供拖放调用）。</summary>
-    public async Task AddIconAsyncFromFile(string path)
+    /// <summary>把指定文件作为图标加入当前桌面（供拖放/图标库调用），实际添加返回 true。</summary>
+    public async Task<bool> AddIconAsyncFromFile(string path)
     {
-        if (Icons is not null && !string.IsNullOrWhiteSpace(path))
+        if (Icons is null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            await Icons.AddIconAsync(path);
+            return false;
         }
+        await Icons.AddIconAsync(path);
+        return true;
     }
 
     /// <summary>撤销上一次误删的图标。</summary>
@@ -116,18 +118,21 @@ public sealed class AppHost
 
     /// <summary>
     /// 添加图标到当前桌面。用 Win32 原生文件对话框（管理员权限下 FileOpenPicker 不可用）。
+    /// 用户取消选择或文件不存在时返回 false。
     /// </summary>
-    public async Task AddIconAsync()
+    public async Task<bool> AddIconAsync()
     {
         var hwnd = _settingsWindow is not null
             ? WindowNative.GetWindowHandle(_settingsWindow)
             : IntPtr.Zero;
         const string filter = "快捷方式和程序\0*.lnk;*.exe;*.url\0所有文件\0*.*\0\0";
         var path = NativeMethods.ShowOpenFileDialog(hwnd, "选择要添加的图标", filter);
-        if (!string.IsNullOrWhiteSpace(path) && Icons is not null)
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || Icons is null)
         {
-            await Icons.AddIconAsync(path);
+            return false;
         }
+        await Icons.AddIconAsync(path);
+        return true;
     }
 
     public void Exit()

@@ -8,13 +8,14 @@ using Windows.Storage;
 
 namespace PerDesktopIcons.Views;
 
-/// <summary>桌面管理页签：负责当前桌面图标列表、搜索过滤、排序、批量删除/撤销、跨桌面移动与基础开关。</summary>
+/// <summary>桌面管理页：负责当前桌面图标列表、搜索过滤、上下文批量操作、拖入添加与虚拟桌面快切。</summary>
 public sealed partial class DesktopIconsTab : UserControl
 {
     private readonly AppHost _host = App.Host;
     private readonly ObservableCollection<ManagedIconInfo> _icons = new();
     private readonly ObservableCollection<ManagedIconInfo> _iconsView = new();
-    private List<Guid> _desktopIds = new();
+    private List<DesktopSummaryItem> _desktops = new();
+    private CancellationTokenSource? _switchRefreshCts;
     private bool _loading = true;
 
     public event Action? StateRefreshRequested;
@@ -25,12 +26,28 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         InitializeComponent();
         IconsList.ItemsSource = _iconsView;
+        Unloaded += OnUnloaded;
     }
 
-    public void RefreshState(IReadOnlyList<Guid> desktopIds, IReadOnlyList<string> desktopLabels, string currentKey)
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        CancelPendingSwitchRefresh();
+    }
+
+    private void CancelPendingSwitchRefresh()
+    {
+        if (_switchRefreshCts is not null)
+        {
+            _switchRefreshCts.Cancel();
+            _switchRefreshCts.Dispose();
+            _switchRefreshCts = null;
+        }
+    }
+
+    public void RefreshState(IReadOnlyList<DesktopSummaryItem> desktops, string currentKey)
     {
         _loading = true;
-        _desktopIds = desktopIds.ToList();
+        _desktops = desktops.ToList();
 
         var currentInfos = _host.Icons?.GetCurrentIconInfos() ?? Array.Empty<ManagedIconInfo>();
         _icons.Clear();
@@ -41,21 +58,23 @@ public sealed partial class DesktopIconsTab : UserControl
         ApplyIconFilter();
         _ = IconPreviewLoader.LoadIconsAsync(_icons.ToList());
 
-        DesktopList.ItemsSource = desktopLabels;
-        MoveTargetCombo.ItemsSource = desktopLabels;
-        if (MoveTargetCombo.SelectedIndex < 0)
-        {
-            var firstOther = _desktopIds.FindIndex(id => id.ToString("N") != currentKey);
-            if (firstOther >= 0)
-            {
-                MoveTargetCombo.SelectedIndex = firstOther;
-            }
-        }
+        DesktopList.ItemsSource = _desktops;
+        DesktopCountBadge.Text = $"{_desktops.Count} 个";
+        var currentItem = _desktops.FirstOrDefault(d => d.IsCurrent);
+        DesktopList.SelectedItem = currentItem;
+
+        var previousTargetKey = (MoveTargetCombo.SelectedItem as DesktopSummaryItem)?.Key;
+        MoveTargetCombo.ItemsSource = _desktops;
+        var restoredTarget = !string.IsNullOrEmpty(previousTargetKey)
+            ? _desktops.FirstOrDefault(d => string.Equals(d.Key, previousTargetKey, StringComparison.OrdinalIgnoreCase))
+            : null;
+        MoveTargetCombo.SelectedItem = restoredTarget
+            ?? _desktops.FirstOrDefault(d => !string.Equals(d.Key, currentKey, StringComparison.OrdinalIgnoreCase))
+            ?? _desktops.FirstOrDefault();
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
-        AutoStartToggle.IsOn = AutostartService.IsEnabled();
-        LogToggle.IsOn = _host.Config.Current.EnableLog;
         UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
+        UpdateSelectionBar();
 
         _loading = false;
     }
@@ -81,10 +100,31 @@ public sealed partial class DesktopIconsTab : UserControl
                 _iconsView.Add(info);
             }
         }
-        IconsEmptyText.Text = string.IsNullOrWhiteSpace(query)
-            ? "当前桌面还没有图标，点【添加图标…】开始"
-            : "没有匹配的图标，试试其它关键词";
-        IconsEmptyText.Visibility = _iconsView.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        var isEmpty = _iconsView.Count == 0;
+        EmptyStatePanel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        if (isEmpty)
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                EmptyStateIcon.Glyph = "\uE8A9";
+                EmptyStateTitle.Text = "当前桌面还没有图标";
+                EmptyStateSubtitle.Text = "点击上方“添加图标”或直接把文件拖到这里";
+                EmptyActionButton.Content = "添加图标";
+            }
+            else
+            {
+                EmptyStateIcon.Glyph = "\uE721";
+                EmptyStateTitle.Text = "没有匹配的图标";
+                EmptyStateSubtitle.Text = $"未找到包含“{query}”的图标";
+                EmptyActionButton.Content = "清除搜索";
+            }
+        }
+
+        IdleHintText.Text = string.IsNullOrWhiteSpace(query)
+            ? $"当前桌面共 {_icons.Count} 个图标 · 支持拖入文件添加 · 按住 Ctrl/Shift 可多选批量操作"
+            : $"搜索命中 {_iconsView.Count} / 共 {_icons.Count} 个图标 · 按住 Ctrl/Shift 可多选";
+        UpdateSelectionBar();
     }
 
     private static bool MatchesSearch(ManagedIconInfo info, string query)
@@ -95,8 +135,47 @@ public sealed partial class DesktopIconsTab : UserControl
         }
         return info.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
             || info.FileName.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || info.OriginLabel.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || info.DesktopsLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+            || info.OriginLabel.Contains(query, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void IconsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading)
+        {
+            UpdateSelectionBar();
+        }
+    }
+
+    private void UpdateSelectionBar()
+    {
+        var count = IconsList.SelectedItems.Count;
+        var hasSelection = count > 0;
+        IdleHintBar.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
+        SelectionActionBar.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+        if (hasSelection)
+        {
+            SelectedCountText.Text = $"已选 {count} 项";
+            UpButton.IsEnabled = count == 1;
+            DownButton.IsEnabled = count == 1;
+            MoveToDesktopButton.IsEnabled = MoveTargetCombo.SelectedItem is DesktopSummaryItem;
+        }
+    }
+
+    private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
+    {
+        IconsList.SelectedItems.Clear();
+    }
+
+    private void EmptyActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(IconSearchBox.Text))
+        {
+            IconSearchBox.Text = string.Empty;
+        }
+        else
+        {
+            AddButton_Click(sender, e);
+        }
     }
 
     private void IconsList_DragOver(object sender, DragEventArgs e)
@@ -104,10 +183,17 @@ public sealed partial class DesktopIconsTab : UserControl
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = "加入当前桌面";
         e.DragUIOverride.IsCaptionVisible = true;
+        DropOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void IconsList_DragLeave(object sender, DragEventArgs e)
+    {
+        DropOverlay.Visibility = Visibility.Collapsed;
     }
 
     private async void IconsList_Drop(object sender, DragEventArgs e)
     {
+        DropOverlay.Visibility = Visibility.Collapsed;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             return;
@@ -118,12 +204,14 @@ public sealed partial class DesktopIconsTab : UserControl
             var count = 0;
             foreach (var item in items.OfType<StorageFile>())
             {
-                await _host.AddIconAsyncFromFile(item.Path);
-                count++;
+                if (await _host.AddIconAsyncFromFile(item.Path))
+                {
+                    count++;
+                }
             }
-            StateRefreshRequested?.Invoke();
             if (count > 0)
             {
+                StateRefreshRequested?.Invoke();
                 StatusMessage?.Invoke($"已添加 {count} 个图标到当前桌面");
             }
         }
@@ -135,9 +223,11 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
     {
-        await _host.AddIconAsync();
-        StateRefreshRequested?.Invoke();
-        StatusMessage?.Invoke("已添加图标到当前桌面");
+        if (await _host.AddIconAsync())
+        {
+            StateRefreshRequested?.Invoke();
+            StatusMessage?.Invoke("已添加图标到当前桌面");
+        }
     }
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e)
@@ -155,19 +245,25 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void MoveSelected(int delta)
     {
-        if (IconsList.SelectedItem is not ManagedIconInfo selected)
+        if (IconsList.SelectedItems.Count != 1 || IconsList.SelectedItem is not ManagedIconInfo selected)
         {
             return;
         }
+        var selectedName = selected.Name;
         var index = _icons.IndexOf(selected);
-        var target = index + delta;
-        if (index < 0 || target < 0 || target >= _icons.Count)
+        var target = UiStateMath.ComputeFilteredMoveTargetIndex(_icons, _iconsView, selected, delta);
+        if (index < 0 || target < 0 || target >= _icons.Count || index == target)
         {
             return;
         }
         _host.Icons?.MoveIcon(index, target);
         StateRefreshRequested?.Invoke();
-        IconsList.SelectedItem = _iconsView.FirstOrDefault(i => ReferenceEquals(i, selected));
+        var reselected = _iconsView.FirstOrDefault(i =>
+            string.Equals(i.Name, selectedName, StringComparison.OrdinalIgnoreCase));
+        if (reselected is not null)
+        {
+            IconsList.SelectedItem = reselected;
+        }
     }
 
     private void UpButton_Click(object sender, RoutedEventArgs e) => MoveSelected(-1);
@@ -177,12 +273,10 @@ public sealed partial class DesktopIconsTab : UserControl
     private void MoveToDesktopButton_Click(object sender, RoutedEventArgs e)
     {
         var selected = IconsList.SelectedItems.OfType<ManagedIconInfo>().ToList();
-        var targetIndex = MoveTargetCombo.SelectedIndex;
-        if (selected.Count == 0 || targetIndex < 0 || targetIndex >= _desktopIds.Count || _host.Icons is null)
+        if (selected.Count == 0 || MoveTargetCombo.SelectedItem is not DesktopSummaryItem target || _host.Icons is null)
         {
             return;
         }
-        var targetKey = _desktopIds[targetIndex].ToString("N");
         var moved = 0;
         foreach (var info in selected)
         {
@@ -191,16 +285,16 @@ public sealed partial class DesktopIconsTab : UserControl
                 AppLogger.Info($"移动到桌面失败：图标缺少文件名（{info.Name}）");
                 continue;
             }
-            if (_host.Icons.MoveIconToDesktop(info.FileName, info.IsPublic, targetKey))
+            if (_host.Icons.MoveIconToDesktop(info.FileName, info.IsPublic, target.Key))
             {
                 moved++;
             }
         }
         if (moved > 0)
         {
-            AppLogger.Info($"批量移动 {moved} 个图标到桌面 {targetIndex + 1}");
+            AppLogger.Info($"批量移动 {moved} 个图标到 {target.Name}");
             StateRefreshRequested?.Invoke();
-            StatusMessage?.Invoke($"已移动 {moved} 个图标到桌面 {targetIndex + 1}");
+            StatusMessage?.Invoke($"已移动 {moved} 个图标到 {target.Name}");
         }
     }
 
@@ -212,14 +306,28 @@ public sealed partial class DesktopIconsTab : UserControl
         {
             return;
         }
-        var index = DesktopList.SelectedIndex;
-        if (index >= 0 && index < _desktopIds.Count)
+        if (DesktopList.SelectedItem is not DesktopSummaryItem item || item.IsCurrent)
         {
+            return;
+        }
+        var index = item.Index - 1;
+        if (index >= 0 && index < _desktops.Count)
+        {
+            CancelPendingSwitchRefresh();
+            var cts = new CancellationTokenSource();
+            _switchRefreshCts = cts;
             _host.Desktops.SwitchTo(index);
-            await Task.Delay(900);
-            StateRefreshRequested?.Invoke();
-            await Task.Delay(4000);
-            StateRefreshRequested?.Invoke();
+            try
+            {
+                await Task.Delay(900, cts.Token);
+                StateRefreshRequested?.Invoke();
+                await Task.Delay(4000, cts.Token);
+                StateRefreshRequested?.Invoke();
+            }
+            catch (TaskCanceledException)
+            {
+                // 窗口关闭或用户发起下一次切桌面时安全取消延迟刷新
+            }
         }
     }
 
@@ -227,25 +335,5 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         if (_loading) return;
         _host.Icons?.SetVisible(OverlayToggle.IsOn);
-    }
-
-    private void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        var ok = AutostartService.SetEnabled(AutoStartToggle.IsOn);
-        if (!ok)
-        {
-            _loading = true;
-            AutoStartToggle.IsOn = !AutoStartToggle.IsOn;
-            _loading = false;
-        }
-    }
-
-    private void LogToggle_Toggled(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        _host.Config.Current.EnableLog = LogToggle.IsOn;
-        _host.Config.Save();
-        AppLogger.SetEnabled(LogToggle.IsOn);
     }
 }
