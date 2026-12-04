@@ -101,7 +101,7 @@ public static class FileIconService
 
         try
         {
-            var bitmap = HIconToSoftwareBitmap(info.hIcon, size);
+            using var bitmap = HIconToSoftwareBitmap(info.hIcon, size);
             if (bitmap is null)
             {
                 return null;

@@ -4,7 +4,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
@@ -24,11 +23,8 @@ public sealed partial class MainWindow : Window
     private readonly AppWindow _appWindow;
     private readonly DispatcherQueueTimer _statusTimer;
     private (bool Available, int Count, string Error)? _supportProbe;
-    private UpdateInfo? _availableUpdate;
-    private string _updateStatusText = string.Empty;
-    private bool _checkingUpdate;
-    private bool _installingUpdate;
-    private int _updateProgress;
+    private uint _lastDpi;
+    private bool _closed;
 
     public MainWindow()
     {
@@ -45,6 +41,7 @@ public sealed partial class MainWindow : Window
         _statusTimer.Tick += (_, _) =>
         {
             _statusTimer.Stop();
+            if (_closed) return;
             StatusToastBorder.Visibility = Visibility.Collapsed;
             ActionStatusText.Text = string.Empty;
         };
@@ -61,8 +58,8 @@ public sealed partial class MainWindow : Window
         WallpaperView.StatusMessage += ShowStatus;
 
         SettingsView.ThemeChanged += ApplyTheme;
-        SettingsView.CheckUpdateRequested += () => _ = CheckUpdateAsync(silent: false);
-        SettingsView.InstallUpdateRequested += () => _ = InstallUpdateAsync();
+        SettingsView.CheckUpdateRequested += () => _ = _host.CheckUpdateAsync(silent: false);
+        SettingsView.InstallUpdateRequested += () => _ = _host.InstallUpdateAsync();
         SettingsView.StatusMessage += ShowStatus;
 
         ApplyTheme(UiStateMath.NormalizeAppTheme(_host.Config.Current.AppTheme));
@@ -72,6 +69,7 @@ public sealed partial class MainWindow : Window
         {
             _host.Icons.IconsChanged += OnIconsChanged;
         }
+        _host.UpdateStateChanged += OnUpdateStateChanged;
         Closed += OnWindowClosed;
 
         if (_host.Icons?.IsOneDriveDesktop == true)
@@ -85,20 +83,20 @@ public sealed partial class MainWindow : Window
         }
 
         SyncUpdateUi();
-        _ = CheckUpdateAsync(silent: true);
+        if (!_host.IsCheckingUpdate && !_host.IsInstallingUpdate && _host.AvailableUpdate is null)
+        {
+            _ = _host.CheckUpdateAsync(silent: true);
+        }
     }
 
     private void ConfigureWindowChrome(IntPtr hwnd)
     {
         var dpi = NativeMethods.GetDpiForWindow(hwnd);
+        _lastDpi = dpi;
         _appWindow.Resize(new Windows.Graphics.SizeInt32(
             UiStateMath.ScaleByDpi(1040, dpi),
             UiStateMath.ScaleByDpi(720, dpi)));
-        if (_appWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = UiStateMath.ScaleByDpi(860, dpi);
-            presenter.PreferredMinimumHeight = UiStateMath.ScaleByDpi(620, dpi);
-        }
+        UpdateMinWindowSize(dpi);
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBarDragArea);
@@ -121,23 +119,45 @@ public sealed partial class MainWindow : Window
         UpdateTitleBarButtonColors();
     }
 
-    private void RootGrid_Loaded(object sender, RoutedEventArgs e) => UpdateTitleBarInset();
-
-    private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleBarInset();
-
-    private void UpdateTitleBarInset()
+    private void UpdateMinWindowSize(uint dpi)
     {
-        if (!AppWindowTitleBar.IsCustomizationSupported())
+        if (_appWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = UiStateMath.ScaleByDpi(860, dpi);
+            presenter.PreferredMinimumHeight = UiStateMath.ScaleByDpi(620, dpi);
+        }
+    }
+
+    private void RootGrid_Loaded(object sender, RoutedEventArgs e) => UpdateWindowDpiMetrics();
+
+    private void RootGrid_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateWindowDpiMetrics();
+
+    private void UpdateWindowDpiMetrics()
+    {
+        if (_closed) return;
+        var dpi = NativeMethods.GetDpiForWindow(_hwnd);
+        if (dpi != _lastDpi)
+        {
+            _lastDpi = dpi;
+            UpdateMinWindowSize(dpi);
+        }
+        UpdateTitleBarInset(dpi);
+    }
+
+    private void UpdateTitleBarInset(uint? dpiOverride = null)
+    {
+        if (_closed || !AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
-        var dpi = NativeMethods.GetDpiForWindow(_hwnd);
+        var dpi = dpiOverride ?? NativeMethods.GetDpiForWindow(_hwnd);
         var insetDip = UiStateMath.ComputeTitleBarInsetDip(_appWindow.TitleBar.RightInset, dpi);
         TitleBarRightSpacer.Width = new GridLength(insetDip);
     }
 
     private void ApplyTheme(string theme)
     {
+        if (_closed) return;
         var normalized = UiStateMath.NormalizeAppTheme(theme);
         RootGrid.RequestedTheme = normalized switch
         {
@@ -150,12 +170,13 @@ public sealed partial class MainWindow : Window
 
     private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (_closed) return;
         UpdateTitleBarButtonColors();
     }
 
     private void UpdateTitleBarButtonColors()
     {
-        if (!AppWindowTitleBar.IsCustomizationSupported())
+        if (_closed || !AppWindowTitleBar.IsCustomizationSupported())
         {
             return;
         }
@@ -186,13 +207,31 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs e)
     {
+        _closed = true;
+        _statusTimer.Stop();
         if (_host.Icons is not null)
         {
             _host.Icons.IconsChanged -= OnIconsChanged;
         }
+        _host.UpdateStateChanged -= OnUpdateStateChanged;
+
+        DesktopIconsView.OnHostClosed();
+        IconLibraryView.OnHostClosed();
+        WallpaperView.OnHostClosed();
+        SettingsView.OnHostClosed();
     }
 
-    private void OnIconsChanged() => DispatcherQueue.TryEnqueue(LoadState);
+    private void OnIconsChanged()
+    {
+        if (_closed) return;
+        DispatcherQueue.TryEnqueue(LoadState);
+    }
+
+    private void OnUpdateStateChanged()
+    {
+        if (_closed) return;
+        DispatcherQueue.TryEnqueue(SyncUpdateUi);
+    }
 
     /// <summary>供 AppHost 在重新打开设置窗口时强制刷新状态。</summary>
     public void RefreshFromHost() => LoadState();
@@ -217,6 +256,8 @@ public sealed partial class MainWindow : Window
 
     private void LoadState()
     {
+        if (_closed) return;
+
         var build = DesktopService.OSBuild;
         var versionLabel = DesktopService.GetVersionLabel(build);
         _supportProbe ??= _host.Desktops.ProbeSupport();
@@ -259,7 +300,7 @@ public sealed partial class MainWindow : Window
 
     private void ShowStatus(string message)
     {
-        if (string.IsNullOrWhiteSpace(message))
+        if (_closed || string.IsNullOrWhiteSpace(message))
         {
             return;
         }
@@ -271,6 +312,13 @@ public sealed partial class MainWindow : Window
 
     private async void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
+        if (_closed) return;
+        // 焦点位于文本输入框（如搜索框）时放行给原生文字撤销，不劫持为撤销删除桌面图标
+        if (RootGrid.XamlRoot is not null && FocusManager.GetFocusedElement(RootGrid.XamlRoot) is TextBox)
+        {
+            args.Handled = false;
+            return;
+        }
         args.Handled = true;
         await UndoRemoveAsync();
     }
@@ -280,6 +328,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var ok = await _host.UndoRemoveAsync();
+            if (_closed) return;
             DesktopIconsView.UpdateUndoEnabled(_host.Icons?.CanUndo ?? false);
             LoadState();
             if (ok)
@@ -297,107 +346,24 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    // ---------------------------------------------------------------- 更新
-
     private void SyncUpdateUi()
     {
-        var hasUpdate = _availableUpdate is not null;
+        if (_closed) return;
+        var available = _host.AvailableUpdate;
+        var hasUpdate = available is not null;
         SettingsUpdateBadge.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
         TitleUpdateButton.Visibility = hasUpdate ? Visibility.Visible : Visibility.Collapsed;
         if (hasUpdate)
         {
-            TitleUpdateButtonText.Text = $"新版本 v{_availableUpdate!.Version}";
+            TitleUpdateButtonText.Text = _host.IsInstallingUpdate
+                ? $"正在更新 {_host.UpdateProgress}%"
+                : $"新版本 v{available!.Version}";
         }
         SettingsView.ApplyUpdateState(
-            _availableUpdate,
-            _updateStatusText,
-            _checkingUpdate,
-            _installingUpdate,
-            _updateProgress);
-    }
-
-    private async Task CheckUpdateAsync(bool silent)
-    {
-        _checkingUpdate = true;
-        if (!silent)
-        {
-            _updateStatusText = "正在检查更新…";
-        }
-        SyncUpdateUi();
-
-        try
-        {
-            var info = await _host.Update.CheckAsync();
-            if (info is null)
-            {
-                _availableUpdate = null;
-                _updateStatusText = silent ? string.Empty : "检查失败或已是最新，请稍后重试";
-                return;
-            }
-            if (UpdateMath.IsNewer(info.Version, UpdateService.CurrentVersion))
-            {
-                _availableUpdate = info;
-                _updateStatusText = $"发现新版本 v{info.Version}，可立即下载并安装";
-            }
-            else
-            {
-                _availableUpdate = null;
-                _updateStatusText = silent ? string.Empty : "当前已是最新版本";
-            }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"检查更新异常：{ex.Message}");
-            if (!silent)
-            {
-                _updateStatusText = "检查失败，请稍后重试";
-            }
-        }
-        finally
-        {
-            _checkingUpdate = false;
-            SyncUpdateUi();
-        }
-    }
-
-    private async Task InstallUpdateAsync()
-    {
-        if (_availableUpdate is null || _installingUpdate)
-        {
-            return;
-        }
-        _installingUpdate = true;
-        _updateProgress = 0;
-        _updateStatusText = "正在下载更新包…";
-        SyncUpdateUi();
-
-        var progress = new Progress<int>(p =>
-        {
-            _updateProgress = p;
-            SyncUpdateUi();
-        });
-
-        try
-        {
-            if (!await _host.Update.PrepareAsync(_availableUpdate, progress))
-            {
-                _updateStatusText = "下载或校验失败，请稍后重试";
-                return;
-            }
-            _updateStatusText = "下载完成，正在安装并重启…";
-            SyncUpdateUi();
-            _host.Update.LaunchUpdater();
-            _host.Exit();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"安装更新失败：{ex.Message}");
-            _updateStatusText = "安装失败，请稍后重试";
-        }
-        finally
-        {
-            _installingUpdate = false;
-            SyncUpdateUi();
-        }
+            available,
+            _host.UpdateStatusText,
+            _host.IsCheckingUpdate,
+            _host.IsInstallingUpdate,
+            _host.UpdateProgress);
     }
 }

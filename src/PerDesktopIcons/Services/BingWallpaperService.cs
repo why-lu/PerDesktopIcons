@@ -48,9 +48,17 @@ public static class BingWallpaperService
     /// <summary>拉取壁纸并有界并发原子下载到缓存，自动清理超额旧图。</summary>
     public static async Task<IReadOnlyList<WallpaperItem>> FetchAsync(int batchSize = 8)
     {
+        var (items, _) = await FetchResultAsync(batchSize);
+        return items;
+    }
+
+    /// <summary>拉取壁纸并显式返回接口或网络错误原因，供 UI 准确提示失败而非误报 0 张。</summary>
+    public static async Task<(IReadOnlyList<WallpaperItem> Items, string? Error)> FetchResultAsync(int batchSize = 8)
+    {
         var jobs = new List<(string FullUrl, string LocalPath, string Title)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var offsets = new[] { 0, 7 };
+        string? lastHttpError = null;
         try
         {
             var cacheDir = CacheDirectory;
@@ -60,7 +68,8 @@ public static class BingWallpaperService
                 using var resp = await Http.GetAsync(url);
                 if (!resp.IsSuccessStatusCode)
                 {
-                    AppLogger.Info($"Bing 壁纸接口失败：HTTP {(int)resp.StatusCode} idx={offset}");
+                    lastHttpError = $"HTTP {(int)resp.StatusCode}";
+                    AppLogger.Info($"Bing 壁纸接口失败：{lastHttpError} idx={offset}");
                     continue;
                 }
                 var json = await resp.Content.ReadAsStringAsync();
@@ -123,12 +132,13 @@ public static class BingWallpaperService
             var downloaded = (await Task.WhenAll(tasks)).OfType<WallpaperItem>().ToList();
             PruneOldCache(cacheDir);
             AppLogger.Info($"Bing 壁纸加载：{downloaded.Count} 张");
-            return downloaded;
+            var err = downloaded.Count == 0 && !string.IsNullOrEmpty(lastHttpError) ? lastHttpError : null;
+            return (downloaded, err);
         }
         catch (Exception ex)
         {
             AppLogger.Info($"Bing 壁纸获取失败：{ex.Message}");
-            return Array.Empty<WallpaperItem>();
+            return (Array.Empty<WallpaperItem>(), ex.Message);
         }
     }
 

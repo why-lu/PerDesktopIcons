@@ -16,7 +16,9 @@ public sealed partial class DesktopIconsTab : UserControl
     private readonly ObservableCollection<ManagedIconInfo> _iconsView = new();
     private List<DesktopSummaryItem> _desktops = new();
     private CancellationTokenSource? _switchRefreshCts;
+    private int _previewVersion;
     private bool _loading = true;
+    private bool _closed;
 
     public event Action? StateRefreshRequested;
     public event Action<string>? StatusMessage;
@@ -27,6 +29,13 @@ public sealed partial class DesktopIconsTab : UserControl
         InitializeComponent();
         IconsList.ItemsSource = _iconsView;
         Unloaded += OnUnloaded;
+    }
+
+    public void OnHostClosed()
+    {
+        _closed = true;
+        Interlocked.Increment(ref _previewVersion);
+        CancelPendingSwitchRefresh();
     }
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -56,7 +65,7 @@ public sealed partial class DesktopIconsTab : UserControl
             _icons.Add(info);
         }
         ApplyIconFilter();
-        _ = IconPreviewLoader.LoadIconsAsync(_icons.ToList());
+        _ = LoadPreviewsAsync(_icons.ToList());
 
         DesktopList.ItemsSource = _desktops;
         DesktopCountBadge.Text = $"{_desktops.Count} 个";
@@ -146,6 +155,34 @@ public sealed partial class DesktopIconsTab : UserControl
         }
     }
 
+    private void MoveTargetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading)
+        {
+            UpdateSelectionBar();
+        }
+    }
+
+    private async Task LoadPreviewsAsync(IReadOnlyList<ManagedIconInfo> items)
+    {
+        var version = Interlocked.Increment(ref _previewVersion);
+        foreach (var item in items)
+        {
+            if (_closed || version != _previewVersion) return;
+            if (string.IsNullOrWhiteSpace(item.SourcePath) || !File.Exists(item.SourcePath)) continue;
+            try
+            {
+                var icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
+                if (_closed || version != _previewVersion) return;
+                item.Icon = icon;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"加载图标预览失败 {item.Name}：{ex.Message}");
+            }
+        }
+    }
+
     private void UpdateSelectionBar()
     {
         var count = IconsList.SelectedItems.Count;
@@ -209,7 +246,7 @@ public sealed partial class DesktopIconsTab : UserControl
                     count++;
                 }
             }
-            if (count > 0)
+            if (!_closed && count > 0)
             {
                 StateRefreshRequested?.Invoke();
                 StatusMessage?.Invoke($"已添加 {count} 个图标到当前桌面");
@@ -223,10 +260,22 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
     {
-        if (await _host.AddIconAsync())
+        if (!AddButton.IsEnabled) return;
+        AddButton.IsEnabled = false;
+        try
         {
-            StateRefreshRequested?.Invoke();
-            StatusMessage?.Invoke("已添加图标到当前桌面");
+            if (await _host.AddIconAsync() && !_closed)
+            {
+                StateRefreshRequested?.Invoke();
+                StatusMessage?.Invoke("已添加图标到当前桌面");
+            }
+        }
+        finally
+        {
+            if (!_closed)
+            {
+                AddButton.IsEnabled = true;
+            }
         }
     }
 
@@ -320,13 +369,21 @@ public sealed partial class DesktopIconsTab : UserControl
             try
             {
                 await Task.Delay(900, cts.Token);
-                StateRefreshRequested?.Invoke();
+                if (!_closed) StateRefreshRequested?.Invoke();
                 await Task.Delay(4000, cts.Token);
-                StateRefreshRequested?.Invoke();
+                if (!_closed) StateRefreshRequested?.Invoke();
             }
             catch (TaskCanceledException)
             {
                 // 窗口关闭或用户发起下一次切桌面时安全取消延迟刷新
+            }
+            finally
+            {
+                if (ReferenceEquals(_switchRefreshCts, cts))
+                {
+                    _switchRefreshCts = null;
+                }
+                cts.Dispose();
             }
         }
     }

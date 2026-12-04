@@ -11,6 +11,8 @@ public sealed partial class SettingsTab : UserControl
 {
     private readonly AppHost _host = App.Host;
     private bool _loading = true;
+    private bool _closed;
+    private bool _autostartInitialized;
     private int _autostartQueryVersion;
 
     public event Action<string>? ThemeChanged;
@@ -25,6 +27,12 @@ public sealed partial class SettingsTab : UserControl
         StoragePathText.Text = AppPaths.DesktopIcons;
     }
 
+    public void OnHostClosed()
+    {
+        _closed = true;
+        Interlocked.Increment(ref _autostartQueryVersion);
+    }
+
     public void RefreshState(
         string displaySignature,
         bool virtualDesktopAvailable,
@@ -32,6 +40,7 @@ public sealed partial class SettingsTab : UserControl
         int osBuild,
         string? probeError)
     {
+        if (_closed) return;
         _loading = true;
 
         LogToggle.IsOn = _host.Config.Current.EnableLog;
@@ -51,14 +60,19 @@ public sealed partial class SettingsTab : UserControl
             : $"{osVersionLabel}（Build {osBuild}）· 虚拟桌面不可用：{probeError}";
 
         _loading = false;
-        _ = LoadAutostartStateAsync();
+
+        if (!_autostartInitialized)
+        {
+            _autostartInitialized = true;
+            _ = LoadAutostartStateAsync();
+        }
     }
 
     private async Task LoadAutostartStateAsync()
     {
         var version = Interlocked.Increment(ref _autostartQueryVersion);
         var enabled = await Task.Run(AutostartService.IsEnabled);
-        if (version != _autostartQueryVersion)
+        if (_closed || version != _autostartQueryVersion)
         {
             return;
         }
@@ -74,6 +88,7 @@ public sealed partial class SettingsTab : UserControl
         bool installing,
         int progressPercent)
     {
+        if (_closed) return;
         CheckUpdateButton.IsEnabled = !checking && !installing;
 
         var hasUpdate = availableUpdate is not null;
@@ -100,26 +115,45 @@ public sealed partial class SettingsTab : UserControl
         ThemeComboBox.SelectedIndex = 0;
     }
 
-    private void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
+    private async void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        var ok = AutostartService.SetEnabled(AutoStartToggle.IsOn);
-        if (!ok)
+        if (_loading || _closed) return;
+
+        // 递增版本号以作废任何仍在途中的初始查询，防止旧结果回写覆盖用户操作
+        var opVersion = Interlocked.Increment(ref _autostartQueryVersion);
+        var desired = AutoStartToggle.IsOn;
+        AutoStartToggle.IsEnabled = false;
+        try
         {
-            _loading = true;
-            AutoStartToggle.IsOn = !AutoStartToggle.IsOn;
-            _loading = false;
-            StatusMessage?.Invoke("修改开机自启失败，请检查权限");
+            var ok = await Task.Run(() => AutostartService.SetEnabled(desired));
+            if (_closed || opVersion != _autostartQueryVersion)
+            {
+                return;
+            }
+            if (!ok)
+            {
+                _loading = true;
+                AutoStartToggle.IsOn = !desired;
+                _loading = false;
+                StatusMessage?.Invoke("修改开机自启失败，请检查权限");
+            }
+            else
+            {
+                StatusMessage?.Invoke(desired ? "已开启开机自动启动" : "已关闭开机自动启动");
+            }
         }
-        else
+        finally
         {
-            StatusMessage?.Invoke(AutoStartToggle.IsOn ? "已开启开机自动启动" : "已关闭开机自动启动");
+            if (!_closed)
+            {
+                AutoStartToggle.IsEnabled = true;
+            }
         }
     }
 
     private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _closed) return;
         var tag = (ThemeComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
         var theme = UiStateMath.NormalizeAppTheme(tag);
         _host.Config.Current.AppTheme = theme;
@@ -129,7 +163,7 @@ public sealed partial class SettingsTab : UserControl
 
     private void LogToggle_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _closed) return;
         _host.Config.Current.EnableLog = LogToggle.IsOn;
         _host.Config.Save();
         AppLogger.SetEnabled(LogToggle.IsOn);
@@ -152,7 +186,12 @@ public sealed partial class SettingsTab : UserControl
         {
             if (Directory.Exists(path))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", path) { UseShellExecute = true });
+                var psi = new ProcessStartInfo("explorer.exe")
+                {
+                    UseShellExecute = false,
+                };
+                psi.ArgumentList.Add(path);
+                using var _ = Process.Start(psi);
             }
             else
             {

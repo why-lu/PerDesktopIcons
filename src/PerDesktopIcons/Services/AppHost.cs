@@ -1,11 +1,12 @@
 using Microsoft.UI.Xaml;
-using WinRT.Interop;
+using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
+using WinRT.Interop;
 
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// A2 模式总装配：用原生桌面图标（按虚拟桌面分组），不再使用自绘覆盖层。
+/// A2 模式总装配：用原生桌面图标（按虚拟桌面分组），并统一托管设置窗口生命周期与更新下载状态机。
 /// </summary>
 public sealed class AppHost
 {
@@ -14,6 +15,14 @@ public sealed class AppHost
     public DesktopIconSyncService? Icons { get; private set; }
     public TrayHost? Tray { get; private set; }
     public UpdateService Update { get; } = new();
+
+    public UpdateInfo? AvailableUpdate { get; private set; }
+    public string UpdateStatusText { get; private set; } = string.Empty;
+    public bool IsCheckingUpdate { get; private set; }
+    public bool IsInstallingUpdate { get; private set; }
+    public int UpdateProgress { get; private set; }
+
+    public event Action? UpdateStateChanged;
 
     private MainWindow? _settingsWindow;
     private Action? _onExited;
@@ -46,14 +55,21 @@ public sealed class AppHost
 
     public async Task OpenSettingsAsync()
     {
+        if (Volatile.Read(ref _exiting) != 0)
+        {
+            return;
+        }
         try
         {
             // 关键：先强制同步图标服务到系统当前桌面，再显示设置窗口。
-            // 管理员进程常收不到虚拟桌面 COM 通知，5 秒轮询有延迟，
-            // 不同步就打开会显示上一个桌面的图标，与真实桌面不一致。
             if (Icons is not null)
             {
                 await Icons.EnsureSyncedAsync();
+            }
+
+            if (Volatile.Read(ref _exiting) != 0)
+            {
+                return;
             }
 
             if (_settingsWindow is null)
@@ -84,6 +100,106 @@ public sealed class AppHost
         }
     }
 
+    public async Task CheckUpdateAsync(bool silent)
+    {
+        if (IsCheckingUpdate || IsInstallingUpdate || Volatile.Read(ref _exiting) != 0)
+        {
+            return;
+        }
+        IsCheckingUpdate = true;
+        if (!silent)
+        {
+            UpdateStatusText = "正在检查更新…";
+        }
+        UpdateStateChanged?.Invoke();
+
+        try
+        {
+            var info = await Update.CheckAsync();
+            if (info is null)
+            {
+                AvailableUpdate = null;
+                UpdateStatusText = silent ? string.Empty : "检查失败或已是最新，请稍后重试";
+                return;
+            }
+            if (UpdateMath.IsNewer(info.Version, UpdateService.CurrentVersion))
+            {
+                AvailableUpdate = info;
+                UpdateStatusText = $"发现新版本 v{info.Version}，可立即下载并安装";
+            }
+            else
+            {
+                AvailableUpdate = null;
+                UpdateStatusText = silent ? string.Empty : "当前已是最新版本";
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"检查更新异常：{ex.Message}");
+            if (!silent)
+            {
+                UpdateStatusText = "检查失败，请稍后重试";
+            }
+        }
+        finally
+        {
+            IsCheckingUpdate = false;
+            UpdateStateChanged?.Invoke();
+        }
+    }
+
+    public async Task InstallUpdateAsync()
+    {
+        if (AvailableUpdate is null || IsInstallingUpdate || Volatile.Read(ref _exiting) != 0)
+        {
+            return;
+        }
+        var target = AvailableUpdate;
+        IsInstallingUpdate = true;
+        UpdateProgress = 0;
+        UpdateStatusText = "正在下载更新包…";
+        UpdateStateChanged?.Invoke();
+
+        var launchedUpdater = false;
+        var progress = new Progress<int>(p =>
+        {
+            UpdateProgress = p;
+            UpdateStateChanged?.Invoke();
+        });
+
+        try
+        {
+            if (!await Update.PrepareAsync(target, progress))
+            {
+                UpdateStatusText = "下载或校验失败，请稍后重试";
+                return;
+            }
+            if (Volatile.Read(ref _exiting) != 0)
+            {
+                return;
+            }
+            launchedUpdater = true;
+            UpdateProgress = 100;
+            UpdateStatusText = "下载完成，正在安装并重启…";
+            UpdateStateChanged?.Invoke();
+            Update.LaunchUpdater();
+            Exit();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"安装更新失败：{ex.Message}");
+            UpdateStatusText = "安装失败，请稍后重试";
+        }
+        finally
+        {
+            if (!launchedUpdater)
+            {
+                IsInstallingUpdate = false;
+                UpdateStateChanged?.Invoke();
+            }
+        }
+    }
+
     private async Task SetIconsVisibleSafeAsync(bool visible)
     {
         try
@@ -99,15 +215,14 @@ public sealed class AppHost
         }
     }
 
-    /// <summary>把指定文件作为图标加入当前桌面（供拖放/图标库调用），实际添加返回 true。</summary>
+    /// <summary>把指定文件作为图标加入当前桌面（供拖放/图标库调用），实际添加成功返回 true。</summary>
     public async Task<bool> AddIconAsyncFromFile(string path)
     {
         if (Icons is null || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             return false;
         }
-        await Icons.AddIconAsync(path);
-        return true;
+        return await Icons.AddIconAsync(path);
     }
 
     /// <summary>撤销上一次误删的图标。</summary>
@@ -118,7 +233,7 @@ public sealed class AppHost
 
     /// <summary>
     /// 添加图标到当前桌面。用 Win32 原生文件对话框（管理员权限下 FileOpenPicker 不可用）。
-    /// 用户取消选择或文件不存在时返回 false。
+    /// 用户取消选择、文件不存在或写入失败时返回 false。
     /// </summary>
     public async Task<bool> AddIconAsync()
     {
@@ -131,8 +246,7 @@ public sealed class AppHost
         {
             return false;
         }
-        await Icons.AddIconAsync(path);
-        return true;
+        return await Icons.AddIconAsync(path);
     }
 
     public void Exit()
@@ -144,6 +258,15 @@ public sealed class AppHost
         try
         {
             AppLogger.Info("程序开始有序退出");
+            try
+            {
+                _settingsWindow?.Close();
+            }
+            catch
+            {
+                // 忽略退出时关闭窗口异常
+            }
+            _settingsWindow = null;
             Icons?.Dispose();
             Tray?.Dispose();
             Update.Dispose();

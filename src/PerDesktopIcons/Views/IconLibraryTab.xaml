@@ -58,7 +58,8 @@
                                VerticalAlignment="Center" Margin="2,0" />
                     <ComboBox x:Name="LibraryMoveTargetCombo" Width="136"
                               DisplayMemberPath="ComboDisplayName"
-                              PlaceholderText="目标桌面" />
+                              PlaceholderText="目标桌面"
+                              SelectionChanged="LibraryMoveTargetCombo_SelectionChanged" />
                     <Button x:Name="LibraryMoveToDesktopButton" Click="LibraryMoveToDesktopButton_Click" IsEnabled="False">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE8DE;" FontSize="13" />

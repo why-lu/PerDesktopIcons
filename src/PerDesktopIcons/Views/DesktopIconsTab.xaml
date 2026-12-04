@@ -86,7 +86,8 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <ComboBox x:Name="MoveTargetCombo" Width="136"
                                   DisplayMemberPath="ComboDisplayName"
-                                  PlaceholderText="目标桌面" />
+                                  PlaceholderText="目标桌面"
+                                  SelectionChanged="MoveTargetCombo_SelectionChanged" />
                         <Button x:Name="MoveToDesktopButton" Click="MoveToDesktopButton_Click"
                                 ToolTipService.ToolTip="将选中图标移动到目标桌面">
                             <StackPanel Orientation="Horizontal" Spacing="6">

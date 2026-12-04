@@ -289,4 +289,49 @@ public static class UiStateMath
         }
         return $"{name} · 当前生效壁纸";
     }
+
+    /// <summary>
+    /// 按持久化槽位（IconSlots）对混合来源（用户+公共）图标做稳定排序，
+    /// 保证跨用户/公共边界上移/下移后顺序持久不回弹；未分配槽位的项按原序排在末尾。
+    /// </summary>
+    public static List<T> OrderBySlot<T>(
+        IEnumerable<T> items,
+        Func<T, string> nameSelector,
+        IReadOnlyDictionary<string, int>? slots)
+    {
+        if (slots is null || slots.Count == 0)
+        {
+            return items.ToList();
+        }
+        return items
+            .OrderBy(item =>
+            {
+                var name = nameSelector(item);
+                return !string.IsNullOrEmpty(name) && slots.TryGetValue(name, out var slot)
+                    ? slot
+                    : int.MaxValue;
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// 计算保持原图宽高比的 cover 缩略图尺寸（配合 UniformToFill 居中裁切不拉扁，且不放大小图）。
+    /// </summary>
+    public static (uint Width, uint Height) ComputeProportionalThumbnailSize(
+        uint pixelWidth,
+        uint pixelHeight,
+        int targetWidth,
+        int targetHeight)
+    {
+        if (pixelWidth == 0 || pixelHeight == 0 || targetWidth <= 0 || targetHeight <= 0)
+        {
+            return (Math.Max(1u, pixelWidth), Math.Max(1u, pixelHeight));
+        }
+        var scaleX = (double)targetWidth / pixelWidth;
+        var scaleY = (double)targetHeight / pixelHeight;
+        var scale = Math.Min(1.0, Math.Max(scaleX, scaleY));
+        var w = (uint)Math.Max(1, Math.Round(pixelWidth * scale));
+        var h = (uint)Math.Max(1, Math.Round(pixelHeight * scale));
+        return (w, h);
+    }
 }

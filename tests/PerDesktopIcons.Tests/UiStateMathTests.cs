@@ -219,4 +219,42 @@ public sealed class UiStateMathTests
     {
         Assert.Equal(expected, UiStateMath.FormatHeroDesktopLabel(desktopName, source, enableStatic));
     }
+
+    [Fact]
+    public void OrderBySlot_PreservesCrossSourceReorderingAndStableFallback()
+    {
+        var items = new[]
+        {
+            (Name: "UserA.lnk", IsPublic: false),
+            (Name: "UserB.lnk", IsPublic: false),
+            (Name: "PubC.lnk", IsPublic: true),
+            (Name: "Unassigned.lnk", IsPublic: true),
+        };
+        // PubC moved to slot 0 ahead of UserA (slot 1) and UserB (slot 2)
+        var slots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["PubC.lnk"] = 0,
+            ["UserA.lnk"] = 1,
+            ["UserB.lnk"] = 2,
+        };
+
+        var ordered = UiStateMath.OrderBySlot(items, x => x.Name, slots);
+
+        Assert.Equal(new[] { "PubC.lnk", "UserA.lnk", "UserB.lnk", "Unassigned.lnk" },
+            ordered.Select(x => x.Name).ToArray());
+    }
+
+    [Theory]
+    [InlineData(1920u, 1080u, 240, 135, 240u, 135u)] // 16:9 exact
+    [InlineData(1080u, 1920u, 240, 135, 240u, 427u)] // Portrait cover: width fits 240, height proportional
+    [InlineData(1600u, 1200u, 240, 135, 240u, 180u)] // 4:3 cover: width fits 240, height 180
+    [InlineData(3840u, 1080u, 240, 135, 480u, 135u)] // Ultrawide 32:9 cover: height fits 135, width 480
+    [InlineData(100u, 100u, 240, 135, 100u, 100u)]   // Smaller than target: never upscale
+    public void ComputeProportionalThumbnailSize_PreservesAspectRatioWithoutUpscaling(
+        uint srcW, uint srcH, int targetW, int targetH, uint expectedW, uint expectedH)
+    {
+        var (w, h) = UiStateMath.ComputeProportionalThumbnailSize(srcW, srcH, targetW, targetH);
+        Assert.Equal(expectedW, w);
+        Assert.Equal(expectedH, h);
+    }
 }

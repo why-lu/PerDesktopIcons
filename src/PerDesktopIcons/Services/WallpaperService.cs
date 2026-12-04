@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml.Media.Imaging;
+using PerDesktopIcons.Models;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -151,16 +152,16 @@ public static class WallpaperService
             using var fileStream = File.OpenRead(path);
             using var raStream = fileStream.AsRandomAccessStream();
             var decoder = await BitmapDecoder.CreateAsync(raStream);
-            // 按目标尺寸等比缩放（用 BitmapTransform 指定输出宽高）
-            var scaleX = (float)width / decoder.PixelWidth;
-            var scaleY = (float)height / decoder.PixelHeight;
+            // 保持原图宽高比等比缩放，避免竖图/4:3 图片被强行拉扁
+            var (scaledW, scaledH) = UiStateMath.ComputeProportionalThumbnailSize(
+                decoder.PixelWidth, decoder.PixelHeight, width, height);
             var transform = new BitmapTransform
             {
-                ScaledWidth = (uint)Math.Max(1, (int)(decoder.PixelWidth * scaleX)),
-                ScaledHeight = (uint)Math.Max(1, (int)(decoder.PixelHeight * scaleY)),
+                ScaledWidth = scaledW,
+                ScaledHeight = scaledH,
                 InterpolationMode = BitmapInterpolationMode.Linear,
             };
-            var bitmap = await decoder.GetSoftwareBitmapAsync(
+            using var bitmap = await decoder.GetSoftwareBitmapAsync(
                 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                 transform, ExifOrientationMode.IgnoreExifOrientation,
                 ColorManagementMode.DoNotColorManage);

@@ -32,6 +32,7 @@ public sealed partial class WallpaperTab : UserControl
     private int _weVersion;
     private int _livelyVersion;
     private int _bingVersion;
+    private bool _closed;
 
     private string ActiveDesktopKey => string.IsNullOrEmpty(_currentKey) ? _host.Desktops.CurrentKey : _currentKey;
 
@@ -41,6 +42,16 @@ public sealed partial class WallpaperTab : UserControl
     {
         InitializeComponent();
         BingCacheHintText.Text = $"缓存目录：{AppPaths.BingWallpapers}";
+    }
+
+    public void OnHostClosed()
+    {
+        _closed = true;
+        Interlocked.Increment(ref _heroVersion);
+        Interlocked.Increment(ref _systemVersion);
+        Interlocked.Increment(ref _weVersion);
+        Interlocked.Increment(ref _livelyVersion);
+        Interlocked.Increment(ref _bingVersion);
     }
 
     public void Initialize(IntPtr ownerHwnd) => _ownerHwnd = ownerHwnd;
@@ -134,7 +145,7 @@ public sealed partial class WallpaperTab : UserControl
         }
 
         var thumb = await WallpaperService.GetThumbnailAsync(hero.PreviewPath, 416, 234);
-        if (version != _heroVersion)
+        if (_closed || version != _heroVersion)
         {
             return;
         }
@@ -186,16 +197,6 @@ public sealed partial class WallpaperTab : UserControl
         {
             return;
         }
-        _suppressSystemSelection = true;
-        SystemWallpaperGrid.SelectedItem = (SystemWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
-            ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
-        _suppressSystemSelection = false;
-
-        _suppressBingSelection = true;
-        BingWallpaperGrid.SelectedItem = (BingWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
-            ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
-        _suppressBingSelection = false;
-
         ApplyStaticWallpaperSelection(path);
     }
 
@@ -248,6 +249,7 @@ public sealed partial class WallpaperTab : UserControl
         var key = ActiveDesktopKey;
         if (_host.Icons?.SetWallpaper(key, path) == true)
         {
+            SyncStaticGridSelections(path);
             if (!_host.Config.Current.EnableDesktopWallpaper)
             {
                 _host.Config.Current.EnableDesktopWallpaper = true;
@@ -259,6 +261,24 @@ public sealed partial class WallpaperTab : UserControl
             _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"已将壁纸设到当前桌面：{Path.GetFileName(path)}");
         }
+    }
+
+    /// <summary>同步系统壁纸与 Bing 网格的选中项，防止跨网格选择后无法重新点选原项。</summary>
+    private void SyncStaticGridSelections(string? path)
+    {
+        _suppressSystemSelection = true;
+        SystemWallpaperGrid.SelectedItem = string.IsNullOrEmpty(path)
+            ? null
+            : (SystemWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
+                ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+        _suppressSystemSelection = false;
+
+        _suppressBingSelection = true;
+        BingWallpaperGrid.SelectedItem = string.IsNullOrEmpty(path)
+            ? null
+            : (BingWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
+                ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+        _suppressBingSelection = false;
     }
 
     // ---------------------------------------------------------------- 系统自带壁纸
@@ -281,7 +301,7 @@ public sealed partial class WallpaperTab : UserControl
                     FileName = Path.GetFileName(p),
                 })
                 .ToList());
-            if (version != _systemVersion) return;
+            if (_closed || version != _systemVersion) return;
 
             _suppressSystemSelection = true;
             SystemWallpaperGrid.ItemsSource = items;
@@ -295,9 +315,9 @@ public sealed partial class WallpaperTab : UserControl
 
             foreach (var item in items)
             {
-                if (version != _systemVersion) return;
+                if (_closed || version != _systemVersion) return;
                 var thumb = await WallpaperService.GetThumbnailAsync(item.Path, 240, 135);
-                if (version != _systemVersion) return;
+                if (_closed || version != _systemVersion) return;
                 item.Preview = thumb;
             }
         }
@@ -320,7 +340,7 @@ public sealed partial class WallpaperTab : UserControl
                 var list = dir is null ? new List<WallpaperItem>() : WallpaperEngineService.ListWallpaperItems().ToList();
                 return (dir, list);
             });
-            if (version != _weVersion) return;
+            if (_closed || version != _weVersion) return;
 
             if (installed is null)
             {
@@ -366,10 +386,10 @@ public sealed partial class WallpaperTab : UserControl
 
             foreach (var item in items)
             {
-                if (version != _weVersion) return;
+                if (_closed || version != _weVersion) return;
                 var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
                 var thumb = await WallpaperService.GetThumbnailAsync(previewFile, 240, 135);
-                if (version != _weVersion) return;
+                if (_closed || version != _weVersion) return;
                 item.Preview = thumb;
             }
         }
@@ -430,7 +450,7 @@ public sealed partial class WallpaperTab : UserControl
                 var list = dir is null ? new List<WallpaperItem>() : LivelyWallpaperService.ListWallpaperItems().ToList();
                 return (dir, list);
             });
-            if (version != _livelyVersion) return;
+            if (_closed || version != _livelyVersion) return;
 
             if (installed is null)
             {
@@ -476,10 +496,10 @@ public sealed partial class WallpaperTab : UserControl
 
             foreach (var item in items)
             {
-                if (version != _livelyVersion) return;
+                if (_closed || version != _livelyVersion) return;
                 var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
                 var thumb = await WallpaperService.GetThumbnailAsync(previewFile, 240, 135);
-                if (version != _livelyVersion) return;
+                if (_closed || version != _livelyVersion) return;
                 item.Preview = thumb;
             }
         }
@@ -531,26 +551,41 @@ public sealed partial class WallpaperTab : UserControl
 
     private async void BingRefreshButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_closed) return;
         BingRefreshButton.IsEnabled = false;
         BingLoadingRing.Visibility = Visibility.Visible;
         BingLoadingRing.IsActive = true;
         BingStatusText.Text = "正在拉取最近 Bing 每日壁纸…";
         try
         {
-            var fresh = await BingWallpaperService.FetchAsync(8);
+            var (fresh, error) = await BingWallpaperService.FetchResultAsync(8);
+            if (_closed) return;
             await LoadBingCachedAsync(fresh: fresh);
-            StatusMessage?.Invoke($"已拉取 {fresh.Count} 张 Bing 壁纸");
+            if (_closed) return;
+            if (!string.IsNullOrEmpty(error))
+            {
+                BingStatusText.Text = $"拉取失败（已展示本地缓存）：{error}";
+                StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
+            }
+            else
+            {
+                StatusMessage?.Invoke($"已拉取 {fresh.Count} 张 Bing 壁纸");
+            }
         }
         catch (Exception ex)
         {
+            if (_closed) return;
             BingStatusText.Text = $"拉取失败：{ex.Message}";
             StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
         }
         finally
         {
-            BingLoadingRing.IsActive = false;
-            BingLoadingRing.Visibility = Visibility.Collapsed;
-            BingRefreshButton.IsEnabled = true;
+            if (!_closed)
+            {
+                BingLoadingRing.IsActive = false;
+                BingLoadingRing.Visibility = Visibility.Collapsed;
+                BingRefreshButton.IsEnabled = true;
+            }
         }
     }
 
@@ -580,7 +615,7 @@ public sealed partial class WallpaperTab : UserControl
                 .Select(g => g.First())
                 .ToList();
         });
-        if (version != _bingVersion) return;
+        if (_closed || version != _bingVersion) return;
 
         _suppressBingSelection = true;
         BingWallpaperGrid.ItemsSource = all;
@@ -599,9 +634,9 @@ public sealed partial class WallpaperTab : UserControl
 
         foreach (var item in all)
         {
-            if (version != _bingVersion) return;
+            if (_closed || version != _bingVersion) return;
             var thumb = await WallpaperService.GetThumbnailAsync(item.PreviewPath, 240, 135);
-            if (version != _bingVersion) return;
+            if (_closed || version != _bingVersion) return;
             item.Preview = thumb;
         }
     }

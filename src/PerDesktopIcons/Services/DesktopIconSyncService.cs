@@ -30,6 +30,7 @@ public sealed class DesktopIconSyncService : IDisposable
     private Timer? _fsDebounce;
     private FileSystemWatcher? _userWatcher;
     private FileSystemWatcher? _publicWatcher;
+    private CancellationTokenSource? _moveApplyCts;
 
     /// <summary>
     /// 切换桌面时因文件被其它程序占用（如 WPS 打开的 docx）而未能移出桌面的图标。
@@ -539,10 +540,11 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private List<(string Name, DesktopSource Source)> AllIcons(string key)
     {
-        var list = new List<(string, DesktopSource)>();
+        var list = new List<(string Name, DesktopSource Source)>();
         foreach (var name in SetFor(key, DesktopSource.User)) list.Add((name, DesktopSource.User));
         foreach (var name in SetFor(key, DesktopSource.Public)) list.Add((name, DesktopSource.Public));
-        return list;
+        var slots = SlotsFor(key);
+        return UiStateMath.OrderBySlot(list, item => item.Name, slots);
     }
 
     private IEnumerable<string> CurrentNames(string key) => AllIcons(key).Select(i => i.Name);
@@ -615,7 +617,11 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private async Task ApplyPositionsAsync(string key, CancellationToken ct = default)
     {
-        var targets = BuildTargets(key);
+        List<(string Name, int X, int Y)> targets;
+        lock (_sync)
+        {
+            targets = BuildTargets(key);
+        }
         var calm = 0;
         var lastRemaining = targets.Count;
         for (var pass = 0; pass < 20 && calm < 2; pass++)
@@ -778,7 +784,14 @@ public sealed class DesktopIconSyncService : IDisposable
             idToLabel.TryGetValue(key, out var l) ? l : IconSyncMath.ShortKey(key);
 
         var candidates = new List<IconSyncMath.IconCandidate>();
-        var currentLabel = LabelFor(_currentKey);
+        string currentKey;
+        List<string> keysSnapshot;
+        lock (_sync)
+        {
+            currentKey = _currentKey;
+            keysSnapshot = AllKeys().ToList();
+        }
+        var currentLabel = LabelFor(currentKey);
         foreach (var name in IconFileMover.ScanDesktop(UserDesktop))
         {
             candidates.Add(new IconSyncMath.IconCandidate(name, false, currentLabel, Path.Combine(UserDesktop, name)));
@@ -788,7 +801,7 @@ public sealed class DesktopIconSyncService : IDisposable
             candidates.Add(new IconSyncMath.IconCandidate(name, true, currentLabel, Path.Combine(PublicDesktop, name)));
         }
 
-        foreach (var key in AllKeys())
+        foreach (var key in keysSnapshot)
         {
             var label = LabelFor(key);
             foreach (var source in new[] { DesktopSource.User, DesktopSource.Public })
@@ -821,13 +834,15 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public IReadOnlyList<string> GetCurrentFiles()
     {
-        var result = new List<string>();
-        result.AddRange(SetFor(_currentKey, DesktopSource.User));
-        foreach (var name in SetFor(_currentKey, DesktopSource.Public))
+        lock (_sync)
         {
-            result.Add(name + PublicSuffix);
+            var result = new List<string>();
+            foreach (var (name, source) in AllIcons(_currentKey))
+            {
+                result.Add(source == DesktopSource.Public ? name + PublicSuffix : name);
+            }
+            return result.AsReadOnly();
         }
-        return result.AsReadOnly();
     }
 
     /// <summary>只读查询指定虚拟桌面（用户+公共）的已登记图标总数，供 UI 桌面卡片展示。</summary>
@@ -847,66 +862,103 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public IReadOnlyList<ManagedIconInfo> GetCurrentIconInfos()
     {
-        var allKeys = AllKeys().ToList();
-        var result = new List<ManagedIconInfo>();
-        foreach (var (name, source) in AllIcons(_currentKey))
+        lock (_sync)
         {
-            var isPublic = source == DesktopSource.Public;
-            result.Add(new ManagedIconInfo
+            var allKeys = AllKeys().ToList();
+            var result = new List<ManagedIconInfo>();
+            foreach (var (name, source) in AllIcons(_currentKey))
             {
-                Name = name + (isPublic ? PublicSuffix : string.Empty),
-                FileName = name,
-                IsPublic = isPublic,
-                SourcePath = _mover.ResolveSourcePath(name, source, _currentKey, allKeys),
-                OriginLabel = isPublic ? "公共桌面" : "用户桌面",
-                DesktopsLabel = "当前桌面",
-            });
+                var isPublic = source == DesktopSource.Public;
+                result.Add(new ManagedIconInfo
+                {
+                    Name = name + (isPublic ? PublicSuffix : string.Empty),
+                    FileName = name,
+                    IsPublic = isPublic,
+                    SourcePath = _mover.ResolveSourcePath(name, source, _currentKey, allKeys),
+                    OriginLabel = isPublic ? "公共桌面" : "用户桌面",
+                    DesktopsLabel = "当前桌面",
+                });
+            }
+            return result.AsReadOnly();
         }
-        return result.AsReadOnly();
     }
 
-    public async Task AddIconAsync(string sourcePath)
+    public async Task<bool> AddIconAsync(string sourcePath)
     {
-        if (!File.Exists(sourcePath))
+        if (_disposed || !File.Exists(sourcePath))
         {
-            return;
+            return false;
         }
-        var names = SetFor(_currentKey, DesktopSource.User);
+        string desktopKey;
+        string fileName;
+        string stored;
+        int x;
+        int y;
+        bool visibleNow;
         var ext = Path.GetExtension(sourcePath);
-        var fileName = IconSyncMath.ResolveAddedIconFileName(
-            sourcePath,
-            candidate => names.Contains(candidate, StringComparer.OrdinalIgnoreCase) ||
-                         File.Exists(Path.Combine(UserDesktop, candidate)) ||
-                         File.Exists(Path.Combine(PublicDesktop, candidate)));
 
-        var folder = _mover.FolderFor(_currentKey, DesktopSource.User);
-        Directory.CreateDirectory(folder);
-        var stored = Path.Combine(folder, fileName);
-        try
+        lock (_sync)
         {
-            if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
+            desktopKey = _currentKey;
+            visibleNow = IsVisible;
+            var names = SetFor(desktopKey, DesktopSource.User);
+            fileName = IconSyncMath.ResolveAddedIconFileName(
+                sourcePath,
+                candidate => names.Contains(candidate, StringComparer.OrdinalIgnoreCase) ||
+                             File.Exists(Path.Combine(UserDesktop, candidate)) ||
+                             File.Exists(Path.Combine(PublicDesktop, candidate)));
+
+            var folder = _mover.FolderFor(desktopKey, DesktopSource.User);
+            Directory.CreateDirectory(folder);
+            stored = Path.Combine(folder, fileName);
+            try
             {
-                IconFileMover.CreateShortcut(stored, sourcePath);
+                _movingFiles = true;
+                try
+                {
+                    if (ext.Equals(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        IconFileMover.CreateShortcut(stored, sourcePath);
+                    }
+                    else
+                    {
+                        File.Copy(sourcePath, stored, overwrite: true);
+                    }
+                    if (visibleNow)
+                    {
+                        File.Copy(stored, Path.Combine(UserDesktop, fileName), overwrite: true);
+                    }
+                }
+                finally
+                {
+                    _movingFiles = false;
+                }
+
+                names.Add(fileName);
+                var slot = NextSlot(SlotsFor(desktopKey));
+                SlotsFor(desktopKey)[fileName] = slot;
+                (x, y) = IconLayoutMath.GridFor(slot);
+                PositionsFor(desktopKey)[fileName] = new IconPosition { X = x, Y = y };
+                _config.Save();
             }
-            else
+            catch (Exception ex)
             {
-                File.Copy(sourcePath, stored, overwrite: true);
+                _movingFiles = false;
+                AppLogger.Error($"添加图标失败：{ex.Message}");
+                return false;
             }
-            names.Add(fileName);
-            var slot = NextSlot(SlotsFor(_currentKey));
-            SlotsFor(_currentKey)[fileName] = slot;
-            var (x, y) = IconLayoutMath.GridFor(slot);
-            PositionsFor(_currentKey)[fileName] = new IconPosition { X = x, Y = y };
-            File.Copy(stored, Path.Combine(UserDesktop, fileName), overwrite: true);
+        }
+
+        if (visibleNow)
+        {
             DesktopIconLayout.Refresh();
             await Task.Delay(500);
-            _layout.SetPosition(fileName, x, y);
-            _config.Save();
+            if (!_disposed && IsVisible && string.Equals(_currentKey, desktopKey, StringComparison.OrdinalIgnoreCase))
+            {
+                _layout.SetPosition(fileName, x, y);
+            }
         }
-        catch (Exception ex)
-        {
-            AppLogger.Error($"添加图标失败：{ex.Message}");
-        }
+        return true;
     }
 
     public void RemoveIcon(string displayedName) => RemoveIcons(new[] { displayedName });
@@ -914,9 +966,12 @@ public sealed class DesktopIconSyncService : IDisposable
     public void RemoveIcons(IEnumerable<string> displayedNames)
     {
         var batchId = Guid.NewGuid().ToString("N");
-        foreach (var displayedName in displayedNames)
+        lock (_sync)
         {
-            RemoveOne(displayedName, batchId);
+            foreach (var displayedName in displayedNames)
+            {
+                RemoveOne(displayedName, batchId);
+            }
         }
     }
 
@@ -975,61 +1030,78 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             return false;
         }
-        var batch = _undo.PeekTopBatch();
-        if (batch.Count == 0)
-        {
-            return false;
-        }
         var restored = 0;
+        var shouldApplyPositions = false;
+        string applyKey = string.Empty;
         try
         {
-            foreach (var entry in batch)
+            lock (_sync)
             {
-                if (!string.IsNullOrEmpty(entry.BackupPath) && File.Exists(entry.BackupPath))
+                var batch = _undo.PeekTopBatch();
+                if (batch.Count == 0)
                 {
-                    var folder = _mover.FolderFor(entry.DesktopKey, entry.Source);
-                    Directory.CreateDirectory(folder);
-                    File.Copy(entry.BackupPath, Path.Combine(folder, entry.Name), overwrite: true);
-
-                    if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+                    return false;
+                }
+                _movingFiles = true;
+                try
+                {
+                    foreach (var entry in batch)
                     {
-                        var target = Path.Combine(_mover.RealDesktopFor(entry.Source), entry.Name);
-                        if (!File.Exists(target))
+                        if (!string.IsNullOrEmpty(entry.BackupPath) && File.Exists(entry.BackupPath))
                         {
-                            File.Copy(entry.BackupPath, target, overwrite: true);
+                            var folder = _mover.FolderFor(entry.DesktopKey, entry.Source);
+                            Directory.CreateDirectory(folder);
+                            File.Copy(entry.BackupPath, Path.Combine(folder, entry.Name), overwrite: true);
+
+                            if (string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+                            {
+                                var target = Path.Combine(_mover.RealDesktopFor(entry.Source), entry.Name);
+                                if (!File.Exists(target))
+                                {
+                                    File.Copy(entry.BackupPath, target, overwrite: true);
+                                }
+                            }
                         }
+
+                        var names = SetFor(entry.DesktopKey, entry.Source);
+                        if (!names.Contains(entry.Name))
+                        {
+                            names.Add(entry.Name);
+                        }
+                        if (entry.Slot >= 0)
+                        {
+                            SlotsFor(entry.DesktopKey)[entry.Name] = entry.Slot;
+                        }
+                        if (entry.Position is not null)
+                        {
+                            PositionsFor(entry.DesktopKey)[entry.Name] =
+                                new IconPosition { X = entry.Position.X, Y = entry.Position.Y };
+                        }
+                        restored++;
                     }
                 }
+                finally
+                {
+                    _movingFiles = false;
+                }
 
-                var names = SetFor(entry.DesktopKey, entry.Source);
-                if (!names.Contains(entry.Name))
-                {
-                    names.Add(entry.Name);
-                }
-                if (entry.Slot >= 0)
-                {
-                    SlotsFor(entry.DesktopKey)[entry.Name] = entry.Slot;
-                }
-                if (entry.Position is not null)
-                {
-                    PositionsFor(entry.DesktopKey)[entry.Name] =
-                        new IconPosition { X = entry.Position.X, Y = entry.Position.Y };
-                }
-                restored++;
+                _undo.RemoveBatch(batch);
+                _config.Save();
+                shouldApplyPositions = batch.Any(e => string.Equals(e.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase)) && IsVisible;
+                applyKey = _currentKey;
             }
 
-            _undo.RemoveBatch(batch);
             DesktopIconLayout.Refresh();
-            if (batch.Any(e => string.Equals(e.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase)) && IsVisible)
+            if (shouldApplyPositions)
             {
-                await ApplyPositionsAsync(_currentKey);
+                await ApplyPositionsAsync(applyKey);
             }
-            _config.Save();
             AppLogger.Info($"撤销删除：恢复 {restored} 个图标");
             return restored > 0;
         }
         catch (Exception ex)
         {
+            _movingFiles = false;
             AppLogger.Info($"撤销删除失败：{ex.Message}");
             return false;
         }
@@ -1089,7 +1161,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
                 var stored = Path.Combine(_mover.FolderFor(targetKey, source), fileName);
                 var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { stored };
-                if (isTargetCurrent)
+                if (isTargetCurrent && IsVisible)
                 {
                     keep.Add(onDesktop);
                 }
@@ -1110,7 +1182,7 @@ public sealed class DesktopIconSyncService : IDisposable
                     {
                         if (File.Exists(old)) File.Delete(old);
                     }
-                    if (isTargetCurrent && !File.Exists(onDesktop))
+                    if (isTargetCurrent && IsVisible && !File.Exists(onDesktop))
                     {
                         File.Copy(stored, onDesktop, overwrite: true);
                     }
@@ -1136,39 +1208,69 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public void MoveIcon(int oldIndex, int newIndex)
     {
-        var all = AllIcons(_currentKey);
-        if (oldIndex < 0 || newIndex < 0 || oldIndex >= all.Count || newIndex >= all.Count)
+        string desktopKey;
+        CancellationToken ct;
+        lock (_sync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+            desktopKey = _currentKey;
+            var all = AllIcons(desktopKey);
+            if (oldIndex < 0 || newIndex < 0 || oldIndex >= all.Count || newIndex >= all.Count || oldIndex == newIndex)
+            {
+                return;
+            }
+            var item = all[oldIndex];
+            all.RemoveAt(oldIndex);
+            all.Insert(newIndex, item);
+
+            var user = SetFor(desktopKey, DesktopSource.User);
+            var pub = SetFor(desktopKey, DesktopSource.Public);
+            user.Clear();
+            pub.Clear();
+            foreach (var (name, source) in all)
+            {
+                if (source == DesktopSource.User) user.Add(name); else pub.Add(name);
+            }
+
+            var slots = SlotsFor(desktopKey);
+            var positions = PositionsFor(desktopKey);
+            for (var i = 0; i < all.Count; i++)
+            {
+                slots[all[i].Name] = i;
+                var (x, y) = IconLayoutMath.GridFor(i);
+                positions[all[i].Name] = new IconPosition { X = x, Y = y };
+            }
+            _config.Save();
+
+            _moveApplyCts?.Cancel();
+            _moveApplyCts?.Dispose();
+            _moveApplyCts = new CancellationTokenSource();
+            ct = _moveApplyCts.Token;
+        }
+
+        if (!IsVisible)
         {
             return;
         }
-        var item = all[oldIndex];
-        all.RemoveAt(oldIndex);
-        all.Insert(newIndex, item);
 
-        var user = SetFor(_currentKey, DesktopSource.User);
-        var pub = SetFor(_currentKey, DesktopSource.Public);
-        user.Clear();
-        pub.Clear();
-        foreach (var (name, source) in all)
-        {
-            if (source == DesktopSource.User) user.Add(name); else pub.Add(name);
-        }
-
-        var slots = SlotsFor(_currentKey);
-        for (var i = 0; i < all.Count; i++)
-        {
-            slots[all[i].Name] = i;
-            var (x, y) = IconLayoutMath.GridFor(i);
-            PositionsFor(_currentKey)[all[i].Name] = new IconPosition { X = x, Y = y };
-        }
-        _config.Save();
         DesktopIconLayout.Refresh();
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(300);
-                await ApplyPositionsAsync(_currentKey);
+                await Task.Delay(300, ct);
+                if (!ct.IsCancellationRequested && !_disposed && IsVisible &&
+                    string.Equals(_currentKey, desktopKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    await ApplyPositionsAsync(desktopKey, ct);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // 连续上移/下移或退出时正常取消旧排版任务
             }
             catch (Exception ex)
             {
@@ -1181,33 +1283,60 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public async Task SetVisibleAsync(bool visible)
     {
-        if (visible == IsVisible || _switchQueue.IsSwitching || _disposed)
+        if (_disposed)
         {
             return;
         }
-        try
+        if (_switchQueue.IsSwitching)
         {
-            if (visible)
+            IconsChanged?.Invoke();
+            return;
+        }
+        string desktopKey;
+        lock (_sync)
+        {
+            if (visible == IsVisible)
             {
-                MoveInTarget(_currentKey);
+                return;
             }
-            else
+            desktopKey = _currentKey;
+            try
             {
-                SavePositions(_currentKey);
-                MoveOutCurrent(_currentKey);
+                if (visible)
+                {
+                    MoveInTarget(desktopKey);
+                }
+                else
+                {
+                    SavePositions(desktopKey);
+                    MoveOutCurrent(desktopKey);
+                }
+                IsVisible = visible;
+                _config.Save();
             }
-            IsVisible = visible;
-            DesktopIconLayout.Refresh();
-            if (visible)
+            catch (Exception ex)
+            {
+                AppLogger.Error($"切换桌面图标显示状态失败：{ex.Message}");
+                return;
+            }
+        }
+
+        DesktopIconLayout.Refresh();
+        IconsChanged?.Invoke();
+        if (visible)
+        {
+            try
             {
                 await Task.Delay(600);
-                await ApplyPositionsAsync(_currentKey);
+                if (!_disposed && IsVisible && string.Equals(_currentKey, desktopKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    await ApplyPositionsAsync(desktopKey);
+                }
             }
-            _config.Save();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Error($"切换桌面图标显示状态失败：{ex.Message}");
+            catch (Exception ex)
+            {
+                AppLogger.Error($"恢复显示后还原坐标失败：{ex.Message}");
+            }
         }
     }
 
@@ -1218,6 +1347,9 @@ public sealed class DesktopIconSyncService : IDisposable
             return;
         }
         _disposed = true;
+        _moveApplyCts?.Cancel();
+        _moveApplyCts?.Dispose();
+        _moveApplyCts = null;
         _switchQueue.Dispose();
         _scanTimer?.Dispose();
         _fsDebounce?.Dispose();

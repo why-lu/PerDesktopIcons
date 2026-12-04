@@ -14,6 +14,8 @@ public sealed partial class IconLibraryTab : UserControl
     private readonly ObservableCollection<ManagedIconInfo> _libraryView = new();
     private List<DesktopSummaryItem> _desktops = new();
     private bool _loading = true;
+    private bool _closed;
+    private bool _addingFromLibrary;
     private int _loadVersion;
 
     public event Action? StateRefreshRequested;
@@ -23,6 +25,12 @@ public sealed partial class IconLibraryTab : UserControl
     {
         InitializeComponent();
         LibraryList.ItemsSource = _libraryView;
+    }
+
+    public void OnHostClosed()
+    {
+        _closed = true;
+        Interlocked.Increment(ref _loadVersion);
     }
 
     public void RefreshState(IReadOnlyList<DesktopSummaryItem> desktops, string currentKey)
@@ -61,7 +69,7 @@ public sealed partial class IconLibraryTab : UserControl
 
         foreach (var item in snapshot)
         {
-            if (version != _loadVersion)
+            if (_closed || version != _loadVersion)
             {
                 return;
             }
@@ -72,7 +80,7 @@ public sealed partial class IconLibraryTab : UserControl
             try
             {
                 var icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
-                if (version != _loadVersion)
+                if (_closed || version != _loadVersion)
                 {
                     return;
                 }
@@ -141,7 +149,7 @@ public sealed partial class IconLibraryTab : UserControl
     {
         var selectedCount = LibraryList.SelectedItems.Count;
         var hasSelection = selectedCount > 0;
-        AddFromLibraryButton.IsEnabled = hasSelection;
+        AddFromLibraryButton.IsEnabled = hasSelection && !_addingFromLibrary;
         LibraryMoveToDesktopButton.IsEnabled = hasSelection && LibraryMoveTargetCombo.SelectedItem is DesktopSummaryItem;
         SelectAllLibraryButton.IsEnabled = _libraryView.Count > 0;
         SelectAllLibraryButton.Content = selectedCount >= _libraryView.Count && _libraryView.Count > 0
@@ -158,6 +166,14 @@ public sealed partial class IconLibraryTab : UserControl
         }
     }
 
+    private void LibraryMoveTargetCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading)
+        {
+            UpdateSelectionControls();
+        }
+    }
+
     private void ClearLibrarySearchButton_Click(object sender, RoutedEventArgs e)
     {
         LibrarySearchBox.Text = string.Empty;
@@ -165,6 +181,10 @@ public sealed partial class IconLibraryTab : UserControl
 
     private async void AddFromLibraryButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_addingFromLibrary)
+        {
+            return;
+        }
         var selected = LibraryList.SelectedItems
             .OfType<ManagedIconInfo>()
             .Where(i => !string.IsNullOrWhiteSpace(i.SourcePath))
@@ -173,22 +193,37 @@ public sealed partial class IconLibraryTab : UserControl
         {
             return;
         }
-        var added = 0;
-        foreach (var info in selected)
+        _addingFromLibrary = true;
+        AddFromLibraryButton.IsEnabled = false;
+        try
         {
-            if (await _host.AddIconAsyncFromFile(info.SourcePath))
+            var added = 0;
+            foreach (var info in selected)
             {
-                added++;
+                if (_closed) return;
+                if (await _host.AddIconAsyncFromFile(info.SourcePath))
+                {
+                    added++;
+                }
+            }
+            if (_closed) return;
+            if (added > 0)
+            {
+                StateRefreshRequested?.Invoke();
+                StatusMessage?.Invoke($"已添加 {added} 个图标到当前桌面");
+            }
+            else
+            {
+                StatusMessage?.Invoke("所选图标源文件已不存在或添加失败");
             }
         }
-        if (added > 0)
+        finally
         {
-            StateRefreshRequested?.Invoke();
-            StatusMessage?.Invoke($"已添加 {added} 个图标到当前桌面");
-        }
-        else
-        {
-            StatusMessage?.Invoke("所选图标源文件已不存在，未添加");
+            _addingFromLibrary = false;
+            if (!_closed)
+            {
+                UpdateSelectionControls();
+            }
         }
     }
 
