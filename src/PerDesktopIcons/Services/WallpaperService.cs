@@ -161,7 +161,9 @@ public static class WallpaperService
                 ScaledHeight = scaledH,
                 InterpolationMode = BitmapInterpolationMode.Linear,
             };
-            using var bitmap = await decoder.GetSoftwareBitmapAsync(
+            // 不能 using/Dispose：SoftwareBitmapSource 仅引用该位图，XAML 渲染时还会读取，
+            // 提前 Close 会导致 RO_E_CLOSED 原生崩溃（0xc000027b）。生命周期交给 GC。
+            var bitmap = await decoder.GetSoftwareBitmapAsync(
                 BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
                 transform, ExifOrientationMode.IgnoreExifOrientation,
                 ColorManagementMode.DoNotColorManage);

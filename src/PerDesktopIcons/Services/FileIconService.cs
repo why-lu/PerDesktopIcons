@@ -101,7 +101,10 @@ public static class FileIconService
 
         try
         {
-            using var bitmap = HIconToSoftwareBitmap(info.hIcon, size);
+            // 注意：不能 using/Dispose 这个 SoftwareBitmap。SoftwareBitmapSource 只持有引用不复制像素，
+            // XAML 在 Image 首次可见/虚拟化回收/设备重建时会再次读取；若已 Close 会抛 RO_E_CLOSED(0x80000013)
+            // 并在 Microsoft.UI.Xaml 原生层 fail-fast（0xc000027b），托管异常处理器无法捕获。生命周期交给 GC。
+            var bitmap = HIconToSoftwareBitmap(info.hIcon, size);
             if (bitmap is null)
             {
                 return null;
