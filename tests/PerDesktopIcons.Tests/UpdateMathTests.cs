@@ -82,4 +82,25 @@ public sealed class UpdateMathTests
         Assert.Contains(@"rmdir /s /q ""%DOWNLOAD%""", script);
         Assert.Contains(":rollback", script);
     }
+
+    [Theory]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", "v2.2.1")]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1/", "v2.2.1")]
+    [InlineData("/why-lu/PerDesktopIcons/releases/tag/v2.2.1?ref=latest", "v2.2.1")]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void ParseTagFromReleaseRedirectUrl_ExtractsTagSafely(string? location, string? expectedTag)
+    {
+        Assert.Equal(expectedTag, UpdateMath.ParseTagFromReleaseRedirectUrl(location));
+    }
+
+    [Fact]
+    public void BuildReleaseAssetUrl_BuildsDeterministicGithubDownloadUrl()
+    {
+        var url = UpdateMath.BuildReleaseAssetUrl("why-lu/PerDesktopIcons", "v2.2.1", "PerDesktopIcons-Win11-x64.zip");
+        Assert.Equal(
+            "https://github.com/why-lu/PerDesktopIcons/releases/download/v2.2.1/PerDesktopIcons-Win11-x64.zip",
+            url);
+    }
 }

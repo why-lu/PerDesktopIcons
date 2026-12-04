@@ -24,6 +24,41 @@ public static class UpdateMath
     }
 
     /// <summary>
+    /// 从 GitHub `/releases/latest` 的 302 Location 头中解析最新 Tag（如 `.../releases/tag/v2.2.1` -> `"v2.2.1"`）。
+    /// 不依赖受 60 次/小时 IP 限流的 `api.github.com`。
+    /// </summary>
+    public static string? ParseTagFromReleaseRedirectUrl(string? location)
+    {
+        if (string.IsNullOrWhiteSpace(location))
+        {
+            return null;
+        }
+        var clean = location.Trim();
+        var queryIdx = clean.IndexOfAny(new[] { '?', '#' });
+        if (queryIdx >= 0)
+        {
+            clean = clean[..queryIdx];
+        }
+        clean = clean.TrimEnd('/');
+        const string marker = "/releases/tag/";
+        var idx = clean.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            return null;
+        }
+        var tag = clean[(idx + marker.Length)..].Trim();
+        if (string.IsNullOrEmpty(tag) || tag.Contains('/'))
+        {
+            return null;
+        }
+        return Uri.UnescapeDataString(tag);
+    }
+
+    /// <summary>拼接 GitHub Release 资产直链。</summary>
+    public static string BuildReleaseAssetUrl(string repo, string tag, string assetName) =>
+        $"https://github.com/{repo.Trim('/')}/releases/download/{Uri.EscapeDataString(tag.Trim())}/{Uri.EscapeDataString(assetName.Trim())}";
+
+    /// <summary>
     /// latest 是否严格新于 current。任一侧不是合法版本号时返回 false（不因异常数据误报更新）。
     /// </summary>
     public static bool IsNewer(string latest, string current)

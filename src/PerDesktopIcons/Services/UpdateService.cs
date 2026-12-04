@@ -16,6 +16,7 @@ namespace PerDesktopIcons.Services;
 public sealed class UpdateService : IDisposable
 {
     private const string Repo = "why-lu/PerDesktopIcons";
+    private const string LatestWebUrl = $"https://github.com/{Repo}/releases/latest";
     private const string LatestApi = $"https://api.github.com/repos/{Repo}/releases/latest";
     private const string AssetName = "PerDesktopIcons-Win11-x64.zip";
     private const string ChecksumAssetName = "SHA256SUMS.txt";
@@ -33,6 +34,7 @@ public sealed class UpdateService : IDisposable
     private static readonly string LogPath = Path.Combine(UpdateRoot, "update.log");
 
     private readonly HttpClient _http;
+    private readonly HttpClient _noRedirectHttp;
     private bool _disposed;
 
     /// <summary>当前程序版本，来自 csproj 的 &lt;Version&gt;。</summary>
@@ -56,10 +58,91 @@ public sealed class UpdateService : IDisposable
         _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.Add("User-Agent", "PerDesktopIcons-UpdateChecker");
         _http.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
+
+        _noRedirectHttp = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+        _noRedirectHttp.DefaultRequestHeaders.Add("User-Agent", "PerDesktopIcons-UpdateChecker");
     }
 
-    /// <summary>查询最新版本；任何网络/格式错误都返回 null，由调用方静默处理。</summary>
+    /// <summary>
+    /// 查询最新版本：优先走不限流的 github.com /releases/latest 302 重定向探测，
+    /// 规避共享代理/NAT 出口频繁触发 api.github.com 60次/小时 HTTP 403 限流；失败时自动回退 REST API。
+    /// </summary>
     public async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
+    {
+        var viaRedirect = await CheckViaRedirectAsync(ct);
+        if (viaRedirect is not null)
+        {
+            return viaRedirect;
+        }
+        return await CheckViaApiAsync(ct);
+    }
+
+    private async Task<UpdateInfo?> CheckViaRedirectAsync(CancellationToken ct)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(MetadataTimeout);
+        try
+        {
+            using var headReq = new HttpRequestMessage(HttpMethod.Head, LatestWebUrl);
+            using var resp = await _noRedirectHttp.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+            var location = resp.Headers.Location?.ToString();
+            if (string.IsNullOrWhiteSpace(location))
+            {
+                using var getReq = new HttpRequestMessage(HttpMethod.Get, LatestWebUrl);
+                using var getResp = await _noRedirectHttp.SendAsync(getReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+                location = getResp.Headers.Location?.ToString();
+            }
+
+            var tag = UpdateMath.ParseTagFromReleaseRedirectUrl(location);
+            if (string.IsNullOrEmpty(tag))
+            {
+                AppLogger.Info($"检查更新（重定向）未解析到版本号，Location={location ?? "空"}");
+                return null;
+            }
+
+            var zipUrl = UpdateMath.BuildReleaseAssetUrl(Repo, tag, AssetName);
+            if (!await AssetExistsAsync(zipUrl, timeoutCts.Token))
+            {
+                AppLogger.Info($"检查更新（重定向）：{tag} 尚未包含 {AssetName} 资产");
+                return null;
+            }
+
+            var shaUrl = UpdateMath.BuildReleaseAssetUrl(Repo, tag, ChecksumAssetName);
+            string? validShaUrl = await AssetExistsAsync(shaUrl, timeoutCts.Token) ? shaUrl : null;
+            var pageUrl = $"https://github.com/{Repo}/releases/tag/{Uri.EscapeDataString(tag)}";
+
+            return new UpdateInfo(UpdateMath.NormalizeVersion(tag), tag, zipUrl, pageUrl, string.Empty, validShaUrl);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"检查更新（重定向）失败，将回退 API：{ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task<bool> AssetExistsAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Head, url);
+            using var resp = await _noRedirectHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            var code = (int)resp.StatusCode;
+            return code is (>= 200 and < 400);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task<UpdateInfo?> CheckViaApiAsync(CancellationToken ct)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(MetadataTimeout);
@@ -286,5 +369,6 @@ public sealed class UpdateService : IDisposable
         }
         _disposed = true;
         _http.Dispose();
+        _noRedirectHttp.Dispose();
     }
 }

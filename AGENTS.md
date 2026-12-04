@@ -9,6 +9,7 @@
   - `dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj -c Release --nologo`
   - `dotnet build src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --nologo`
 - 推送 `main` 并打 `vX.Y.Z` Tag 后，跟踪 GitHub Actions 的 `CI` 与 `Release` 两条流水线确认绿灯通过，并核验 `PerDesktopIcons-Win11-x64.zip` 与 `SHA256SUMS.txt` 资产上线。
+- **每次发布同步完善 GitHub Release 更新日志**：流水线自动创建 Release 后，参考 `v2.0.1` 及历史版本的中文格式，通过 `gh release edit` 补充完整中文标题（`PerDesktopIcons vX.Y.Z - 核心亮点`）与分节更新说明（核心改动/现象与修复、下载与升级、系统要求、注意事项与单元测试总数），不要只保留默认的 `Full Changelog` 单行链接。
 
 ## 工程约束
 
