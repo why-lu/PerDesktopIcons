@@ -1,0 +1,111 @@
+using PerDesktopIcons.Models;
+using PerDesktopIcons.Services;
+using Xunit;
+
+namespace PerDesktopIcons.Tests;
+
+/// <summary>
+/// P0/P1 新增基础设施单元测试：原子写入与损坏备份、同盘路径解析、虚拟项 CLSID 识别、
+/// 以及快速连切桌面时的防丢目标与取消合并行为。
+/// </summary>
+public sealed class ReliabilityAndSwitchTests
+{
+    [Fact]
+    public void AtomicFileStore_WriteAndBackupCorrupt_WorksWithoutTempLeftover()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pdi-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var target = Path.Combine(dir, "config.json");
+            AtomicFileStore.WriteAllTextAtomic(target, "{\"ok\":1}");
+            Assert.Equal("{\"ok\":1}", File.ReadAllText(target));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+
+            // 覆盖更新
+            AtomicFileStore.WriteAllTextAtomic(target, "{\"ok\":2}");
+            Assert.Equal("{\"ok\":2}", File.ReadAllText(target));
+
+            // 损坏备份保留原内容
+            var backup = AtomicFileStore.BackupCorruptFile(target);
+            Assert.NotNull(backup);
+            Assert.True(File.Exists(backup));
+            Assert.Equal("{\"ok\":2}", File.ReadAllText(backup!));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void AppPaths_ResolveDesktopIconsRoot_StaysOnSameDriveAsDesktop()
+    {
+        // 典型场景：桌面和 LocalAppData 在 C 盘，exe 解压在 D 盘 -> 放 C 盘 LocalAppData 实现同卷原子移动
+        var cDesktop = AppPaths.ResolveDesktopIconsRoot(
+            @"C:\Users\Alice\Desktop",
+            @"C:\Users\Alice\AppData\Local",
+            @"D:\Tools\PerDesktopIcons\");
+        Assert.Equal(@"C:\Users\Alice\AppData\Local\PerDesktopIcons\DesktopIcons", cDesktop);
+
+        // 用户把桌面重定向到了 E 盘 -> 放 E 盘根数据目录，仍与桌面同卷
+        var eDesktop = AppPaths.ResolveDesktopIconsRoot(
+            @"E:\MyDesktop",
+            @"C:\Users\Alice\AppData\Local",
+            @"D:\Tools\PerDesktopIcons\");
+        Assert.Equal(@"E:\PerDesktopIcons\DesktopIcons", eDesktop);
+    }
+
+    [Theory]
+    [InlineData("::{645FF040-5081-101B-9F08-00AA002F954E}", true)]
+    [InlineData("::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", true)]
+    [InlineData(@"C:\Users\Alice\Desktop\demo.lnk", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IconLayoutMath_IsVirtualParsingName_DetectsClsidPaths(string? parsingName, bool expected)
+    {
+        Assert.Equal(expected, IconLayoutMath.IsVirtualParsingName(parsingName));
+    }
+
+    [Fact]
+    public async Task DesktopSwitchQueue_RapidSwitches_CancelsStaleWaitAndLandsOnLatestTarget()
+    {
+        using var queue = new DesktopSwitchQueue();
+        var startedFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstWasCanceled = false;
+        var executed = new List<string>();
+
+        var t1 = queue.EnqueueAsync("desktop-1", async (target, ct) =>
+        {
+            executed.Add(target);
+            startedFirst.TrySetResult();
+            try
+            {
+                await Task.Delay(5000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                firstWasCanceled = true;
+            }
+        });
+
+        await startedFirst.Task;
+
+        // 在 desktop-1 尚未结束位置等待时快速连切 desktop-2 -> desktop-3
+        var t2 = queue.EnqueueAsync("desktop-2", (target, _) =>
+        {
+            executed.Add(target);
+            return Task.CompletedTask;
+        });
+        var t3 = queue.EnqueueAsync("desktop-3", (target, _) =>
+        {
+            executed.Add(target);
+            return Task.CompletedTask;
+        });
+
+        await Task.WhenAll(t1, t2, t3);
+
+        Assert.True(firstWasCanceled);
+        Assert.Equal("desktop-3", executed[^1]);
+    }
+}

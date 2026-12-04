@@ -22,7 +22,7 @@
 - [x] 跨桌面搬移：在"桌面管理"列表或"图标库"里选中图标，选目标桌面即可移过去（从其它桌面移除，只保留在目标桌面）
 - [x] 搜索框：两个图标列表都支持输入即过滤（名称/文件名/来源/所属桌面），不影响删除、移动等批量操作
 - [x] 误删撤销："撤销删除"按钮或 Ctrl+Z，一次批量删除整批还原（备份在程序所在盘的 `PerDesktopIcons\Undo`，重启后仍可撤销，7 天自动清理）
-- [x] 更新检测：启动时后台检查 GitHub Releases，设置窗口顶部显示版本与"检查更新/下载并安装"按钮；安装前自动备份，失败自动回滚，全程在程序所在盘的 `PerDesktopIcons\Update` 暂存
+- [x] 更新检测：启动时后台检查 GitHub Releases，设置窗口顶部显示版本与"检查更新/下载并安装"按钮；支持 10 分钟大包下载超时与自动重试、SHA-256 完整性校验、安装前自动备份、失败自动回滚，更新成功后自动清理备份与临时目录（暂存于程序所在盘的 `PerDesktopIcons\Update`）
 - [x] 设置窗口多选删除、上移/下移排版、开机自启开关、托盘快速切桌面、运行日志开关
 - [x] 界面细节：工具栏按操作性质分组、删除按钮警示色、底部操作反馈状态条、列表空状态引导
 
@@ -35,8 +35,11 @@
 - [x] 程序退出时自动恢复原壁纸，不留痕迹
 
 **其他**
-- [x] 崩溃自愈：会话日志检测到异常退出后自动把图标归位
-- [x] 核心布局逻辑单元测试（71 个用例）
+- [x] 单实例保护：重复启动自动唤醒已有实例设置窗口，杜绝双开争抢桌面文件（v2.1.0）
+- [x] 托盘自愈与关机归位：监听 `TaskbarCreated` 在 Explorer 重启后自动重建托盘图标；监听 `WM_ENDSESSION` 在关机/注销时有序归位图标与壁纸（v2.1.0）
+- [x] 快速连切防丢目标 & 同盘零拷贝：串行切换队列取消旧定位等待并追赶最新目标；图标分组目录自动放在与桌面同盘符实现 NTFS 零拷贝移动，升级时自动平滑迁移旧跨盘目录（v2.1.0）
+- [x] 崩溃自愈 & 原子持久化：配置、会话日志与撤销栈采用临时文件原子替换并在损坏时自动留 `.corrupt` 备份；异常退出后自动把图标归位
+- [x] 核心布局/同步/并发逻辑单元测试（87 个用例）与 GitHub Actions 自动 CI / 发版流水线
 - [x] 被占用文件保护：WPS 等程序打开桌面文件时切桌面，文件不会被错误登记到其它桌面（v2.0.1 修复）
 
 ## 下载（推荐）
@@ -87,11 +90,11 @@ dotnet publish src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 
 ```
 > csproj 已设置 `WindowsAppSDKSelfContained=true`，发布时会自动把 WinUI 原生运行时一起打进输出目录。
 
-开发调试构建：
+开发调试构建（因开启 `WindowsAppSDKSelfContained=true`，需指定 `-r win-x64`）：
 ```bash
 dotnet restore src/PerDesktopIcons/PerDesktopIcons.csproj
-dotnet build  src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug
-dotnet run    --project src/PerDesktopIcons/PerDesktopIcons.csproj
+dotnet build  src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug -r win-x64
+dotnet run    --project src/PerDesktopIcons/PerDesktopIcons.csproj -r win-x64
 ```
 
 **运行**
@@ -112,15 +115,17 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 
 程序退出时会把初始桌面图标恢复回去；误删可通过 Ctrl+Z 撤销（一次批量删除一次全还原）。若程序被强制结束，下次启动会根据会话日志自动归位图标。
 
-**数据目录**：程序的所有运行时数据都放在**exe 所在盘**的 `PerDesktopIcons` 文件夹下（例如 exe 在 D 盘就是 `D:\PerDesktopIcons`，在 C 盘就是 `C:\PerDesktopIcons`），换电脑、换盘符都能用。
+**数据目录**：
+- **桌面图标分组缓存**：默认放在与用户桌面**同盘符**的 `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons`（若用户把桌面移到了其它盘，则落在该盘 `PerDesktopIcons\DesktopIcons`），确保切换桌面时始终走同卷 NTFS 原子重命名（零拷贝）；从旧版升级时会自动平滑迁移原 `exe 所在盘\PerDesktopIcons\DesktopIcons` 中的文件。
+- **撤销备份 / 更新暂存 / Bing 壁纸缓存**：放在 **exe 所在盘**的 `PerDesktopIcons` 文件夹下（`Undo`、`Update`、`Wallpapers\Bing`），大体积文件不挤占系统盘。
 
 设置窗口顶部可检查并安装更新：点击"下载并安装"后，新版下载到上述数据目录的 `Update` 子目录，程序退出后由外部脚本**先备份整个程序目录**再替换；任何一步失败都会自动从备份回滚并重启旧版，更新日志在 `<数据目录>\Update\update.log`。检测依赖 GitHub API，网络不通时静默跳过，不影响主程序。
 
 ## 工作原理
 
-1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到 `<数据目录>\DesktopIcons\<桌面GUID>\User|Public\`
-2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件；管理员进程收不到通知时用 5 秒轮询兜底
-3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置；因 Explorer 会异步重排，设置后回读校验并重试到连续两轮无差异
+1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到与桌面同盘的 `DesktopIcons\<桌面GUID>\User|Public\`（同卷原子移动）
+2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件 + 串行防丢切换队列；管理员进程收不到通知时用 5 秒轮询兜底
+3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置并释放全部 PIDL；虚拟项通过 `SIGDN_DESKTOPABSOLUTEPARSING` CLSID 跨语言识别；设置后回读校验并重试到连续两轮无差异
 4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper`，Lively 用其 CLI
 5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
 

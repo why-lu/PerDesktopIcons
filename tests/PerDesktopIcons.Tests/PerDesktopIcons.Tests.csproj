@@ -16,5 +16,8 @@
     <Compile Include="../../src/PerDesktopIcons/Models/IconSyncMath.cs" Link="IconSyncMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/UpdateInfo.cs" Link="UpdateInfo.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/WallpaperSourceMath.cs" Link="WallpaperSourceMath.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/AtomicFileStore.cs" Link="AtomicFileStore.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/AppPaths.cs" Link="AppPaths.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/DesktopSwitchQueue.cs" Link="DesktopSwitchQueue.cs" />
   </ItemGroup>
 </Project>

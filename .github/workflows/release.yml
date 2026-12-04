@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Run unit tests
+        run: dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj -c Release --nologo
+
+      - name: Publish self-contained win-x64
+        run: dotnet publish src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --self-contained true -o dist/PerDesktopIcons --nologo
+
+      - name: Create release zip and SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          $zipPath = "dist/release/PerDesktopIcons-Win11-x64.zip"
+          Compress-Archive -Path "dist/PerDesktopIcons/*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+          "$hash  PerDesktopIcons-Win11-x64.zip" | Set-Content -Encoding utf8NoBOM -Path "dist/release/SHA256SUMS.txt"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/release/PerDesktopIcons-Win11-x64.zip
+            dist/release/SHA256SUMS.txt

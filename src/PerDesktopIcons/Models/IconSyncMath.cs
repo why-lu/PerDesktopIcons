@@ -154,4 +154,33 @@ public static class IconSyncMath
             .ToList();
         return new MovePlan(source, targetPath, !targetExists && paths.Count > 0, toDelete);
     }
+
+    /// <summary>安全截取桌面 key 短前缀，避免 "unknown" 或空字符串切片越界。</summary>
+    public static string ShortKey(string? key, int maxLength = 8)
+    {
+        if (string.IsNullOrEmpty(key) || maxLength <= 0)
+        {
+            return "-";
+        }
+        return key.Length <= maxLength ? key : key[..maxLength];
+    }
+
+    /// <summary>
+    /// 计算手动添加图标到桌面时的目标文件名：.exe 源文件会生成 .lnk 快捷方式，
+    /// 必须把后缀改为 .lnk（WScript.Shell.CreateShortcut 要求路径以 .lnk 或 .url 结尾），
+    /// 重名时自动追加 " (2)"、" (3)" 后缀。
+    /// </summary>
+    public static string ResolveAddedIconFileName(string sourcePath, Func<string, bool> exists)
+    {
+        var ext = Path.GetExtension(sourcePath);
+        var baseName = Path.GetFileNameWithoutExtension(sourcePath);
+        var targetExt = ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) ? ".lnk" : ext;
+        var fileName = $"{baseName}{targetExt}";
+        var index = 1;
+        while (exists(fileName))
+        {
+            fileName = $"{baseName} ({++index}){targetExt}";
+        }
+        return fileName;
+    }
 }

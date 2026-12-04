@@ -4,20 +4,23 @@ using PerDesktopIcons.Native;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 隐藏 Win32 窗口：承载托盘图标和全局热键。
+/// 隐藏 Win32 窗口：承载托盘图标、全局热键、单实例唤醒、Explorer 重启重建托盘与关机/注销归位。
 /// WinUI 3 没有原生托盘/全局热键 API，因此走 Win32 互操作。
 /// </summary>
 public sealed class TrayHost : IDisposable
 {
-    private const string WindowClass = "PerDesktopIcons.Tray.Window";
+    public const string WindowClass = "PerDesktopIcons.Tray.Window";
     private const int WM_RBUTTONUP = 0x0205;
     private const uint IDI_APPLICATION = 32512;
 
     private readonly DesktopService _desktops;
     private readonly NativeMethods.WndProc _wndProc;
     private static NativeMethods.WndProc? s_rootedProc;
+    private readonly uint _taskbarCreatedMsg;
+    private readonly uint _showSettingsMsg;
 
     private IntPtr _hwnd;
+    private IntPtr _customIcon = IntPtr.Zero;
     private bool _disposed;
 
     public event Action? RequestSettings;
@@ -29,6 +32,8 @@ public sealed class TrayHost : IDisposable
         _desktops = desktops;
         _wndProc = WndProc;
         s_rootedProc = _wndProc;
+        _taskbarCreatedMsg = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
+        _showSettingsMsg = NativeMethods.RegisterWindowMessageW(App.ShowSettingsMessageName);
 
         var wc = new NativeMethods.WNDCLASSEXW
         {
@@ -53,16 +58,17 @@ public sealed class TrayHost : IDisposable
         RegisterHotKeys();
     }
 
-    private IntPtr _customIcon = IntPtr.Zero;
-
     private void AddTrayIcon()
     {
         // 优先加载 exe 旁的自定义图标（Release 发布时随包携带），失败则用系统默认
-        var iconPath = Path.Combine(AppContext.BaseDirectory, "app-icon.ico");
-        if (File.Exists(iconPath))
+        if (_customIcon == IntPtr.Zero)
         {
-            _customIcon = NativeMethods.LoadImageW(IntPtr.Zero, iconPath,
-                NativeMethods.IMAGE_ICON, 32, 32, NativeMethods.LR_LOADFROMFILE);
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "app-icon.ico");
+            if (File.Exists(iconPath))
+            {
+                _customIcon = NativeMethods.LoadImageW(IntPtr.Zero, iconPath,
+                    NativeMethods.IMAGE_ICON, 32, 32, NativeMethods.LR_LOADFROMFILE);
+            }
         }
         var data = new NativeMethods.NOTIFYICONDATAW
         {
@@ -81,23 +87,60 @@ public sealed class TrayHost : IDisposable
 
     private void RegisterHotKeys()
     {
+        var modifiers = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
         // Ctrl+Alt+1~4
         for (var i = 0; i < 4; i++)
         {
-            NativeMethods.RegisterHotKey(_hwnd, i + 1,
-                NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, (uint)(0x31 + i));
+            if (!NativeMethods.RegisterHotKey(_hwnd, i + 1, modifiers, (uint)(0x31 + i)))
+            {
+                AppLogger.Warn($"全局热键 Ctrl+Alt+{i + 1} 注册失败（可能已被其他软件占用）");
+            }
         }
-        // Ctrl+Alt+Left / Right
-        NativeMethods.RegisterHotKey(_hwnd, 5, NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, 0x25);
-        NativeMethods.RegisterHotKey(_hwnd, 6, NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, 0x27);
-        // Ctrl+Alt+S
-        NativeMethods.RegisterHotKey(_hwnd, 7, NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT, 0x53);
+        // Ctrl+Alt+Left / Right / S
+        if (!NativeMethods.RegisterHotKey(_hwnd, 5, modifiers, 0x25))
+        {
+            AppLogger.Warn("全局热键 Ctrl+Alt+Left 注册失败（可能已被其他软件占用）");
+        }
+        if (!NativeMethods.RegisterHotKey(_hwnd, 6, modifiers, 0x27))
+        {
+            AppLogger.Warn("全局热键 Ctrl+Alt+Right 注册失败（可能已被其他软件占用）");
+        }
+        if (!NativeMethods.RegisterHotKey(_hwnd, 7, modifiers, 0x53))
+        {
+            AppLogger.Warn("全局热键 Ctrl+Alt+S 注册失败（可能已被其他软件占用）");
+        }
     }
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        // Explorer 重启后会广播 TaskbarCreated，收到后自动重建托盘图标避免“图标失踪”
+        if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
+        {
+            AppLogger.Info("检测到任务栏重建（TaskbarCreated），正在恢复托盘图标");
+            AddTrayIcon();
+            return IntPtr.Zero;
+        }
+
+        // 单实例保护：第二个进程启动时发来唤醒消息，打开设置窗口
+        if (_showSettingsMsg != 0 && msg == _showSettingsMsg)
+        {
+            RequestSettings?.Invoke();
+            return IntPtr.Zero;
+        }
+
         switch (msg)
         {
+            case NativeMethods.WM_QUERYENDSESSION:
+                return new IntPtr(1);
+
+            case NativeMethods.WM_ENDSESSION:
+                if (wParam != IntPtr.Zero)
+                {
+                    AppLogger.Info("收到系统关机/注销通知（WM_ENDSESSION），执行桌面图标归位退出");
+                    RequestExit?.Invoke();
+                }
+                return IntPtr.Zero;
+
             case NativeMethods.WM_HOTKEY:
             {
                 var id = wParam.ToInt32();
@@ -157,7 +200,7 @@ public sealed class TrayHost : IDisposable
             return;
         }
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), "设置…");
-        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), "显示/隐藏图标层");
+        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), "显示/隐藏桌面图标");
 
         // “切换桌面”子菜单：列出当前所有虚拟桌面
         var desktopMenu = NativeMethods.CreatePopupMenu();
@@ -223,6 +266,7 @@ public sealed class TrayHost : IDisposable
         if (_customIcon != IntPtr.Zero)
         {
             NativeMethods.DestroyIcon(_customIcon);
+            _customIcon = IntPtr.Zero;
         }
 
         for (var id = 1; id <= 7; id++)
@@ -230,5 +274,6 @@ public sealed class TrayHost : IDisposable
             NativeMethods.UnregisterHotKey(_hwnd, id);
         }
         NativeMethods.DestroyWindow(_hwnd);
+        _hwnd = IntPtr.Zero;
     }
 }

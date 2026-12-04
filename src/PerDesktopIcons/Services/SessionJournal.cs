@@ -10,6 +10,7 @@ namespace PerDesktopIcons.Services;
 public sealed class SessionJournal
 {
     private readonly string _path;
+    private readonly object _ioLock = new();
 
     public SessionJournal(string configDirectory)
     {
@@ -33,25 +34,26 @@ public sealed class SessionJournal
         public int PhaseValue { get; set; }
     }
 
-    /// <summary>写入当前状态。</summary>
+    /// <summary>写入当前状态（原子替换，防止崩溃时截断）。</summary>
     public void Write(string currentKey, string targetKey, Phase phase)
     {
-        try
+        lock (_ioLock)
         {
-            var dir = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            var state = new State
+            try
             {
-                LastWriteUtc = DateTime.UtcNow,
-                CurrentDesktopKey = currentKey,
-                TargetDesktopKey = targetKey,
-                PhaseValue = (int)phase,
-            };
-            File.WriteAllText(_path, JsonSerializer.Serialize(state));
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"写会话日志失败：{ex.Message}");
+                var state = new State
+                {
+                    LastWriteUtc = DateTime.UtcNow,
+                    CurrentDesktopKey = currentKey,
+                    TargetDesktopKey = targetKey,
+                    PhaseValue = (int)phase,
+                };
+                AtomicFileStore.WriteAllTextAtomic(_path, JsonSerializer.Serialize(state));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"写会话日志失败：{ex.Message}");
+            }
         }
     }
 
@@ -61,37 +63,43 @@ public sealed class SessionJournal
     /// </summary>
     public (string CurrentKey, string TargetKey, Phase Phase, DateTime LastWrite)? Read()
     {
-        try
+        lock (_ioLock)
         {
-            if (!File.Exists(_path))
+            try
             {
+                if (!File.Exists(_path))
+                {
+                    return null;
+                }
+                var state = JsonSerializer.Deserialize<State>(File.ReadAllText(_path));
+                if (state is null)
+                {
+                    return null;
+                }
+                return (state.CurrentDesktopKey, state.TargetDesktopKey,
+                    (Phase)state.PhaseValue, state.LastWriteUtc);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"读会话日志失败：{ex.Message}");
                 return null;
             }
-            var state = JsonSerializer.Deserialize<State>(File.ReadAllText(_path));
-            if (state is null)
-            {
-                return null;
-            }
-            return (state.CurrentDesktopKey, state.TargetDesktopKey,
-                (Phase)state.PhaseValue, state.LastWriteUtc);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"读会话日志失败：{ex.Message}");
-            return null;
         }
     }
 
     /// <summary>正常退出时清除日志（表示无需恢复）。</summary>
     public void Clear()
     {
-        try
+        lock (_ioLock)
         {
-            if (File.Exists(_path)) File.Delete(_path);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"清除会话日志失败：{ex.Message}");
+            try
+            {
+                if (File.Exists(_path)) File.Delete(_path);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"清除会话日志失败：{ex.Message}");
+            }
         }
     }
 }

@@ -16,6 +16,8 @@ public sealed class ConfigService
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
+    private readonly object _ioLock = new();
+
     public string ConfigDirectory { get; }
 
     public string ConfigPath => Path.Combine(ConfigDirectory, "config.json");
@@ -30,46 +32,55 @@ public sealed class ConfigService
 
     public void Load()
     {
-        try
+        lock (_ioLock)
         {
-            Directory.CreateDirectory(ConfigDirectory);
-            if (File.Exists(ConfigPath))
+            try
             {
-                var json = File.ReadAllText(ConfigPath);
-                Current = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? new AppConfig();
+                Directory.CreateDirectory(ConfigDirectory);
+                if (File.Exists(ConfigPath))
+                {
+                    var json = File.ReadAllText(ConfigPath);
+                    Current = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? new AppConfig();
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"读取配置失败，使用默认配置：{ex.Message}");
-            Current = new AppConfig();
-        }
+            catch (Exception ex)
+            {
+                var backup = AtomicFileStore.BackupCorruptFile(ConfigPath);
+                AppLogger.Error($"读取配置失败（原文件已备份至 {backup ?? "无"}），使用默认配置：{ex.Message}");
+                Current = new AppConfig();
+            }
 
-        Current.Desktops ??= new Dictionary<string, List<DesktopIcon>>();
-        Current.Hotkeys ??= new Dictionary<string, int>();
-        Current.DesktopIconSets ??= new Dictionary<string, List<string>>();
-        Current.PublicDesktopIconSets ??= new Dictionary<string, List<string>>();
-        Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
-        Current.IconSlots ??= new Dictionary<string, Dictionary<string, int>>();
-        Current.DesktopWallpapers ??= new Dictionary<string, string>();
-        Current.DesktopWeWallpapers ??= new Dictionary<string, string>();
-        if (Current.IconSize < 32 || Current.IconSize > 96)
-        {
-            Current.IconSize = 48;
+            Current.Desktops ??= new Dictionary<string, List<DesktopIcon>>();
+            Current.Hotkeys ??= new Dictionary<string, int>();
+            Current.DesktopIconSets ??= new Dictionary<string, List<string>>();
+            Current.PublicDesktopIconSets ??= new Dictionary<string, List<string>>();
+            Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
+            Current.IconSlots ??= new Dictionary<string, Dictionary<string, int>>();
+            Current.VirtualItemPositions ??= new Dictionary<string, IconPosition>();
+            Current.DesktopWallpapers ??= new Dictionary<string, string>();
+            Current.DesktopWeWallpapers ??= new Dictionary<string, string>();
+            Current.DesktopLivelyWallpapers ??= new Dictionary<string, string>();
+            if (Current.IconSize < 32 || Current.IconSize > 96)
+            {
+                Current.IconSize = 48;
+            }
         }
     }
 
     public void Save()
     {
-        try
+        lock (_ioLock)
         {
-            Directory.CreateDirectory(ConfigDirectory);
-            var json = JsonSerializer.Serialize(Current, JsonOptions);
-            File.WriteAllText(ConfigPath, json);
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Info($"保存配置失败：{ex.Message}");
+            try
+            {
+                Directory.CreateDirectory(ConfigDirectory);
+                var json = JsonSerializer.Serialize(Current, JsonOptions);
+                AtomicFileStore.WriteAllTextAtomic(ConfigPath, json);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"保存配置失败：{ex.Message}");
+            }
         }
     }
 

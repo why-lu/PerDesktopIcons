@@ -223,4 +223,26 @@ public sealed class IconSyncMathTests
         Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("", false, false));
         Assert.False(IconSyncMath.ShouldAdoptAsNewIcon("   ", false, false));
     }
+
+    [Theory]
+    [InlineData("unknown", "unknown")]
+    [InlineData("1234567890abcdef", "12345678")]
+    [InlineData("", "-")]
+    [InlineData(null, "-")]
+    public void ShortKey_NeverThrowsOnShortOrEmptyInput(string? key, string expected)
+    {
+        Assert.Equal(expected, IconSyncMath.ShortKey(key));
+    }
+
+    [Fact]
+    public void ResolveAddedIconFileName_ExeBecomesLnkAndHandlesCollisions()
+    {
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Code.lnk" };
+
+        var resolvedExe = IconSyncMath.ResolveAddedIconFileName(@"C:\Apps\Code.exe", existing.Contains);
+        Assert.Equal("Code (2).lnk", resolvedExe);
+
+        var resolvedDoc = IconSyncMath.ResolveAddedIconFileName(@"C:\Docs\notes.txt", existing.Contains);
+        Assert.Equal("notes.txt", resolvedDoc);
+    }
 }

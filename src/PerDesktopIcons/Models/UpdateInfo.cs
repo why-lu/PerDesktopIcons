@@ -2,13 +2,14 @@ namespace PerDesktopIcons.Models;
 
 /// <summary>GitHub Releases 上查到的一个可更新版本信息。</summary>
 public sealed record UpdateInfo(
-    string Version,        // 规范化版本号，如 "1.0.2"（去掉 tag 的 v 前缀）
-    string Tag,            // 原始 tag，如 "v1.0.2"
-    string DownloadUrl,    // zip 资产的直链
-    string ReleasePageUrl, // release 页面，供手动打开
-    string Body);          // release 说明
+    string Version,              // 规范化版本号，如 "2.0.2"（去掉 tag 的 v 前缀）
+    string Tag,                  // 原始 tag，如 "v2.0.2"
+    string DownloadUrl,          // zip 资产的直链
+    string ReleasePageUrl,       // release 页面，供手动打开
+    string Body,                 // release 说明
+    string? Sha256Url = null);   // 可选的 SHA-256 校验文件直链
 
-/// <summary>版本比较等纯逻辑，便于单测；不依赖网络与 WinUI。</summary>
+/// <summary>版本比较、校验和解析与更新脚本生成等纯逻辑，便于单测；不依赖网络与 WinUI。</summary>
 public static class UpdateMath
 {
     /// <summary>去掉 tag 的 v/V 前缀，得到可比较的版本字符串。</summary>
@@ -33,5 +34,172 @@ public static class UpdateMath
             return false;
         }
         return l > c;
+    }
+
+    /// <summary>
+    /// 从 SHA256SUMS.txt 或单文件 .sha256 文本中解析目标资产的 64 位十六进制 SHA-256。
+    /// 支持 "&lt;hex&gt;  filename"、"&lt;hex&gt; *filename" 以及仅含单个 "&lt;hex&gt;" 的格式。
+    /// </summary>
+    public static string? ParseSha256(string content, string assetName)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return null;
+        }
+
+        string? singleHashFallback = null;
+        var lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rawLine in lines)
+        {
+            var line = rawLine.Trim();
+            if (string.IsNullOrEmpty(line) || line.StartsWith('#'))
+            {
+                continue;
+            }
+            var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || !IsHex64(parts[0]))
+            {
+                continue;
+            }
+            if (parts.Length == 1)
+            {
+                singleHashFallback ??= parts[0].ToLowerInvariant();
+                continue;
+            }
+            var filePart = parts[1].TrimStart('*');
+            var fileName = Path.GetFileName(filePart);
+            if (string.Equals(fileName, assetName, StringComparison.OrdinalIgnoreCase))
+            {
+                return parts[0].ToLowerInvariant();
+            }
+        }
+        return lines.Length == 1 ? singleHashFallback : null;
+    }
+
+    public static bool VerifySha256(string actualHex, string expectedHex) =>
+        IsHex64(actualHex) &&
+        IsHex64(expectedHex) &&
+        string.Equals(actualHex.Trim(), expectedHex.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsHex64(string value)
+    {
+        var s = value.Trim();
+        if (s.Length != 64)
+        {
+            return false;
+        }
+        foreach (var c in s)
+        {
+            var isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!isHex)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 构造 .cmd 更新脚本。由 C# 传入固定格式的时间戳目录（不依赖区域相关的 %DATE%/%TIME% 切片），
+    /// 替换成功重启后自动清理临时下载、解压和本次备份目录，避免每次 120MB 更新持续占用磁盘。
+    /// </summary>
+    public static string BuildUpdateScript(
+        string appDir,
+        string stagingDir,
+        string downloadDir,
+        string backupDir,
+        string logPath,
+        string exeName,
+        int pid)
+    {
+        var cleanAppDir = appDir.TrimEnd('\\', '/');
+        var cleanStaging = stagingDir.TrimEnd('\\', '/');
+        var cleanDownload = downloadDir.TrimEnd('\\', '/');
+        var cleanBackup = backupDir.TrimEnd('\\', '/');
+
+        return $@"@echo off
+setlocal
+set ""APPDIR={cleanAppDir}""
+set ""STAGING={cleanStaging}""
+set ""DOWNLOAD={cleanDownload}""
+set ""BACKUP={cleanBackup}""
+set ""PID={pid}""
+set ""LOG={logPath}""
+set ""EXE={exeName}""
+
+call :log ""==== Update start (PID=%PID%) ====""
+
+set /a WAITCOUNT=0
+:waitloop
+tasklist /FI ""PID eq %PID%"" 2>NUL | find /I ""%PID%"" >NUL
+if errorlevel 1 goto procexit
+set /a WAITCOUNT+=1
+if %WAITCOUNT% GEQ 60 (
+  call :log ""Timeout: main process did not exit in 60s, abort (no changes made)""
+  goto fail
+)
+timeout /t 1 /nobreak >NUL
+goto waitloop
+:procexit
+call :log ""Main process exited, starting replace""
+
+if not exist ""%STAGING%\%EXE%"" (
+  call :log ""Error: staging missing %EXE%, abort""
+  goto fail
+)
+
+if not exist ""%APPDIR%"" (
+  call :log ""Error: app dir not found %APPDIR%, abort""
+  goto fail
+)
+
+rem Backup whole app dir (robocopy /E copies subdirs too)
+robocopy ""%APPDIR%"" ""%BACKUP%"" /E /NFL /NDL /NJH /NJS /NP >NUL
+if errorlevel 8 (
+  call :log ""Error: backup failed, abort (app unchanged)""
+  goto fail
+)
+call :log ""Backed up to %BACKUP%""
+
+rem Overwrite app dir with new version (/IS same name, /IT different timestamp)
+robocopy ""%STAGING%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
+if errorlevel 8 (
+  call :log ""Error: overwrite failed, trying rollback""
+  goto rollback
+)
+if not exist ""%APPDIR%\%EXE%"" (
+  call :log ""Error: exe missing after overwrite, trying rollback""
+  goto rollback
+)
+call :log ""Overwrite done, restarting""
+
+rem Relaunch via explorer.exe (shell) so UAC elevation behaves cleanly.
+explorer.exe ""%APPDIR%\%EXE%"" >NUL 2>&1
+
+rem Clean up backup, staging, and download folders on success to reclaim disk space.
+if exist ""%BACKUP%"" rmdir /s /q ""%BACKUP%"" >NUL 2>&1
+if exist ""%STAGING%"" rmdir /s /q ""%STAGING%"" >NUL 2>&1
+if exist ""%DOWNLOAD%"" rmdir /s /q ""%DOWNLOAD%"" >NUL 2>&1
+call :log ""Update complete and temporary artifacts cleaned""
+endlocal
+exit
+
+:rollback
+call :log ""Rolling back from backup""
+robocopy ""%BACKUP%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
+explorer.exe ""%APPDIR%\%EXE%"" >NUL 2>&1
+call :log ""Rolled back and restarted""
+endlocal
+exit
+
+:fail
+call :log ""Update failed, app unchanged""
+endlocal
+exit
+
+:log
+>>""%LOG%"" echo %~1
+exit /b 0
+";
     }
 }

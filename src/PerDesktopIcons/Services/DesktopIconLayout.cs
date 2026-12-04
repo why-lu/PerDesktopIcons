@@ -16,10 +16,12 @@ public sealed class DesktopIconLayout
     private const int SWFO_NEEDDISPATCH = 1;
     private static readonly Guid SID_STopLevelBrowser = new("4c96be40-915c-11cf-99d3-00aa004ae837");
     private const int SVSI_POSITIONITEM = 0x00000080;
+    private const int SVSI_NOSTATECHANGE = unchecked((int)0x80000000);
+    private const int POSITION_FLAGS = SVSI_POSITIONITEM | SVSI_NOSTATECHANGE;
 
     /// <summary>
-    /// 桌面上的 Shell 虚拟项（非真实文件），本工具永不读写它们的位置。
-    /// GetPath 对这些项返回 null，这里再显式列一次作为双保险。
+    /// 桌面 Shell 虚拟项显示名兜底列表（优先通过 SIGDN_DESKTOPABSOLUTEPARSING 的 CLSID 解析名识别，
+    /// 不受系统语言和用户重命名影响；仅在个别系统项拿不到解析名时用此列表兜底）。
     /// </summary>
     private static readonly HashSet<string> VirtualItems = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -94,18 +96,23 @@ public sealed class DesktopIconLayout
         }
     }
 
-    private static string? GetPath(IntPtr pidl)
+    private static string? GetShellName(IntPtr pidl, int sigdn)
     {
         try
         {
-            var hr = NativeMethods.SHGetNameFromIDList(pidl, NativeMethods.SIGDN_FILESYSPATH, out var ptr);
+            var hr = NativeMethods.SHGetNameFromIDList(pidl, sigdn, out var ptr);
             if (hr != 0 || ptr == IntPtr.Zero)
             {
                 return null;
             }
-            var path = Marshal.PtrToStringUni(ptr);
-            NativeMethods.CoTaskMemFree(ptr);
-            return path;
+            try
+            {
+                return Marshal.PtrToStringUni(ptr);
+            }
+            finally
+            {
+                NativeMethods.CoTaskMemFree(ptr);
+            }
         }
         catch
         {
@@ -113,27 +120,39 @@ public sealed class DesktopIconLayout
         }
     }
 
-    /// <summary>读取 Shell 项的显示名（虚拟项如"回收站"没有文件系统路径，用显示名识别）。</summary>
-    private static string? GetDisplayName(IntPtr pidl)
+    private static string? GetPath(IntPtr pidl) => GetShellName(pidl, NativeMethods.SIGDN_FILESYSPATH);
+
+    /// <summary>读取 Shell 项的显示名（供旧版配置键兼容与兜底识别）。</summary>
+    private static string? GetDisplayName(IntPtr pidl) => GetShellName(pidl, NativeMethods.SIGDN_NORMALDISPLAY);
+
+    /// <summary>读取 Shell 项的桌面绝对解析名（虚拟项返回如 ::{645FF040-...}，跨语言且不受重命名影响）。</summary>
+    private static string? GetParsingName(IntPtr pidl) => GetShellName(pidl, NativeMethods.SIGDN_DESKTOPABSOLUTEPARSING);
+
+    /// <summary>
+    /// 解析虚拟项的规范 key（优先 CLSID 解析名，兜底显示名），并返回其旧版显示名 key 供向后兼容匹配。
+    /// </summary>
+    private static (string? CanonicalKey, string? LegacyKey) ResolveVirtualKeys(IntPtr pidl)
     {
-        try
+        var parsing = GetParsingName(pidl);
+        var display = GetDisplayName(pidl);
+
+        string? canonical = null;
+        if (IconLayoutMath.IsVirtualParsingName(parsing))
         {
-            var hr = NativeMethods.SHGetNameFromIDList(pidl, NativeMethods.SIGDN_NORMALDISPLAY, out var ptr);
-            if (hr != 0 || ptr == IntPtr.Zero)
-            {
-                return null;
-            }
-            var name = Marshal.PtrToStringUni(ptr);
-            NativeMethods.CoTaskMemFree(ptr);
-            return name;
+            canonical = IconLayoutMath.VirtualKey(parsing!);
         }
-        catch
+
+        string? legacy = null;
+        if (!string.IsNullOrWhiteSpace(display) && VirtualItems.Contains(display))
         {
-            return null;
+            legacy = IconLayoutMath.VirtualKey(display);
         }
+
+        canonical ??= legacy;
+        return (canonical, legacy);
     }
 
-    /// <summary>返回当前桌面上所有可见项的 文件名 -&gt; 位置。</summary>
+    /// <summary>返回当前桌面上所有可见真实文件项的 文件名 -&gt; 位置。</summary>
     public Dictionary<string, NativeMethods.POINT> GetAll() => GetAllCore(includeVirtual: false);
 
     /// <summary>
@@ -141,6 +160,21 @@ public sealed class DesktopIconLayout
     /// 虚拟项用 IconLayoutMath.VirtualKey 前缀的 key 区分，不会与真实文件名冲突。
     /// </summary>
     public Dictionary<string, NativeMethods.POINT> GetAllIncludingVirtual() => GetAllCore(includeVirtual: true);
+
+    /// <summary>安全读取第 i 项 PIDL：Explorer 异步增删图标时索引可能缩小并抛 E_BOUNDS(0x8000000B)，遇到即平滑终止本轮枚举。</summary>
+    private static bool TryGetItem(IFolderView view, int index, out IntPtr pidl)
+    {
+        try
+        {
+            pidl = view.Item(index);
+            return true;
+        }
+        catch (COMException ex) when (ex.HResult == unchecked((int)0x8000000B))
+        {
+            pidl = IntPtr.Zero;
+            return false;
+        }
+    }
 
     private Dictionary<string, NativeMethods.POINT> GetAllCore(bool includeVirtual)
     {
@@ -156,35 +190,46 @@ public sealed class DesktopIconLayout
             var count = view.ItemCount(0);
             for (var i = 0; i < count; i++)
             {
-                var pidl = view.Item(i);
+                if (!TryGetItem(view, i, out var pidl))
+                {
+                    break;
+                }
                 if (pidl == IntPtr.Zero)
                 {
                     continue;
                 }
-                var path = GetPath(pidl);
-                if (path is null)
+                try
                 {
-                    // 虚拟项没有文件系统路径
-                    if (!includeVirtual)
+                    var path = GetPath(pidl);
+                    if (path is null)
+                    {
+                        // 虚拟项没有文件系统路径
+                        if (!includeVirtual)
+                        {
+                            continue;
+                        }
+                        var (canonicalKey, _) = ResolveVirtualKeys(pidl);
+                        if (canonicalKey is null)
+                        {
+                            continue;
+                        }
+                        view.GetItemPosition(pidl, out var vpt);
+                        result[canonicalKey] = vpt;
+                        continue;
+                    }
+                    var name = Path.GetFileName(path);
+                    if (VirtualItems.Contains(name))
                     {
                         continue;
                     }
-                    var display = GetDisplayName(pidl);
-                    if (string.IsNullOrWhiteSpace(display) || !VirtualItems.Contains(display))
-                    {
-                        continue;
-                    }
-                    view.GetItemPosition(pidl, out var vpt);
-                    result[IconLayoutMath.VirtualKey(display)] = vpt;
-                    continue;
+                    view.GetItemPosition(pidl, out var pt);
+                    result[name] = pt;
                 }
-                var name = Path.GetFileName(path);
-                if (VirtualItems.Contains(name))
+                finally
                 {
-                    continue;
+                    // IFolderView::Item 返回的 PIDL 必须由调用方用 CoTaskMemFree 释放，防止非托管堆泄漏
+                    NativeMethods.CoTaskMemFree(pidl);
                 }
-                view.GetItemPosition(pidl, out var pt);
-                result[name] = pt;
             }
         }
         catch (Exception ex)
@@ -208,19 +253,29 @@ public sealed class DesktopIconLayout
             var count = view.ItemCount(0);
             for (var i = 0; i < count; i++)
             {
-                var pidl = view.Item(i);
+                if (!TryGetItem(view, i, out var pidl))
+                {
+                    break;
+                }
                 if (pidl == IntPtr.Zero)
                 {
                     continue;
                 }
-                var path = GetPath(pidl);
-                if (path is null || !string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase))
+                try
                 {
-                    continue;
+                    var path = GetPath(pidl);
+                    if (path is null || !string.Equals(Path.GetFileName(path), fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    var pt = new NativeMethods.POINT(x, y);
+                    view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, POSITION_FLAGS);
+                    return true;
                 }
-                var pt = new NativeMethods.POINT(x, y);
-                view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, SVSI_POSITIONITEM);
-                return true;
+                finally
+                {
+                    NativeMethods.CoTaskMemFree(pidl);
+                }
             }
         }
         catch (Exception ex)
@@ -229,9 +284,6 @@ public sealed class DesktopIconLayout
         }
         return false;
     }
-
-    private const int SVSI_NOSTATECHANGE = unchecked((int)0x80000000);
-    private const int POSITION_FLAGS = SVSI_POSITIONITEM | SVSI_NOSTATECHANGE;
 
     /// <summary>
     /// 逐项把图标定位到目标坐标，并立即回读校验；对未到位的项重新设置。
@@ -266,48 +318,75 @@ public sealed class DesktopIconLayout
             var count = view.ItemCount(0);
             for (var i = 0; i < count; i++)
             {
-                var pidl = view.Item(i);
+                if (!TryGetItem(view, i, out var pidl))
+                {
+                    break;
+                }
                 if (pidl == IntPtr.Zero)
                 {
                     continue;
                 }
-                // 解析当前项的 key：真实文件用文件名，虚拟项用 VirtualKey(显示名)。
-                string key;
-                var path = GetPath(pidl);
-                if (path is null)
+                try
                 {
-                    var display = GetDisplayName(pidl);
-                    if (string.IsNullOrWhiteSpace(display) || !VirtualItems.Contains(display))
+                    // 解析当前项的 key：真实文件用文件名，虚拟项优先匹配规范 CLSID key，兼容旧版显示名 key。
+                    string? matchedKey = null;
+                    string? aliasLegacyKey = null;
+                    var path = GetPath(pidl);
+                    if (path is null)
+                    {
+                        var (canonicalKey, legacyKey) = ResolveVirtualKeys(pidl);
+                        if (canonicalKey is not null && wanted.ContainsKey(canonicalKey))
+                        {
+                            matchedKey = canonicalKey;
+                            if (legacyKey is not null &&
+                                !string.Equals(legacyKey, canonicalKey, StringComparison.OrdinalIgnoreCase) &&
+                                wanted.ContainsKey(legacyKey))
+                            {
+                                aliasLegacyKey = legacyKey;
+                            }
+                        }
+                        else if (legacyKey is not null && wanted.ContainsKey(legacyKey))
+                        {
+                            matchedKey = legacyKey;
+                        }
+                    }
+                    else
+                    {
+                        var fileName = Path.GetFileName(path);
+                        if (wanted.ContainsKey(fileName))
+                        {
+                            matchedKey = fileName;
+                        }
+                    }
+
+                    if (matchedKey is null)
                     {
                         continue;
                     }
-                    key = IconLayoutMath.VirtualKey(display);
-                }
-                else
-                {
-                    key = Path.GetFileName(path);
-                }
-                if (!wanted.TryGetValue(key, out var target))
-                {
-                    continue;
-                }
-                var name = key;
+                    var target = wanted[matchedKey];
 
-                // 已在目标位置则跳过
-                view.GetItemPosition(pidl, out var now);
-                if (now.X == target.X && now.Y == target.Y)
-                {
-                    observed[name] = (now.X, now.Y);
-                    continue;
+                    // 已在目标位置则跳过
+                    view.GetItemPosition(pidl, out var now);
+                    if (now.X == target.X && now.Y == target.Y)
+                    {
+                        observed[matchedKey] = (now.X, now.Y);
+                        if (aliasLegacyKey is not null) observed[aliasLegacyKey] = (now.X, now.Y);
+                        continue;
+                    }
+
+                    // 逐项定位（不缓存 PIDL，每轮重新枚举），带 NOSTATECHANGE 避免改变选中/焦点
+                    var pt = new NativeMethods.POINT(target.X, target.Y);
+                    view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, POSITION_FLAGS);
+
+                    // 回读校验（无论成功与否都记录观测值）
+                    view.GetItemPosition(pidl, out var after);
+                    observed[matchedKey] = (after.X, after.Y);
+                    if (aliasLegacyKey is not null) observed[aliasLegacyKey] = (after.X, after.Y);
                 }
-
-                // 逐项定位（不缓存 PIDL，每轮重新枚举），带 NOSTATECHANGE 避免改变选中/焦点
-                var pt = new NativeMethods.POINT(target.X, target.Y);
-                view.SelectAndPositionItems(1, new[] { pidl }, new[] { pt }, POSITION_FLAGS);
-
-                // 回读校验（无论成功与否都记录观测值）
-                view.GetItemPosition(pidl, out var after);
-                observed[name] = (after.X, after.Y);
+                finally
+                {
+                    NativeMethods.CoTaskMemFree(pidl);
+                }
             }
 
             var unpositioned = IconLayoutMath.FindUnpositioned(wanted, observed);

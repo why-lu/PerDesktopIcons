@@ -46,6 +46,14 @@ public static class IconLayoutMath
         key is not null && key.StartsWith(VirtualKeyPrefix, StringComparison.Ordinal);
 
     /// <summary>
+    /// 判断 Shell SIGDN_DESKTOPABSOLUTEPARSING 解析名是否属于系统虚拟项（如 ::{645FF040-...} 回收站、
+    /// ::{20D04FE0-...} 此电脑）。相比硬编码中文/英文显示名，CLSID 解析名不受系统语言与用户重命名影响。
+    /// </summary>
+    public static bool IsVirtualParsingName(string? parsingName) =>
+        !string.IsNullOrWhiteSpace(parsingName) &&
+        parsingName.StartsWith("::{", StringComparison.Ordinal);
+
+    /// <summary>
     /// 计算仍未到位的图标名：目标清单里的每一项，若在桌面视图中找不到（Explorer 异步加载迟到），
     /// 或观测坐标与目标不一致，都算未到位。
     /// 关键：不能只统计"视图里找得到且设置失败"的项——迟到的图标一旦被漏掉，

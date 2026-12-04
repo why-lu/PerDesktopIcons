@@ -36,4 +36,50 @@ public sealed class UpdateMathTests
         Assert.Equal("1.0.2", UpdateMath.NormalizeVersion(" 1.0.2 "));
         Assert.Equal("1.0.2", UpdateMath.NormalizeVersion("1.0.2"));
     }
+
+    [Fact]
+    public void ParseSha256_SupportsSha256SumsAndSingleHash()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+        var multi = $"{other}  other.zip\n{hash}  PerDesktopIcons-Win11-x64.zip\n";
+        Assert.Equal(hash, UpdateMath.ParseSha256(multi, "PerDesktopIcons-Win11-x64.zip"));
+
+        var starFormat = $"{hash.ToUpperInvariant()} *PerDesktopIcons-Win11-x64.zip";
+        Assert.Equal(hash, UpdateMath.ParseSha256(starFormat, "PerDesktopIcons-Win11-x64.zip"));
+
+        Assert.Equal(hash, UpdateMath.ParseSha256(hash, "PerDesktopIcons-Win11-x64.zip"));
+        Assert.Null(UpdateMath.ParseSha256("not-a-hash  PerDesktopIcons-Win11-x64.zip", "PerDesktopIcons-Win11-x64.zip"));
+    }
+
+    [Fact]
+    public void VerifySha256_CaseInsensitiveAndRejectsMalformed()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        Assert.True(UpdateMath.VerifySha256(hash, hash.ToUpperInvariant()));
+        Assert.False(UpdateMath.VerifySha256(hash, "short"));
+    }
+
+    [Fact]
+    public void BuildUpdateScript_UsesExplicitBackupPathAndCleansArtifacts()
+    {
+        var script = UpdateMath.BuildUpdateScript(
+            @"D:\App\",
+            @"D:\PerDesktopIcons\Update\staging",
+            @"D:\PerDesktopIcons\Update\download",
+            @"D:\PerDesktopIcons\Update\backup\20261204-130000",
+            @"D:\PerDesktopIcons\Update\update.log",
+            "PerDesktopIcons.exe",
+            12345);
+
+        // 不再依赖区域相关的 %DATE% / %TIME% 切片
+        Assert.DoesNotContain("%DATE:~", script);
+        Assert.DoesNotContain("%TIME:~", script);
+        Assert.Contains(@"set ""BACKUP=D:\PerDesktopIcons\Update\backup\20261204-130000""", script);
+        Assert.Contains(@"rmdir /s /q ""%BACKUP%""", script);
+        Assert.Contains(@"rmdir /s /q ""%STAGING%""", script);
+        Assert.Contains(@"rmdir /s /q ""%DOWNLOAD%""", script);
+        Assert.Contains(":rollback", script);
+    }
 }

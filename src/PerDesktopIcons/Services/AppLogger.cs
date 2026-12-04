@@ -7,27 +7,29 @@ namespace PerDesktopIcons.Services;
 /// </summary>
 public static class AppLogger
 {
+    private const long MaxLogBytes = 1024 * 1024;
+    private const int RotateCheckInterval = 200;
+
     private static readonly object Sync = new();
     private static string? _logPath;
     private static bool _enabled = true;
+    private static int _writesSinceCheck;
 
     /// <summary>初始化日志目录和开关。</summary>
     public static void Initialize(string configDirectory, bool enabled)
     {
-        _logPath = Path.Combine(configDirectory, "app.log");
-        _enabled = enabled;
-        try
+        lock (Sync)
         {
-            Directory.CreateDirectory(configDirectory);
-            // 超过 1MB 轮转：把旧日志改名 .old（只留一份）
-            if (File.Exists(_logPath) && new FileInfo(_logPath).Length > 1024 * 1024)
+            _logPath = Path.Combine(configDirectory, "app.log");
+            _enabled = enabled;
+            _writesSinceCheck = 0;
+            try
             {
-                var old = _logPath + ".old";
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(_logPath, old);
+                Directory.CreateDirectory(configDirectory);
+                RotateIfOversizedLocked();
             }
+            catch { /* 日志初始化失败不影响程序 */ }
         }
-        catch { /* 日志初始化失败不影响程序 */ }
     }
 
     /// <summary>运行时开关（设置窗口切换后调用）。</summary>
@@ -43,10 +45,28 @@ public static class AppLogger
         {
             lock (Sync)
             {
+                if (++_writesSinceCheck >= RotateCheckInterval)
+                {
+                    _writesSinceCheck = 0;
+                    RotateIfOversizedLocked();
+                }
                 File.AppendAllText(_logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}\n");
             }
         }
         catch { /* 写日志失败静默 */ }
+    }
+
+    private static void RotateIfOversizedLocked()
+    {
+        if (string.IsNullOrEmpty(_logPath) || !File.Exists(_logPath))
+        {
+            return;
+        }
+        if (new FileInfo(_logPath).Length > MaxLogBytes)
+        {
+            var old = _logPath + ".old";
+            File.Move(_logPath, old, overwrite: true);
+        }
     }
 
     public static void Info(string message) => Log("[INFO] " + message);

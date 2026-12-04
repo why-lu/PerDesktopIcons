@@ -1,0 +1,71 @@
+using System.Text;
+
+namespace PerDesktopIcons.Services;
+
+/// <summary>
+/// 原子写文件与损坏备份工具：先写同目录临时文件、刷盘后再原子替换目标文件，
+/// 防止写到一半断电或进程崩溃把 config.json / session.json / undo.json 截断为 0 字节。
+/// </summary>
+public static class AtomicFileStore
+{
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    public static void WriteAllTextAtomic(string path, string content, Encoding? encoding = null)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        var tmpPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        var enc = encoding ?? Utf8NoBom;
+        try
+        {
+            var bytes = enc.GetBytes(content);
+            using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(flushToDisk: true);
+            }
+            File.Move(tmpPath, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmpPath))
+                {
+                    File.Delete(tmpPath);
+                }
+            }
+            catch
+            {
+                // 清理临时文件失败不影响外层异常处理
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 反序列化失败时把原文件保留一份带时间戳的 .corrupt 备份，避免后续 Save 直接覆盖用户数据。
+    /// 返回备份文件路径（未备份返回 null）。
+    /// </summary>
+    public static string? BackupCorruptFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+            var backup = $"{path}.corrupt.{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
+            File.Copy(path, backup, overwrite: true);
+            return backup;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

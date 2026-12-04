@@ -1,7 +1,31 @@
+# Build outputs
 bin/
 obj/
+dist/
+publish/
+Publish/
+*.nupkg
+*.snupkg
+*.zip
+
+# Test & coverage
+TestResults/
+coverage/
+
+# IDE & Editor
 .vs/
+.vscode/
+.idea/
 *.user
 *.suo
-*.nupkg
-TestResults/
+*.userosscache
+*.sln.docstates
+
+# Logs & temp files
+*.log
+*.tmp
+*.bak
+*.corrupt.*
+.debug-backup-*/
+Thumbs.db
+desktop.ini
