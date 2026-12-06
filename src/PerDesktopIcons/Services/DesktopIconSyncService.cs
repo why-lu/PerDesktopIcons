@@ -1193,7 +1193,6 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             catch (Exception ex)
             {
-                _movingFiles = false;
                 AppLogger.Error($"添加图标失败：{ex.Message}");
                 return false;
             }
@@ -1373,7 +1372,6 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         catch (Exception ex)
         {
-            _movingFiles = false;
             AppLogger.Info($"撤销删除失败：{ex.Message}");
             return false;
         }
@@ -1474,7 +1472,6 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             catch (Exception ex)
             {
-                _movingFiles = false;
                 AppLogger.Info($"移动图标失败：{ex.Message}");
                 return false;
             }
