@@ -124,6 +124,40 @@ public sealed class IconSyncMathTests
     }
 
     [Fact]
+    public void MergePhysicalIcons_LabelIsPrefixOfAnother_StillAppended()
+    {
+        // 回归：曾用 labels.Contains(label) 子串判断，"桌面 11".Contains("桌面 1") 为真，
+        // 导致 ≥10 个虚拟桌面时 "桌面 1" 被误判为已存在而漏标。必须按 "、" 拆分精确匹配。
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 11", @"D:\Store11\a.lnk"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 1", @"C:\Desktop\a.lnk"),
+        };
+
+        var result = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Single(result);
+        Assert.Equal("桌面 11、桌面 1", result[0].DesktopLabel);
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_ExactDuplicateLabel_NotRepeated()
+    {
+        // 精确重复仍必须去重，避免拆分匹配把原有的去重行为改坏
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 11", @"C:\Desktop\a.lnk"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 11", @"D:\Store11\a.lnk"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 1", @"D:\Store1\a.lnk"),
+        };
+
+        var result = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Single(result);
+        Assert.Equal("桌面 11、桌面 1", result[0].DesktopLabel);
+    }
+
+    [Fact]
     public void ComputeMovePlan_TargetAbsent_CopiesFromSourceDeletesOld()
     {
         var plan = IconSyncMath.ComputeMovePlan(

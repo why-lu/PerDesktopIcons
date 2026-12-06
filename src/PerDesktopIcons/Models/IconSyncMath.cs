@@ -91,8 +91,7 @@ public static class IconSyncMath
             }
             var existing = result[idx];
             var labels = existing.DesktopLabel;
-            if (!string.IsNullOrWhiteSpace(c.DesktopLabel) &&
-                !labels.Contains(c.DesktopLabel, StringComparison.Ordinal))
+            if (!string.IsNullOrWhiteSpace(c.DesktopLabel) && !ContainsLabel(labels, c.DesktopLabel))
             {
                 labels = string.IsNullOrEmpty(labels) ? c.DesktopLabel : labels + "、" + c.DesktopLabel;
             }
@@ -100,6 +99,27 @@ public static class IconSyncMath
             result[idx] = existing with { DesktopLabel = labels, SourcePath = path };
         }
         return result;
+    }
+
+    /// <summary>
+    /// 判断已连接的标签串里是否已含某个桌面标签。
+    /// 必须按分隔符 "、" 拆开后精确匹配：若用子串判断，≥10 个虚拟桌面时
+    /// "桌面 11".Contains("桌面 1") 为真，会导致 "桌面 1" 被误判为已存在而漏标。
+    /// </summary>
+    private static bool ContainsLabel(string joinedLabels, string label)
+    {
+        if (string.IsNullOrEmpty(joinedLabels))
+        {
+            return false;
+        }
+        foreach (var part in joinedLabels.Split('、'))
+        {
+            if (string.Equals(part, label, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

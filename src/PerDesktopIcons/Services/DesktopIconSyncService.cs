@@ -45,6 +45,12 @@ public sealed class DesktopIconSyncService : IDisposable
     private int _inFlightCallbacks;
     private readonly ManualResetEventSlim _callbacksIdle = new(true);
 
+    /// <summary>
+    /// 因切换后 3 秒冷却而错过坐标保存的桌面 key。冷却结束后由定时器补抓一次，
+    /// 避免"切换后 3 秒内又切走/退出"导致该桌面布局永久丢失。
+    /// </summary>
+    private readonly HashSet<string> _pendingPositionSaveKeys = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>图标清单发生变化（纳入新图标、清理已删除图标或切换桌面）时通知设置窗口刷新。</summary>
     public event Action? IconsChanged;
 
@@ -255,6 +261,8 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         ReleaseBlockedFiles();
         ReconcileDesktopFiles();
+        // 补抓此前因冷却期而错过的坐标保存，避免快速连切/切换后立刻退出时丢布局
+        FlushPendingPositionSaves();
         // 单次 COM 枚举同时刷新普通图标与虚拟项坐标，减少一半 Shell.Application 开销
         CaptureAllPositionsIfChanged(ignoreCooldown: false);
     }
@@ -810,10 +818,24 @@ public sealed class DesktopIconSyncService : IDisposable
         AppLogger.Info($"图标位置还原完成：{IconSyncMath.ShortKey(key)} 连续稳定轮数={calm}{tail}");
     }
 
+    /// <summary>
+    /// 保存 key 对应桌面当前图标坐标。
+    /// 冷却期内（切换后 3 秒）Explorer 正在重排，_layout.GetAll() 读到的可能是过渡态坐标，
+    /// 直接写入会用脏数据覆盖用户布局，故冷却期内不读取。
+    /// 但"不读取"不等于"丢弃"：真正的丢数据场景是切换后 3 秒内又切走/退出——
+    /// 那时图标已被移出桌面，此后再也抓不到。所以这里改为把"错过保存"标记出来，
+    /// 由后续定时器在冷却结束后补抓一次（见 MarkPendingPositionSave / FlushPendingPositionSave）。
+    /// </summary>
     private void SavePositions(string key)
     {
         if (DateTime.UtcNow - _lastSwitchAt < TimeSpan.FromSeconds(3))
         {
+            // 冷却期内无法安全读取，但必须记住"这个桌面欠一次保存"，否则快速连切时布局永久丢失。
+            lock (_sync)
+            {
+                _pendingPositionSaveKeys.Add(key);
+            }
+            AppLogger.Info($"坐标保存处于冷却期，已登记待补抓：{IconSyncMath.ShortKey(key)}");
             return;
         }
         var current = _layout.GetAll();
@@ -826,6 +848,49 @@ public sealed class DesktopIconSyncService : IDisposable
                 {
                     saved[name] = new IconPosition { X = pt.X, Y = pt.Y };
                 }
+            }
+            _pendingPositionSaveKeys.Remove(key);
+        }
+    }
+
+    /// <summary>
+    /// 补抓冷却期内错过的坐标保存。仅当对应桌面的图标此刻仍在真实桌面上（GetAll 读得到）时才写回；
+    /// 若图标已随切换移出桌面则读不到，直接放弃该桌面的待补抓标记，避免用空数据覆盖已有布局。
+    /// </summary>
+    private void FlushPendingPositionSaves()
+    {
+        List<string> pending;
+        lock (_sync)
+        {
+            if (_pendingPositionSaveKeys.Count == 0)
+            {
+                return;
+            }
+            pending = _pendingPositionSaveKeys.ToList();
+        }
+
+        var current = _layout.GetAll();
+        lock (_sync)
+        {
+            foreach (var key in pending)
+            {
+                // 桌面已切走：图标不在真实桌面上，GetAll 读不到任何该桌面的名字，
+                // 此时写回等价于不保存，保留已有布局并放弃标记。
+                if (!string.Equals(key, _currentKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    _pendingPositionSaveKeys.Remove(key);
+                    continue;
+                }
+                var saved = PositionsFor(key);
+                foreach (var name in CurrentNames(key))
+                {
+                    if (current.TryGetValue(name, out var pt) && IconLayoutMath.IsPositionValid(pt.X, pt.Y))
+                    {
+                        saved[name] = new IconPosition { X = pt.X, Y = pt.Y };
+                    }
+                }
+                _pendingPositionSaveKeys.Remove(key);
+                AppLogger.Info($"已补抓冷却期错过的坐标：{IconSyncMath.ShortKey(key)}");
             }
         }
     }
@@ -901,6 +966,15 @@ public sealed class DesktopIconSyncService : IDisposable
             {
                 _currentKey = targetKey;
                 _lastSwitchAt = DateTime.UtcNow;
+                // 补记基准桌面：启动时若虚拟桌面 COM 未就绪拿到 "unknown"，构造函数会（正确地）
+                // 跳过写 BaselineDesktopKey，此后才由定时器探测到真实桌面并走到这里。
+                // 若不在此补记，退出时 Dispose 无从得知该还原到哪个桌面，只能退而还原"当前桌面"，
+                // 用户会看到退出后的桌面不是他进入程序时的那个。
+                if (string.IsNullOrEmpty(_config.Current.BaselineDesktopKey))
+                {
+                    _config.Current.BaselineDesktopKey = targetKey;
+                    AppLogger.Info($"首次取得有效桌面 key，已记为基准桌面：{IconSyncMath.ShortKey(targetKey)}");
+                }
             }
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
@@ -1207,7 +1281,10 @@ public sealed class DesktopIconSyncService : IDisposable
         catch (Exception ex)
         {
             AppLogger.Info($"删除图标失败：{ex.Message}");
-            names.Add(actualName);
+            // 插回原索引而非追加到末尾：删除失败时图标顺序必须与用户看到的保持一致，
+            // 否则一次失败就会把该图标挪到清单末尾，表现为图标库/桌面顺序莫名变化。
+            var restoreIndex = Math.Min(matchIndex, names.Count);
+            names.Insert(restoreIndex, actualName);
         }
     }
 
@@ -1443,8 +1520,11 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             _config.Save();
 
+            // 只取消、不释放旧 CTS：上一轮排版任务可能仍停在 Task.Delay(300, ct) 上，
+            // 若此处 Dispose，它后续在已释放的 CTS 上注册回调会抛 ObjectDisposedException，
+            // 被通用 catch 吞成一条错误日志。旧 CTS 未使用 WaitHandle，不占非托管资源，
+            // 交由 GC 回收即可；真正的释放统一放在 Dispose()。
             _moveApplyCts?.Cancel();
-            _moveApplyCts?.Dispose();
             _moveApplyCts = new CancellationTokenSource();
             ct = _moveApplyCts.Token;
         }
