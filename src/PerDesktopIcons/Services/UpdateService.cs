@@ -358,7 +358,9 @@ public sealed class UpdateService : IDisposable
         AtomicFileStore.WriteAllTextAtomic(ScriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         AppLogger.Info($"启动更新脚本，PID={pid}，程序目录={appDir}");
 
-        var psi = new ProcessStartInfo("cmd.exe", $"/c start \"\" \"{ScriptPath}\"")
+        // 不用 `start`：它会为脚本另起一个可见控制台窗口，CreateNoWindow 只作用于本 cmd.exe 进程，
+        // 管不到 start 派生的新窗口，更新期间必然闪一个黑框。直接 /c 执行脚本即可全程无窗口。
+        var psi = new ProcessStartInfo("cmd.exe", $"/c \"{ScriptPath}\"")
         {
             CreateNoWindow = true,
             UseShellExecute = false,
