@@ -111,6 +111,42 @@ public sealed class InitialBackupServiceTests
     }
 
     [Fact]
+    public void CreateManualBackup_TwiceInSameSecond_DoesNotOverwriteFirstSnapshot()
+    {
+        // 回归：目录名只用秒级时间戳，同一秒内第二次备份会复用同一目录，
+        // CreateSnapshot 以 overwrite:true 复制，导致第一次快照被静默覆盖。
+        var root = CreateTempDir();
+        try
+        {
+            var userDesktop = Path.Combine(root, "UserDesktop");
+            var publicDesktop = Path.Combine(root, "PublicDesktop");
+            var backupsRoot = Path.Combine(root, "Backups");
+            Directory.CreateDirectory(userDesktop);
+            Directory.CreateDirectory(publicDesktop);
+
+            File.WriteAllText(Path.Combine(userDesktop, "First.lnk"), "v1");
+            var first = InitialBackupService.CreateManualBackup(userDesktop, publicDesktop, backupsRoot);
+            Assert.Equal(1, first.CopiedCount);
+
+            File.WriteAllText(Path.Combine(userDesktop, "Second.lnk"), "v2");
+            var second = InitialBackupService.CreateManualBackup(userDesktop, publicDesktop, backupsRoot);
+            Assert.Equal(2, second.CopiedCount);
+
+            // 两次快照必须落在不同目录，且第一次的快照内容未被第二次覆盖
+            var dirs = Directory.GetDirectories(backupsRoot);
+            Assert.Equal(2, dirs.Length);
+            Assert.Contains(dirs, d => File.Exists(Path.Combine(d, "User", "First.lnk"))
+                                       && !File.Exists(Path.Combine(d, "User", "Second.lnk")));
+            Assert.Contains(dirs, d => File.Exists(Path.Combine(d, "User", "First.lnk"))
+                                       && File.Exists(Path.Combine(d, "User", "Second.lnk")));
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void CreateSnapshot_HandlesMissingPublicDirectoryGracefully()
     {
         var root = CreateTempDir();

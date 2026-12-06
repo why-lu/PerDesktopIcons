@@ -51,15 +51,25 @@ public static class InitialBackupService
         return CreateSnapshot(userDesktop, publicDesktop, initialDir, maxFileSizeBytes, kind: "Initial");
     }
 
-    /// <summary>创建带时间戳的手动桌面备份快照（`Backups\Manual-yyyyMMdd-HHmmss`）。</summary>
+    /// <summary>
+    /// 创建带时间戳的手动桌面备份快照（`Backups\Manual-yyyyMMdd-HHmmss[-N]`）。
+    /// 同一秒内重复创建时追加序号，避免第二次备份静默覆盖第一次的快照。
+    /// </summary>
     public static DesktopBackupManifest CreateManualBackup(
         string userDesktop,
         string publicDesktop,
         string backupsRoot,
         long maxFileSizeBytes = DefaultMaxFileSizeBytes)
     {
-        var folderName = $"Manual-{DateTime.Now:yyyyMMdd-HHmmss}";
-        var targetDir = Path.Combine(backupsRoot, folderName);
+        var baseName = $"Manual-{DateTime.Now:yyyyMMdd-HHmmss}";
+        var targetDir = Path.Combine(backupsRoot, baseName);
+        // 秒级时间戳不足以区分同一秒内的两次备份：CreateSnapshot 用 overwrite:true 复制，
+        // 直接复用目录会让后一次备份覆盖前一次的 manifest 与文件。已存在则追加 -2、-3…
+        var suffix = 2;
+        while (Directory.Exists(targetDir) || File.Exists(Path.Combine(targetDir, ManifestFileName)))
+        {
+            targetDir = Path.Combine(backupsRoot, $"{baseName}-{suffix++}");
+        }
         return CreateSnapshot(userDesktop, publicDesktop, targetDir, maxFileSizeBytes, kind: "Manual");
     }
 
