@@ -135,8 +135,15 @@ public static class AutostartService
             CreateNoWindow = true,
         };
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("无法启动 schtasks.exe");
-        var output = proc.StandardOutput.ReadToEnd() + proc.StandardError.ReadToEnd();
-        proc.WaitForExit();
-        return (proc.ExitCode == 0, output);
+        var outTask = proc.StandardOutput.ReadToEndAsync();
+        var errTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(10000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            return (false, "schtasks.exe 执行超时");
+        }
+        var stdout = outTask.Wait(1000) ? outTask.Result : string.Empty;
+        var stderr = errTask.Wait(1000) ? errTask.Result : string.Empty;
+        return (proc.ExitCode == 0, stdout + stderr);
     }
 }

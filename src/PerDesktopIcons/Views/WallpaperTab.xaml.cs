@@ -224,10 +224,13 @@ public sealed partial class WallpaperTab : UserControl
             case WallpaperHeroSource.StaticImage:
             case WallpaperHeroSource.BingDaily:
                 _host.Icons?.SetWallpaper(key, null);
-                var original = _host.Config.Current.OriginalWallpaper;
-                if (!string.IsNullOrEmpty(original))
+                if (_host.Config.Current.EnableDesktopWallpaper)
                 {
-                    WallpaperService.Set(original);
+                    var original = _host.Config.Current.OriginalWallpaper;
+                    if (!string.IsNullOrEmpty(original))
+                    {
+                        WallpaperService.Set(original);
+                    }
                 }
                 _suppressSystemSelection = true;
                 SystemWallpaperGrid.SelectedItem = null;
@@ -247,19 +250,27 @@ public sealed partial class WallpaperTab : UserControl
     private void ApplyStaticWallpaperSelection(string path)
     {
         var key = ActiveDesktopKey;
+        var wasEnabled = _host.Config.Current.EnableDesktopWallpaper;
+        if (!wasEnabled)
+        {
+            // 先开启开关再调用 SetWallpaper，确保当前桌面立即应用所选壁纸而非仅写配置。
+            _host.Config.Current.EnableDesktopWallpaper = true;
+        }
         if (_host.Icons?.SetWallpaper(key, path) == true)
         {
             SyncStaticGridSelections(path);
-            if (!_host.Config.Current.EnableDesktopWallpaper)
+            if (!wasEnabled)
             {
-                _host.Config.Current.EnableDesktopWallpaper = true;
-                _host.Config.Save();
                 _suppressStaticToggle = true;
                 WallpaperToggle.IsOn = true;
                 _suppressStaticToggle = false;
             }
             _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"已将壁纸设到当前桌面：{Path.GetFileName(path)}");
+        }
+        else if (!wasEnabled)
+        {
+            _host.Config.Current.EnableDesktopWallpaper = false;
         }
     }
 
@@ -404,6 +415,14 @@ public sealed partial class WallpaperTab : UserControl
         if (_suppressWeToggle) return;
         _host.Config.Current.EnableWallpaperEngineSync = WeSyncToggle.IsOn;
         _host.Config.Save();
+        if (WeSyncToggle.IsOn)
+        {
+            var wePath = _host.Icons?.GetWeWallpaper(ActiveDesktopKey);
+            if (!string.IsNullOrEmpty(wePath))
+            {
+                _ = WallpaperEngineService.ApplyWallpaperAsync(wePath);
+            }
+        }
         _ = RefreshHeroAsync();
     }
 
@@ -411,18 +430,26 @@ public sealed partial class WallpaperTab : UserControl
     {
         if (_suppressWeSelection || WeWallpaperGrid.SelectedItem is not WallpaperItem item) return;
         var key = ActiveDesktopKey;
+        var wasEnabled = _host.Config.Current.EnableWallpaperEngineSync;
+        if (!wasEnabled)
+        {
+            // 先开启同步开关再调用 SetWeWallpaper，确保立即触发 WE 切壁纸。
+            _host.Config.Current.EnableWallpaperEngineSync = true;
+        }
         if (_host.Icons?.SetWeWallpaper(key, item.Path) == true)
         {
-            if (!_host.Config.Current.EnableWallpaperEngineSync)
+            if (!wasEnabled)
             {
-                _host.Config.Current.EnableWallpaperEngineSync = true;
-                _host.Config.Save();
                 _suppressWeToggle = true;
                 WeSyncToggle.IsOn = true;
                 _suppressWeToggle = false;
             }
             _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"WE 壁纸已设到当前桌面：{item.FileName}");
+        }
+        else if (!wasEnabled)
+        {
+            _host.Config.Current.EnableWallpaperEngineSync = false;
         }
     }
 
@@ -514,6 +541,14 @@ public sealed partial class WallpaperTab : UserControl
         if (_suppressLivelyToggle) return;
         _host.Config.Current.EnableLivelySync = LivelySyncToggle.IsOn;
         _host.Config.Save();
+        if (LivelySyncToggle.IsOn)
+        {
+            var livelyPath = _host.Icons?.GetLivelyWallpaper(ActiveDesktopKey);
+            if (!string.IsNullOrEmpty(livelyPath))
+            {
+                _ = LivelyWallpaperService.ApplyWallpaperAsync(livelyPath);
+            }
+        }
         _ = RefreshHeroAsync();
     }
 
@@ -521,18 +556,26 @@ public sealed partial class WallpaperTab : UserControl
     {
         if (_suppressLivelySelection || LivelyWallpaperGrid.SelectedItem is not WallpaperItem item) return;
         var key = ActiveDesktopKey;
+        var wasEnabled = _host.Config.Current.EnableLivelySync;
+        if (!wasEnabled)
+        {
+            // 先开启同步开关再调用 SetLivelyWallpaper，确保立即触发 Lively 切壁纸。
+            _host.Config.Current.EnableLivelySync = true;
+        }
         if (_host.Icons?.SetLivelyWallpaper(key, item.Path) == true)
         {
-            if (!_host.Config.Current.EnableLivelySync)
+            if (!wasEnabled)
             {
-                _host.Config.Current.EnableLivelySync = true;
-                _host.Config.Save();
                 _suppressLivelyToggle = true;
                 LivelySyncToggle.IsOn = true;
                 _suppressLivelyToggle = false;
             }
             _ = RefreshHeroAsync();
             StatusMessage?.Invoke($"Lively 壁纸已设到当前桌面：{item.FileName}");
+        }
+        else if (!wasEnabled)
+        {
+            _host.Config.Current.EnableLivelySync = false;
         }
     }
 
@@ -558,7 +601,8 @@ public sealed partial class WallpaperTab : UserControl
         BingStatusText.Text = "正在拉取最近 Bing 每日壁纸…";
         try
         {
-            var (fresh, error) = await BingWallpaperService.FetchResultAsync(8);
+            var protectedPaths = _host.Config.Current.DesktopWallpapers.Values.ToList();
+            var (fresh, error) = await BingWallpaperService.FetchResultAsync(8, protectedPaths);
             if (_closed) return;
             await LoadBingCachedAsync(fresh: fresh);
             if (_closed) return;

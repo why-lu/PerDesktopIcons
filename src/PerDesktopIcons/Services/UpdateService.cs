@@ -274,6 +274,7 @@ public sealed class UpdateService : IDisposable
                 await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
                 var buffer = new byte[81920];
                 long read = 0;
+                var lastPercent = 0;
                 int n;
                 while ((n = await src.ReadAsync(buffer, attemptCts.Token)) > 0)
                 {
@@ -281,7 +282,12 @@ public sealed class UpdateService : IDisposable
                     read += n;
                     if (total > 0)
                     {
-                        progress?.Report((int)(read * 100 / total));
+                        var percent = (int)Math.Clamp(read * 100 / total, 0, 100);
+                        if (percent != lastPercent)
+                        {
+                            lastPercent = percent;
+                            progress?.Report(percent);
+                        }
                     }
                 }
                 return true;

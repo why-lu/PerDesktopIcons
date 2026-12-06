@@ -166,6 +166,23 @@ public static class IconSyncMath
     }
 
     /// <summary>
+    /// 判断虚拟桌面 key 是否合法：排除空字符串与 Explorer 重启/COM 异常时返回的 "unknown" 哨兵值，
+    /// 防止异常期间误触发切换把桌面图标全部搬进 unknown 目录。
+    /// </summary>
+    public static bool IsValidDesktopKey(string? key) =>
+        !string.IsNullOrWhiteSpace(key) &&
+        !string.Equals(key.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 判断切出 desktopKey 时是否允许搬移桌面上该同名文件：
+    /// 若该文件是其它桌面因占用暂留在真实桌面的（blockedOwnerKey != desktopKey），
+    /// 绝不能在当前桌面切出时把它搬进当前桌面分组目录，否则会覆盖并毁坏当前桌面自己的同名文件。
+    /// </summary>
+    public static bool CanMoveOutIcon(string desktopKey, string? blockedOwnerKey) =>
+        string.IsNullOrWhiteSpace(blockedOwnerKey) ||
+        string.Equals(desktopKey, blockedOwnerKey, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
     /// 判断桌面文件名是否属于系统元文件或浏览器/办公软件的未完成临时文件，扫描时应跳过，
     /// 避免把 Chrome .crdownload / Firefox .part / Office ~$ 锁文件误登记为桌面图标并在切换时搬走。
     /// </summary>

@@ -53,7 +53,9 @@ public static class BingWallpaperService
     }
 
     /// <summary>拉取壁纸并显式返回接口或网络错误原因，供 UI 准确提示失败而非误报 0 张。</summary>
-    public static async Task<(IReadOnlyList<WallpaperItem> Items, string? Error)> FetchResultAsync(int batchSize = 8)
+    public static async Task<(IReadOnlyList<WallpaperItem> Items, string? Error)> FetchResultAsync(
+        int batchSize = 8,
+        IEnumerable<string>? protectedPaths = null)
     {
         var jobs = new List<(string FullUrl, string LocalPath, string Title)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -130,7 +132,7 @@ public static class BingWallpaperService
             });
 
             var downloaded = (await Task.WhenAll(tasks)).OfType<WallpaperItem>().ToList();
-            PruneOldCache(cacheDir);
+            PruneOldCache(cacheDir, protectedPaths);
             AppLogger.Info($"Bing 壁纸加载：{downloaded.Count} 张");
             var err = downloaded.Count == 0 && !string.IsNullOrEmpty(lastHttpError) ? lastHttpError : null;
             return (downloaded, err);
@@ -142,18 +144,18 @@ public static class BingWallpaperService
         }
     }
 
-    private static void PruneOldCache(string cacheDir)
+    private static void PruneOldCache(string cacheDir, IEnumerable<string>? protectedPaths = null)
     {
         try
         {
             var files = Directory.GetFiles(cacheDir, "bing_*.jpg")
                 .Select(p => new FileInfo(p))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
-                .Skip(MaxCachedWallpapers)
+                .Select(f => f.FullName)
                 .ToList();
-            foreach (var old in files)
+            foreach (var oldPath in WallpaperSourceMath.SelectCacheFilesToPrune(files, MaxCachedWallpapers, protectedPaths))
             {
-                try { old.Delete(); } catch { }
+                try { File.Delete(oldPath); } catch { }
             }
         }
         catch { /* 清理失败不影响主流程 */ }

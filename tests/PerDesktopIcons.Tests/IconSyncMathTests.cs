@@ -245,4 +245,28 @@ public sealed class IconSyncMathTests
         var resolvedDoc = IconSyncMath.ResolveAddedIconFileName(@"C:\Docs\notes.txt", existing.Contains);
         Assert.Equal("notes.txt", resolvedDoc);
     }
+
+    [Theory]
+    [InlineData("11111111222222223333333344444444", true)]
+    [InlineData("unknown", false)]
+    [InlineData("UNKNOWN", false)]
+    [InlineData(" unknown ", false)]
+    [InlineData("", false)]
+    [InlineData("   ", false)]
+    [InlineData(null, false)]
+    public void IsValidDesktopKey_RejectsEmptyAndUnknownSentinel(string? key, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.IsValidDesktopKey(key));
+    }
+
+    [Theory]
+    [InlineData("desktop-b", null, true)]
+    [InlineData("desktop-b", "", true)]
+    [InlineData("desktop-b", "desktop-b", true)]
+    [InlineData("desktop-b", "DESKTOP-B", true)]
+    [InlineData("desktop-b", "desktop-a", false)]
+    public void CanMoveOutIcon_BlocksStealingOtherDesktopLockedFile(string desktopKey, string? blockedOwner, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.CanMoveOutIcon(desktopKey, blockedOwner));
+    }
 }

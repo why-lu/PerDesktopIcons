@@ -422,6 +422,7 @@ public static class NativeMethods
     public const int OFN_FILEMUSTEXIST = 0x00001000;
     public const int OFN_PATHMUSTEXIST = 0x00000800;
     public const int OFN_HIDEREADONLY = 0x00000004;
+    public const int OFN_NOCHANGEDIR = 0x00000008;
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -444,7 +445,7 @@ public static class NativeMethods
             lpstrFile = fileBuffer,
             nMaxFile = capacity,
             lpstrTitle = title,
-            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY,
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
         };
         try
         {

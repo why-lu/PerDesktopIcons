@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using PerDesktopIcons.Models;
 
 namespace PerDesktopIcons.Services;
@@ -261,11 +262,29 @@ public sealed class IconFileMover
     {
         var shellType = Type.GetTypeFromProgID("WScript.Shell")
             ?? throw new InvalidOperationException("无法创建 WScript.Shell 实例。");
-        dynamic shell = Activator.CreateInstance(shellType)!;
-        dynamic shortcut = shell.CreateShortcut(shortcutPath);
-        shortcut.TargetPath = targetPath;
-        shortcut.WorkingDirectory = Path.GetDirectoryName(targetPath) ?? string.Empty;
-        shortcut.IconLocation = $"{targetPath},0";
-        shortcut.Save();
+        object? shellObj = null;
+        object? shortcutObj = null;
+        try
+        {
+            shellObj = Activator.CreateInstance(shellType)!;
+            dynamic shell = shellObj;
+            shortcutObj = shell.CreateShortcut(shortcutPath);
+            dynamic shortcut = shortcutObj;
+            shortcut.TargetPath = targetPath;
+            shortcut.WorkingDirectory = Path.GetDirectoryName(targetPath) ?? string.Empty;
+            shortcut.IconLocation = $"{targetPath},0";
+            shortcut.Save();
+        }
+        finally
+        {
+            if (shortcutObj is not null && Marshal.IsComObject(shortcutObj))
+            {
+                Marshal.FinalReleaseComObject(shortcutObj);
+            }
+            if (shellObj is not null && Marshal.IsComObject(shellObj))
+            {
+                Marshal.FinalReleaseComObject(shellObj);
+            }
+        }
     }
 }

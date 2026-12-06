@@ -83,6 +83,73 @@ public sealed class AppConfig
 
     /// <summary>每个虚拟桌面对应的 Lively 壁纸路径。</summary>
     public Dictionary<string, string> DesktopLivelyWallpapers { get; set; } = new();
+
+    /// <summary>
+    /// 反序列化 JSON 后 System.Text.Json 默认使用区分大小写的 Dictionary，
+    /// 统一归一化为 StringComparer.OrdinalIgnoreCase 以匹配 Windows 文件名和桌面 GUID 语义。
+    /// </summary>
+    public void NormalizeDictionaries()
+    {
+        Desktops = ToIgnoreCase(Desktops);
+        Hotkeys = ToIgnoreCase(Hotkeys);
+        DesktopIconSets = ToIgnoreCase(DesktopIconSets);
+        PublicDesktopIconSets = ToIgnoreCase(PublicDesktopIconSets);
+        VirtualItemPositions = ToIgnoreCase(VirtualItemPositions);
+        DesktopWallpapers = ToIgnoreCase(DesktopWallpapers);
+        DesktopWeWallpapers = ToIgnoreCase(DesktopWeWallpapers);
+        DesktopLivelyWallpapers = ToIgnoreCase(DesktopLivelyWallpapers);
+
+        var normalizedSlots = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
+        if (IconSlots is not null)
+        {
+            foreach (var (desktopKey, slots) in IconSlots)
+            {
+                normalizedSlots[desktopKey] = ToIgnoreCase(slots);
+            }
+        }
+        IconSlots = normalizedSlots;
+
+        var normalizedPositions = new Dictionary<string, Dictionary<string, IconPosition>>(StringComparer.OrdinalIgnoreCase);
+        if (IconPositions is not null)
+        {
+            foreach (var (desktopKey, positions) in IconPositions)
+            {
+                normalizedPositions[desktopKey] = ToIgnoreCase(positions);
+            }
+        }
+        IconPositions = normalizedPositions;
+
+        var normalizedByDisplay = new Dictionary<string, Dictionary<string, Dictionary<string, IconPosition>>>(StringComparer.OrdinalIgnoreCase);
+        if (IconPositionsByDisplay is not null)
+        {
+            foreach (var (displaySig, byDesktop) in IconPositionsByDisplay)
+            {
+                var desktopMap = new Dictionary<string, Dictionary<string, IconPosition>>(StringComparer.OrdinalIgnoreCase);
+                if (byDesktop is not null)
+                {
+                    foreach (var (desktopKey, positions) in byDesktop)
+                    {
+                        desktopMap[desktopKey] = ToIgnoreCase(positions);
+                    }
+                }
+                normalizedByDisplay[displaySig] = desktopMap;
+            }
+        }
+        IconPositionsByDisplay = normalizedByDisplay;
+    }
+
+    private static Dictionary<string, T> ToIgnoreCase<T>(Dictionary<string, T>? source)
+    {
+        var result = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var (key, value) in source)
+            {
+                result[key] = value;
+            }
+        }
+        return result;
+    }
 }
 
 /// <summary>单个桌面图标的位置。</summary>

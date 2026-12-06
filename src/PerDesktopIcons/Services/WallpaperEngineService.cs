@@ -295,6 +295,10 @@ public static class WallpaperEngineService
         var dir = FindInstallDir();
         if (dir is null) return null;
         var exe = Path.Combine(dir, "wallpaper64.exe");
+        if (!File.Exists(exe))
+        {
+            exe = Path.Combine(dir, "wallpaper32.exe");
+        }
         if (!File.Exists(exe)) return null;
         try
         {
@@ -311,8 +315,13 @@ public static class WallpaperEngineService
             psi.ArgumentList.Add("0");
             using var proc = Process.Start(psi);
             if (proc is null) return null;
-            var output = proc.StandardOutput.ReadToEnd().Trim();
-            proc.WaitForExit(3000);
+            var readTask = proc.StandardOutput.ReadToEndAsync();
+            if (!proc.WaitForExit(3000))
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                return null;
+            }
+            var output = readTask.Wait(1000) ? readTask.Result.Trim() : string.Empty;
             return string.IsNullOrEmpty(output) ? null : output;
         }
         catch (Exception ex)

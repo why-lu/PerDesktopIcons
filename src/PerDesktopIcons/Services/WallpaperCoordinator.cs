@@ -63,7 +63,7 @@ public sealed class WallpaperCoordinator
         {
             if (!WallpaperService.IsValidImage(path)) return false;
             _config.Current.DesktopWallpapers[key] = path;
-            if (key == currentKey && _config.Current.EnableDesktopWallpaper)
+            if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase) && _config.Current.EnableDesktopWallpaper)
             {
                 WallpaperService.Set(path);
             }
@@ -86,7 +86,7 @@ public sealed class WallpaperCoordinator
         {
             if (!File.Exists(path)) return false;
             _config.Current.DesktopWeWallpapers[key] = path;
-            if (key == currentKey && _config.Current.EnableWallpaperEngineSync)
+            if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase) && _config.Current.EnableWallpaperEngineSync)
             {
                 _ = WallpaperEngineService.ApplyWallpaperAsync(path);
             }
@@ -109,7 +109,7 @@ public sealed class WallpaperCoordinator
         {
             if (!Directory.Exists(path) && !File.Exists(path)) return false;
             _config.Current.DesktopLivelyWallpapers[key] = path;
-            if (key == currentKey && _config.Current.EnableLivelySync)
+            if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase) && _config.Current.EnableLivelySync)
             {
                 _ = LivelyWallpaperService.ApplyWallpaperAsync(path);
             }

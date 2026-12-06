@@ -50,17 +50,7 @@ public sealed class ConfigService
                 Current = new AppConfig();
             }
 
-            Current.Desktops ??= new Dictionary<string, List<DesktopIcon>>();
-            Current.Hotkeys ??= new Dictionary<string, int>();
-            Current.DesktopIconSets ??= new Dictionary<string, List<string>>();
-            Current.PublicDesktopIconSets ??= new Dictionary<string, List<string>>();
-            Current.IconPositions ??= new Dictionary<string, Dictionary<string, IconPosition>>();
-            Current.IconPositionsByDisplay ??= new Dictionary<string, Dictionary<string, Dictionary<string, IconPosition>>>();
-            Current.IconSlots ??= new Dictionary<string, Dictionary<string, int>>();
-            Current.VirtualItemPositions ??= new Dictionary<string, IconPosition>();
-            Current.DesktopWallpapers ??= new Dictionary<string, string>();
-            Current.DesktopWeWallpapers ??= new Dictionary<string, string>();
-            Current.DesktopLivelyWallpapers ??= new Dictionary<string, string>();
+            Current.NormalizeDictionaries();
             if (Current.IconSize < 32 || Current.IconSize > 96)
             {
                 Current.IconSize = 48;

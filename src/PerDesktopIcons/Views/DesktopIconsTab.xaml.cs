@@ -217,6 +217,12 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void IconsList_DragOver(object sender, DragEventArgs e)
     {
+        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            DropOverlay.Visibility = Visibility.Collapsed;
+            return;
+        }
         e.AcceptedOperation = DataPackageOperation.Copy;
         e.DragUIOverride.Caption = "加入当前桌面";
         e.DragUIOverride.IsCaptionVisible = true;

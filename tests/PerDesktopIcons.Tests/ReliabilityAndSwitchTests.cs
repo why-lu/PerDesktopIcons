@@ -143,4 +143,71 @@ public sealed class ReliabilityAndSwitchTests
     {
         Assert.Equal(expected, IconLayoutMath.BuildDisplaySignature(w, h, monitors));
     }
+
+    [Fact]
+    public async Task DesktopSwitchQueue_DisposeWhileSwitching_CancelsCleanlyWithoutObjectDisposedException()
+    {
+        var queue = new DesktopSwitchQueue();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var canceled = false;
+
+        var switchTask = queue.EnqueueAsync("desktop-1", async (_, ct) =>
+        {
+            entered.TrySetResult();
+            try
+            {
+                await Task.Delay(5000, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                canceled = true;
+            }
+        });
+
+        await entered.Task;
+        queue.Dispose();
+
+        // Dispose 期间不得向在途切换抛出 ObjectDisposedException，且 WaitForIdle 应等待其收尾
+        Assert.True(queue.WaitForIdle(TimeSpan.FromSeconds(2)));
+        await switchTask;
+        Assert.True(canceled);
+        Assert.False(queue.IsSwitching);
+    }
+
+    [Fact]
+    public void AppConfig_NormalizeDictionaries_RestoresCaseInsensitiveLookupsAfterJsonDeserialization()
+    {
+        const string json = """
+        {
+          "DesktopIconSets": { "DesktopA": ["Chrome.lnk"] },
+          "PublicDesktopIconSets": { "DesktopA": ["Edge.lnk"] },
+          "IconSlots": { "DesktopA": { "Chrome.lnk": 0 } },
+          "IconPositions": { "DesktopA": { "Chrome.lnk": { "X": 24, "Y": 24 } } },
+          "IconPositionsByDisplay": {
+            "1920x1080@1": {
+              "DesktopA": { "Chrome.lnk": { "X": 120, "Y": 24 } }
+            }
+          },
+          "VirtualItemPositions": { "\u0001V|::{645FF040-5081-101B-9F08-00AA002F954E}": { "X": 24, "Y": 136 } },
+          "DesktopWallpapers": { "DesktopA": "C:\\wall.jpg" },
+          "DesktopWeWallpapers": { "DesktopA": "D:\\we\\scene.pkg" },
+          "DesktopLivelyWallpapers": { "DesktopA": "D:\\lively\\wp" },
+          "Hotkeys": { "Desktop1": 49 }
+        }
+        """;
+
+        var cfg = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(json)!;
+        cfg.NormalizeDictionaries();
+
+        Assert.True(cfg.DesktopIconSets.ContainsKey("desktopa"));
+        Assert.True(cfg.PublicDesktopIconSets.ContainsKey("DESKTOPA"));
+        Assert.Equal(0, cfg.IconSlots["desktopa"]["chrome.lnk"]);
+        Assert.Equal(24, cfg.IconPositions["desktopa"]["CHROME.LNK"].X);
+        Assert.Equal(120, cfg.IconPositionsByDisplay["1920X1080@1"]["desktopa"]["chrome.lnk"].X);
+        Assert.True(cfg.VirtualItemPositions.ContainsKey("\u0001v|::{645ff040-5081-101b-9f08-00aa002f954e}"));
+        Assert.Equal("C:\\wall.jpg", cfg.DesktopWallpapers["desktopa"]);
+        Assert.Equal("D:\\we\\scene.pkg", cfg.DesktopWeWallpapers["desktopa"]);
+        Assert.Equal("D:\\lively\\wp", cfg.DesktopLivelyWallpapers["desktopa"]);
+        Assert.Equal(49, cfg.Hotkeys["desktop1"]);
+    }
 }

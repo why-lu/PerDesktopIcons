@@ -260,7 +260,11 @@ public sealed partial class MainWindow : Window
 
         var build = DesktopService.OSBuild;
         var versionLabel = DesktopService.GetVersionLabel(build);
-        _supportProbe ??= _host.Desktops.ProbeSupport();
+        // 探测成功才长期缓存；若因 Explorer 重启暂不可用，下次刷新时重新探测以自动自愈
+        if (_supportProbe is not { Available: true })
+        {
+            _supportProbe = _host.Desktops.ProbeSupport();
+        }
         var probe = _supportProbe.Value;
 
         var currentKey = _host.Desktops.CurrentKey;

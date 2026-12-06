@@ -93,6 +93,24 @@ public sealed class DesktopSwitchQueue : IDisposable
         }
     }
 
+    /// <summary>
+    /// 等待当前在途的切换（若有）在限定时间内收尾，供退出时防止 Dispose 与文件搬移并发争抢。
+    /// 返回 true 表示队列已空闲，false 表示等待超时。
+    /// </summary>
+    public bool WaitForIdle(TimeSpan timeout)
+    {
+        if (!_isBusy)
+        {
+            return true;
+        }
+        if (_gate.Wait(timeout))
+        {
+            _gate.Release();
+            return true;
+        }
+        return false;
+    }
+
     public void Dispose()
     {
         lock (_stateLock)
@@ -105,12 +123,11 @@ public sealed class DesktopSwitchQueue : IDisposable
             _pendingTarget = null;
             try
             {
+                // 仅取消正在执行的 CTS，由 EnqueueAsync 的 finally 统一 Dispose，
+                // 避免在并发切换途中释放 _activeSwitchCts 或 _gate 引发 ObjectDisposedException。
                 _activeSwitchCts?.Cancel();
             }
             catch (ObjectDisposedException) { }
-            _activeSwitchCts?.Dispose();
-            _activeSwitchCts = null;
         }
-        _gate.Dispose();
     }
 }

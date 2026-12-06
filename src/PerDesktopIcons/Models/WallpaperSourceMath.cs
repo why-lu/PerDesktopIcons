@@ -35,4 +35,48 @@ public static class WallpaperSourceMath
         if (string.IsNullOrWhiteSpace(safe)) safe = "wallpaper";
         return $"bing_{d}_{safe}.jpg";
     }
+
+    /// <summary>
+    /// 从按新到旧排序的缓存文件列表中选出超出上限且未被桌面引用的旧文件，
+    /// 避免清理缓存时误删某个虚拟桌面正在使用的 Bing 壁纸。
+    /// </summary>
+    public static IReadOnlyList<string> SelectCacheFilesToPrune(
+        IReadOnlyList<string> orderedNewestFirst,
+        int maxCount,
+        IEnumerable<string>? protectedPaths = null)
+    {
+        if (orderedNewestFirst is null || orderedNewestFirst.Count <= Math.Max(0, maxCount))
+        {
+            return Array.Empty<string>();
+        }
+        var protectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (protectedPaths is not null)
+        {
+            foreach (var p in protectedPaths)
+            {
+                if (!string.IsNullOrWhiteSpace(p))
+                {
+                    protectedSet.Add(p.Trim());
+                }
+            }
+        }
+
+        var result = new List<string>();
+        var kept = 0;
+        foreach (var path in orderedNewestFirst)
+        {
+            if (protectedSet.Contains(path))
+            {
+                kept++;
+                continue;
+            }
+            if (kept < maxCount)
+            {
+                kept++;
+                continue;
+            }
+            result.Add(path);
+        }
+        return result;
+    }
 }

@@ -103,4 +103,23 @@ public class WallpaperSourceMathTests
         // bing_ (5) + 8 + _ (1) + 40 + .jpg (4) = 58
         Assert.True(name.Length <= 58, $"实际长度 {name.Length}");
     }
+
+    [Fact]
+    public void SelectCacheFilesToPrune_PreservesAssignedWallpapersEvenWhenOldest()
+    {
+        var files = new[]
+        {
+            @"D:\PerDesktopIcons\Wallpapers\Bing\bing_5.jpg",
+            @"D:\PerDesktopIcons\Wallpapers\Bing\bing_4.jpg",
+            @"D:\PerDesktopIcons\Wallpapers\Bing\bing_3.jpg",
+            @"D:\PerDesktopIcons\Wallpapers\Bing\bing_2.jpg",
+            @"D:\PerDesktopIcons\Wallpapers\Bing\bing_1.jpg",
+        };
+        var protectedPaths = new[] { @"d:\perdesktopicons\wallpapers\bing\bing_1.jpg" };
+
+        var toDelete = WallpaperSourceMath.SelectCacheFilesToPrune(files, maxCount: 2, protectedPaths);
+
+        Assert.DoesNotContain(files[4], toDelete);
+        Assert.Equal(new[] { files[2], files[3] }, toDelete);
+    }
 }

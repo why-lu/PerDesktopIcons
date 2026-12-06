@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
@@ -25,12 +26,15 @@ public sealed class AppHost
     public event Action? UpdateStateChanged;
 
     private MainWindow? _settingsWindow;
+    private DispatcherQueue? _uiDispatcher;
     private Action? _onExited;
     private int _exiting;
+    private int _openingSettings;
 
     public void Start(Action? onExited = null)
     {
         _onExited = onExited;
+        _uiDispatcher = DispatcherQueue.GetForCurrentThread();
         Config.Load();
         AppLogger.Initialize(Config.ConfigDirectory, Config.Current.EnableLog);
         if (!Config.Current.NativeIconMode)
@@ -59,6 +63,11 @@ public sealed class AppHost
         {
             return;
         }
+        // 防止双击托盘或同步等待期间重入，避免并发创建两个设置窗口
+        if (Interlocked.CompareExchange(ref _openingSettings, 1, 0) != 0)
+        {
+            return;
+        }
         try
         {
             // 关键：先强制同步图标服务到系统当前桌面，再显示设置窗口。
@@ -72,32 +81,69 @@ public sealed class AppHost
                 return;
             }
 
-            if (_settingsWindow is null)
+            // EnsureSyncedAsync 内部使用 ConfigureAwait(false)，若从 Win32 WndProc 触发且无同步上下文，
+            // await 后可能落到线程池线程；必须切回 UI 线程创建/激活 WinUI 窗口。
+            if (_uiDispatcher is not null && !_uiDispatcher.HasThreadAccess)
             {
-                _settingsWindow = new MainWindow();
-                _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+                var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (_uiDispatcher.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        ShowOrActivateSettingsWindowOnUiThread();
+                        tcs.TrySetResult();
+                    }
+                    catch (Exception ex)
+                    {
+                        tcs.TrySetException(ex);
+                    }
+                }))
+                {
+                    await tcs.Task;
+                }
             }
             else
             {
-                // 窗口此前创建时可能在别的虚拟桌面；管理员进程窗口不会自动跟随系统切换，
-                // 每次打开都强制移到当前桌面。
-                try
-                {
-                    var hwnd = WindowNative.GetWindowHandle(_settingsWindow);
-                    Desktops.MoveWindowToCurrentDesktop(hwnd);
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Info($"设置窗口移到当前桌面失败：{ex.Message}");
-                }
-                _settingsWindow.RefreshFromHost();
+                ShowOrActivateSettingsWindowOnUiThread();
             }
-            _settingsWindow.Activate();
         }
         catch (Exception ex)
         {
             AppLogger.Error($"打开设置窗口异常：{ex}");
         }
+        finally
+        {
+            Interlocked.Exchange(ref _openingSettings, 0);
+        }
+    }
+
+    private void ShowOrActivateSettingsWindowOnUiThread()
+    {
+        if (Volatile.Read(ref _exiting) != 0)
+        {
+            return;
+        }
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new MainWindow();
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        }
+        else
+        {
+            // 窗口此前创建时可能在别的虚拟桌面；管理员进程窗口不会自动跟随系统切换，
+            // 每次打开都强制移到当前桌面。
+            try
+            {
+                var hwnd = WindowNative.GetWindowHandle(_settingsWindow);
+                Desktops.MoveWindowToCurrentDesktop(hwnd);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"设置窗口移到当前桌面失败：{ex.Message}");
+            }
+            _settingsWindow.RefreshFromHost();
+        }
+        _settingsWindow.Activate();
     }
 
     public async Task CheckUpdateAsync(bool silent)
