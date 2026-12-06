@@ -38,6 +38,13 @@ public sealed class DesktopIconSyncService : IDisposable
     /// </summary>
     private readonly Dictionary<string, string> _blockedByLock = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 正在执行的定时器/防抖回调计数。Timer.Dispose() 不等待在途回调，
+    /// Dispose 需据此排空后再做基准桌面恢复，避免两组文件操作并发争抢。
+    /// </summary>
+    private int _inFlightCallbacks;
+    private readonly ManualResetEventSlim _callbacksIdle = new(true);
+
     /// <summary>图标清单发生变化（纳入新图标、清理已删除图标或切换桌面）时通知设置窗口刷新。</summary>
     public event Action? IconsChanged;
 
@@ -97,7 +104,13 @@ public sealed class DesktopIconSyncService : IDisposable
             }
         }
 
-        if (IconSyncMath.IsValidDesktopKey(_currentKey) &&
+        // 写入侧守卫：key 无效（Explorer 未就绪/COM 异常返回 "unknown"）时，绝不建目录、不写配置清单、
+        // 不纳入桌面文件。否则会把真实桌面的全部图标登记到 unknown 名下，随后第一次切换就把它们
+        // 搬进 unknown 目录，而 BaselineDesktopKey 从未被写入 → Dispose 的恢复逻辑整段被跳过，桌面永久清空。
+        // 此时保持桌面原样，等定时器探测到真实 key 后再由 ExecuteSwitchAsync 正常纳管。
+        var hasValidKey = IconSyncMath.IsValidDesktopKey(_currentKey);
+
+        if (hasValidKey &&
             !_config.Current.DesktopIconSets.ContainsKey(_currentKey))
         {
             _config.Current.DesktopIconSets[_currentKey] = IconFileMover.ScanDesktop(UserDesktop);
@@ -108,9 +121,12 @@ public sealed class DesktopIconSyncService : IDisposable
             _config.Save();
         }
 
-        EnsurePublicSets();
-        _mover.EnsureFolder(_currentKey, DesktopSource.User);
-        _mover.EnsureFolder(_currentKey, DesktopSource.Public);
+        if (hasValidKey)
+        {
+            EnsurePublicSets();
+            _mover.EnsureFolder(_currentKey, DesktopSource.User);
+            _mover.EnsureFolder(_currentKey, DesktopSource.Public);
+        }
 
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
         _scanTimer = new Timer(_ => TimerTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -121,8 +137,15 @@ public sealed class DesktopIconSyncService : IDisposable
         _desktops.CurrentChanged += OnDesktopChanged;
         _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
 
-        AdoptNewDesktopFiles();
-        CaptureAllPositionsIfChanged(ignoreCooldown: true);
+        if (hasValidKey)
+        {
+            AdoptNewDesktopFiles();
+            CaptureAllPositionsIfChanged(ignoreCooldown: true);
+        }
+        else
+        {
+            AppLogger.Warn($"启动时未取得有效虚拟桌面 key（{IconSyncMath.ShortKey(_currentKey)}），本次启动暂不纳管桌面图标，等待定时器探测到真实桌面后再接管。");
+        }
     }
 
     // ---------------------------------------------------------------- 崩溃恢复
@@ -197,6 +220,23 @@ public sealed class DesktopIconSyncService : IDisposable
     }
 
     private void TimerTick()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+        EnterCallback();
+        try
+        {
+            TimerTickCore();
+        }
+        finally
+        {
+            ExitCallback();
+        }
+    }
+
+    private void TimerTickCore()
     {
         if (_disposed)
         {
@@ -278,18 +318,61 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private void ReconcileDesktopFiles()
     {
-        var changed = PruneDeletedIcons();
-        changed |= AdoptNewDesktopFiles();
-        if (changed)
+        EnterCallback();
+        try
         {
-            _config.Save();
-            IconsChanged?.Invoke();
+            var changed = PruneDeletedIcons();
+            changed |= AdoptNewDesktopFiles();
+            if (changed)
+            {
+                _config.Save();
+                IconsChanged?.Invoke();
+            }
+        }
+        finally
+        {
+            ExitCallback();
+        }
+    }
+
+    private void EnterCallback()
+    {
+        if (Interlocked.Increment(ref _inFlightCallbacks) == 1)
+        {
+            try
+            {
+                _callbacksIdle.Reset();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Dispose 已完成收尾，忽略（计数仍会由 ExitCallback 配平）
+            }
+        }
+    }
+
+    private void ExitCallback()
+    {
+        if (Interlocked.Decrement(ref _inFlightCallbacks) == 0)
+        {
+            // Dispose 可能已提前返回并释放了事件；此时不能再 Set，否则异常会抛到定时器线程上终止进程。
+            // 本类从不访问 AvailableWaitHandle（不占内核句柄），故这里选择不释放、只防御性捕获。
+            try
+            {
+                _callbacksIdle.Set();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 退出流程已在收尾，忽略
+            }
         }
     }
 
     private bool PruneDeletedIcons()
     {
-        if (_disposed || _switchQueue.IsSwitching || _movingFiles)
+        // key 无效时不碰清单：SetFor/PositionsFor 会往配置里写入 "unknown" 空条目造成污染，
+        // 且此时真实桌面与分组目录的对应关系未建立，任何删除判定都不可信。
+        if (_disposed || _switchQueue.IsSwitching || _movingFiles ||
+            !IconSyncMath.IsValidDesktopKey(_currentKey))
         {
             return false;
         }
@@ -336,7 +419,10 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private bool AdoptNewDesktopFiles(bool ignoreSwitching = false)
     {
-        if (_disposed || (!ignoreSwitching && _switchQueue.IsSwitching) || _movingFiles)
+        // key 无效时绝不纳入：否则真实桌面的全部文件会被登记到 "unknown" 名下，
+        // 下一次切换就把它们搬进 unknown 目录且再无恢复路径（见构造函数处的守卫说明）。
+        if (_disposed || (!ignoreSwitching && _switchQueue.IsSwitching) || _movingFiles ||
+            !IconSyncMath.IsValidDesktopKey(_currentKey))
         {
             return false;
         }
@@ -494,6 +580,11 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         var baseline = string.IsNullOrEmpty(_config.Current.BaselineDesktopKey)
             ? _currentKey : _config.Current.BaselineDesktopKey;
+        // 无效 key 不得作为公共桌面清单的归属：会写出 PublicDesktopIconSets["unknown"] 并被后续切换当成真实桌面。
+        if (!IconSyncMath.IsValidDesktopKey(baseline))
+        {
+            return;
+        }
         if (!sets.ContainsKey(baseline))
         {
             sets[baseline] = IconFileMover.ScanDesktop(PublicDesktop);
@@ -590,6 +681,14 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private void MoveOutCurrent(string key)
     {
+        // 最后一道闸门：无效 key 绝不搬出。AllIcons(key) 会通过 SetFor 往配置写入 "unknown" 条目，
+        // 随后 MoveOut 把真实桌面文件搬进 unknown 目录，而该 key 永远不会被 Dispose 恢复。
+        if (!IconSyncMath.IsValidDesktopKey(key))
+        {
+            AppLogger.Warn($"拒绝把图标搬出到无效桌面 key（{IconSyncMath.ShortKey(key)}），保持桌面原样。");
+            return;
+        }
+
         List<(string Name, DesktopSource Source)> iconsToMove;
         lock (_sync)
         {
@@ -621,10 +720,23 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private void MoveInTarget(string key)
     {
+        if (!IconSyncMath.IsValidDesktopKey(key))
+        {
+            AppLogger.Warn($"拒绝从无效桌面 key（{IconSyncMath.ShortKey(key)}）移入图标。");
+            return;
+        }
+
+        // 在锁内取快照，避免与定时器/防抖线程里持锁改清单的 AdoptNewDesktopFiles 并发枚举。
+        List<(string Name, DesktopSource Source)> icons;
+        lock (_sync)
+        {
+            icons = AllIcons(key).ToList();
+        }
+
         _movingFiles = true;
         try
         {
-            _mover.MoveIn(key, AllIcons(key));
+            _mover.MoveIn(key, icons);
         }
         finally
         {
@@ -1269,6 +1381,15 @@ public sealed class DesktopIconSyncService : IDisposable
                 var (x, y) = keepPos is not null ? (keepPos.X, keepPos.Y) : IconLayoutMath.GridFor(slot);
                 positionsTarget[fileName] = new IconPosition { X = x, Y = y };
 
+                // 关键：清除占用暂留登记。该文件若此前因被占用而暂留真实桌面、归属别的桌面，
+                // 残留的 _blockedByLock 条目会让下一轮 ReleaseBlockedFiles 把它从真实桌面搬回
+                // 原归属目录；随后 PruneDeletedIcons 判定"两处都不存在"而从清单删除 → 图标彻底脱管。
+                // 本方法已把它重新归属到 targetKey，故暂留登记必须一并失效。
+                if (_blockedByLock.Remove(fileName))
+                {
+                    AppLogger.Info($"移动图标后清除占用暂留登记：{fileName}");
+                }
+
                 _config.Save();
                 DesktopIconLayout.Refresh();
                 AppLogger.Info($"移动图标：{fileName} -> {IconSyncMath.ShortKey(targetKey)}（{(isPublic ? "公共桌面" : "用户桌面")}）");
@@ -1444,10 +1565,20 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         _desktops.CurrentChanged -= OnDesktopChanged;
 
-        var baseline = _config.Current.BaselineDesktopKey;
-        if (!string.IsNullOrEmpty(baseline))
+        // Timer.Dispose() 不会等待已在执行的回调：此刻可能仍有 5 秒扫描或 900ms 防抖回调
+        // 正越过 _disposed 检查、持 _sync 锁在搬文件。下方恢复基准桌面会与它并发争抢同一批文件，
+        // 故先等在途回调排空（最多 2 秒）再动文件。
+        if (!_callbacksIdle.Wait(TimeSpan.FromSeconds(2)))
         {
-            if (baseline != _currentKey)
+            AppLogger.Warn("退出时仍有在途的定时器回调未收尾，继续执行基准桌面恢复（存在并发风险）。");
+        }
+
+        var baseline = _config.Current.BaselineDesktopKey;
+        if (IconSyncMath.IsValidDesktopKey(baseline))
+        {
+            // 仅当当前 key 有效时才需要"先搬出再还原"：当前 key 无效说明本次运行从未纳管过桌面，
+            // 桌面文件仍在原位，此时 SavePositions 只会往配置里写 unknown 空条目，故整段跳过。
+            if (baseline != _currentKey && IconSyncMath.IsValidDesktopKey(_currentKey))
             {
                 SavePositions(_currentKey);
                 MoveOutCurrent(_currentKey);
@@ -1460,6 +1591,22 @@ public sealed class DesktopIconSyncService : IDisposable
             MoveInTarget(baseline);
             DesktopIconLayout.Refresh();
         }
+        else if (IconSyncMath.IsValidDesktopKey(_currentKey))
+        {
+            // 兜底：本次运行从未写入 BaselineDesktopKey（典型场景：启动时虚拟桌面 COM 未就绪拿到
+            // "unknown"，之后才由定时器探测到真实桌面并接管）。原来这里会整段跳过恢复，
+            // 导致图标滞留在分组目录、用户退出后看到空桌面。此时把当前桌面的图标还原回真实桌面。
+            _mover.EnsureFolder(_currentKey, DesktopSource.User);
+            _mover.EnsureFolder(_currentKey, DesktopSource.Public);
+            MoveInTarget(_currentKey);
+            DesktopIconLayout.Refresh();
+            AppLogger.Warn($"退出时未记录基准桌面 key，已把当前桌面（{IconSyncMath.ShortKey(_currentKey)}）的图标还原到真实桌面。");
+        }
+        else
+        {
+            AppLogger.Warn($"退出时基准与当前桌面 key 均无效（当前={IconSyncMath.ShortKey(_currentKey)}），跳过恢复；本次运行未搬动任何图标，桌面保持原样。");
+        }
+        _callbacksIdle.Dispose();
         _wallpapers.RestoreOriginal();
         _config.Save();
         _journal.Clear();
