@@ -501,7 +501,12 @@ public sealed class DesktopIconSyncService : IDisposable
     /// <summary>单次 COM 枚举同时捕获普通图标位置与虚拟项位置，省去重复创建 Shell.Application 的开销。</summary>
     private void CaptureAllPositionsIfChanged(bool ignoreCooldown)
     {
-        if (_disposed || _switchQueue.IsSwitching || _movingFiles)
+        // 与 PruneDeletedIcons/AdoptNewDesktopFiles 等写入路径保持一致：key 无效（开机自启时
+        // 虚拟桌面 COM 未就绪返回 "unknown"）时，PositionsFor/CurrentNames 会通过 SetFor
+        // 在配置里新建 "unknown" 空条目，并在本函数 changed 时一并写盘，污染清单真源。
+        // 此时真实桌面尚未纳入管理，坐标也不该被保存，直接早退。
+        if (_disposed || _switchQueue.IsSwitching || _movingFiles ||
+            !IconSyncMath.IsValidDesktopKey(_currentKey))
         {
             return;
         }
@@ -582,8 +587,21 @@ public sealed class DesktopIconSyncService : IDisposable
     private void EnsurePublicSets()
     {
         var sets = _config.Current.PublicDesktopIconSets;
-        if (sets.Count > 0)
+        // 只能用"是否存在合法 key"判断初始化状态：早期版本在 COM 未就绪时写入过
+        // PublicDesktopIconSets["unknown"] 空条目，若仍用 sets.Count > 0 判定，会让
+        // 合法基准桌面的公共图标清单永远得不到初始化。这里同时清理这些非法条目实现自愈。
+        var hasInvalidKeys = false;
+        foreach (var key in sets.Keys.Where(k => !IconSyncMath.IsValidDesktopKey(k)).ToList())
         {
+            sets.Remove(key);
+            hasInvalidKeys = true;
+        }
+        if (IconSyncMath.HasAnyValidDesktopKey(sets.Keys))
+        {
+            if (hasInvalidKeys)
+            {
+                _config.Save();
+            }
             return;
         }
         var baseline = string.IsNullOrEmpty(_config.Current.BaselineDesktopKey)
@@ -1380,7 +1398,7 @@ public sealed class DesktopIconSyncService : IDisposable
     public bool MoveIconToDesktop(string fileName, bool isPublic, string targetKey)
     {
         if (_disposed || _switchQueue.IsSwitching || _movingFiles ||
-            string.IsNullOrWhiteSpace(fileName) || string.IsNullOrWhiteSpace(targetKey))
+            string.IsNullOrWhiteSpace(fileName) || !IconSyncMath.IsValidDesktopKey(targetKey))
         {
             return false;
         }

@@ -194,6 +194,14 @@ public static class IconSyncMath
         !string.Equals(key.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// 判断一组桌面 key 中是否存在至少一个合法 key。
+    /// 供"是否已初始化"判定使用：早期版本在 COM 未就绪时写入过 "unknown" 空条目，
+    /// 直接用 Count &gt; 0 会把污染条目误判为已初始化，导致真正的桌面清单永不建立。
+    /// </summary>
+    public static bool HasAnyValidDesktopKey(IEnumerable<string?> keys) =>
+        keys.Any(IsValidDesktopKey);
+
+    /// <summary>
     /// 判断切出 desktopKey 时是否允许搬移桌面上该同名文件：
     /// 若该文件是其它桌面因占用暂留在真实桌面的（blockedOwnerKey != desktopKey），
     /// 绝不能在当前桌面切出时把它搬进当前桌面分组目录，否则会覆盖并毁坏当前桌面自己的同名文件。

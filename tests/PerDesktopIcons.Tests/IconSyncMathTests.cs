@@ -303,4 +303,26 @@ public sealed class IconSyncMathTests
     {
         Assert.Equal(expected, IconSyncMath.CanMoveOutIcon(desktopKey, blockedOwner));
     }
+
+    // EnsurePublicSets 的初始化判定回归：只有污染条目（unknown）时不得判定为"已初始化"。
+    // 早期版本用 sets.Count > 0 判定，导致合法基准桌面的公共图标清单永远不被建立。
+    [Fact]
+    public void HasAnyValidDesktopKey_OnlyUnknownPollution_ReturnsFalse()
+    {
+        Assert.False(IconSyncMath.HasAnyValidDesktopKey(new[] { "unknown" }));
+        Assert.False(IconSyncMath.HasAnyValidDesktopKey(new[] { "unknown", " ", null }));
+    }
+
+    [Fact]
+    public void HasAnyValidDesktopKey_EmptyCollection_ReturnsFalse()
+    {
+        Assert.False(IconSyncMath.HasAnyValidDesktopKey(Array.Empty<string>()));
+    }
+
+    [Fact]
+    public void HasAnyValidDesktopKey_ContainsValidKey_ReturnsTrue()
+    {
+        // 即使混入污染条目，只要存在一个合法 key 就应视为已初始化，避免重复扫描覆盖用户调整。
+        Assert.True(IconSyncMath.HasAnyValidDesktopKey(new[] { "unknown", "11111111222222223333333344444444" }));
+    }
 }
