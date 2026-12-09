@@ -238,36 +238,85 @@ public sealed partial class MainWindow : Window
 
     private void CancelPendingSwitchRefresh()
     {
-        if (_switchRefreshCts is not null)
+        var previous = _switchRefreshCts;
+        _switchRefreshCts = null;
+        if (previous is not null)
         {
-            _switchRefreshCts.Cancel();
-            _switchRefreshCts.Dispose();
-            _switchRefreshCts = null;
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // 已被其所属 SwitchDesktopAsync 的 finally 释放
+            }
         }
     }
 
-    /// <summary>统一协调虚拟桌面切换与两段式延迟刷新（供标题栏快切胶囊与桌面列表共用）。</summary>
+    private void BringMainWindowToDesktop(Guid targetDesktopId)
+    {
+        if (_closed || _hwnd == IntPtr.Zero) return;
+        if (targetDesktopId != Guid.Empty)
+        {
+            _host.Desktops.MoveWindowToDesktop(_hwnd, targetDesktopId);
+        }
+        else
+        {
+            _host.Desktops.MoveWindowToCurrentDesktop(_hwnd);
+        }
+        Activate();
+        NativeMethods.SetForegroundWindow(_hwnd);
+    }
+
+    /// <summary>统一协调虚拟桌面切换、主窗口跟随与两段式延迟刷新（供标题栏快切胶囊与桌面列表共用）。</summary>
     private async Task SwitchDesktopAsync(int index)
     {
         if (_closed || index < 0 || index >= _desktopSummaries.Count)
         {
             return;
         }
+        Guid.TryParse(_desktopSummaries[index].Key, out var targetDesktopId);
+
         CancelPendingSwitchRefresh();
         var cts = new CancellationTokenSource();
         _switchRefreshCts = cts;
+        var token = cts.Token;
 
         DesktopIconsView.SetSyncing(true, $"正在切换到桌面 {index + 1} 并同步图标…");
         _host.Desktops.SwitchTo(index);
+        // 立刻用目标桌面 GUID 移动窗口，不依赖系统切换动画是否已结束
+        BringMainWindowToDesktop(targetDesktopId);
 
         try
         {
-            await Task.Delay(900, cts.Token);
-            if (!_closed) LoadState();
-            await Task.Delay(4000, cts.Token);
+            // 等待系统切换动画落定后二次校验，防止焦点被新桌面其他窗口抢走或初次移动被动画吞掉
+            await Task.Delay(150, token);
+            if (!_closed)
+            {
+                if (!_host.Desktops.IsWindowOnCurrentDesktop(_hwnd))
+                {
+                    BringMainWindowToDesktop(targetDesktopId);
+                }
+                else
+                {
+                    Activate();
+                    NativeMethods.SetForegroundWindow(_hwnd);
+                }
+            }
+
+            await Task.Delay(750, token);
+            if (!_closed)
+            {
+                LoadState();
+                if (ReferenceEquals(_switchRefreshCts, cts))
+                {
+                    DesktopIconsView.SetSyncing(false);
+                }
+            }
+            await Task.Delay(3500, token);
             if (!_closed) LoadState();
         }
-        catch (TaskCanceledException)
+        catch (OperationCanceledException)
         {
             // 窗口关闭或用户发起下一次切桌面时安全取消延迟刷新
         }

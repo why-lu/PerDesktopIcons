@@ -167,6 +167,49 @@ public sealed class DesktopService : IDisposable
         }
     }
 
+    /// <summary>判断窗口当前是否位于活动虚拟桌面上。</summary>
+    public bool IsWindowOnCurrentDesktop(IntPtr hwnd)
+    {
+        if (_manager is null || hwnd == IntPtr.Zero)
+        {
+            return true;
+        }
+        try
+        {
+            return _manager.IsWindowOnCurrentVirtualDesktop(hwnd, out var onCurrent) == 0 && onCurrent;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>把本进程创建的窗口直接移到指定 GUID 的虚拟桌面（不依赖 Current.Id 切换动画是否结束）。</summary>
+    public bool MoveWindowToDesktop(IntPtr hwnd, Guid desktopId)
+    {
+        if (_manager is null || hwnd == IntPtr.Zero || desktopId == Guid.Empty)
+        {
+            return false;
+        }
+
+        try
+        {
+            var id = desktopId;
+            var hr = _manager.MoveWindowToDesktop(hwnd, ref id);
+            if (hr != 0)
+            {
+                AppLogger.Info($"移动窗口到目标桌面失败：0x{hr:X8}");
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"移动窗口到目标桌面异常：{ex.Message}");
+            return false;
+        }
+    }
+
     /// <summary>把本进程创建的窗口移到当前虚拟桌面，避免切换后被系统隐藏。</summary>
     public void MoveWindowToCurrentDesktop(IntPtr hwnd)
     {
@@ -177,12 +220,7 @@ public sealed class DesktopService : IDisposable
 
         try
         {
-            var id = VirtualDesktop.Current.Id;
-            var hr = _manager.MoveWindowToDesktop(hwnd, ref id);
-            if (hr != 0)
-            {
-                AppLogger.Info($"移动覆盖层到当前桌面失败：0x{hr:X8}");
-            }
+            MoveWindowToDesktop(hwnd, VirtualDesktop.Current.Id);
         }
         catch (Exception ex)
         {
