@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/PerDesktopIcons/Models/AppConfig.cs" Link="AppConfig.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Models/AutostartTaskMath.cs" Link="AutostartTaskMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconLayoutMath.cs" Link="IconLayoutMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconSyncMath.cs" Link="IconSyncMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/UpdateInfo.cs" Link="UpdateInfo.cs" />

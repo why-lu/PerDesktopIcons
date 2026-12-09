@@ -1,3 +1,5 @@
+using PerDesktopIcons.Models;
+
 namespace PerDesktopIcons.Services;
 
 /// <summary>
@@ -12,16 +14,29 @@ public sealed class WallpaperCoordinator
     public WallpaperCoordinator(ConfigService config)
     {
         _config = config;
-        if (string.IsNullOrEmpty(_config.Current.OriginalWallpaper))
+        var current = WallpaperService.GetCurrent();
+        // 首次运行、原壁纸路径已失效、或静态每桌面壁纸功能未开启时，刷新为用户当前真实壁纸，
+        // 避免在功能关闭期间用户更换系统壁纸后，退出仍还原到很久以前的旧壁纸。
+        if (string.IsNullOrEmpty(_config.Current.OriginalWallpaper) ||
+            !File.Exists(_config.Current.OriginalWallpaper) ||
+            !_config.Current.EnableDesktopWallpaper)
         {
-            _config.Current.OriginalWallpaper = WallpaperService.GetCurrent();
-            _config.Save();
+            if (!string.IsNullOrEmpty(current) &&
+                !string.Equals(_config.Current.OriginalWallpaper, current, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.Current.OriginalWallpaper = current;
+                _config.Save();
+            }
         }
         _originalWallpaper = _config.Current.OriginalWallpaper;
     }
 
     public void ApplyForDesktop(string key)
     {
+        if (!IconSyncMath.IsValidDesktopKey(key))
+        {
+            return;
+        }
         if (_config.Current.EnableWallpaperEngineSync &&
             _config.Current.DesktopWeWallpapers.TryGetValue(key, out var wePath) &&
             !string.IsNullOrEmpty(wePath))
@@ -54,7 +69,7 @@ public sealed class WallpaperCoordinator
 
     public bool SetWallpaper(string key, string? path, string currentKey)
     {
-        if (string.IsNullOrEmpty(key)) return false;
+        if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
             _config.Current.DesktopWallpapers.Remove(key);
@@ -77,7 +92,7 @@ public sealed class WallpaperCoordinator
 
     public bool SetWeWallpaper(string key, string? path, string currentKey)
     {
-        if (string.IsNullOrEmpty(key)) return false;
+        if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
             _config.Current.DesktopWeWallpapers.Remove(key);
@@ -100,7 +115,7 @@ public sealed class WallpaperCoordinator
 
     public bool SetLivelyWallpaper(string key, string? path, string currentKey)
     {
-        if (string.IsNullOrEmpty(key)) return false;
+        if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
             _config.Current.DesktopLivelyWallpapers.Remove(key);

@@ -19,9 +19,12 @@ public sealed class TrayHost : IDisposable
     private readonly uint _taskbarCreatedMsg;
     private readonly uint _showSettingsMsg;
 
+    private readonly object _trayLock = new();
     private IntPtr _hwnd;
     private IntPtr _customIcon = IntPtr.Zero;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private Timer? _trayRetryTimer;
+    private int _trayRetryAttempts;
     private readonly List<string> _failedHotkeys = new();
     private readonly IReadOnlyDictionary<string, int>? _customHotkeys;
 
@@ -60,35 +63,94 @@ public sealed class TrayHost : IDisposable
             throw new InvalidOperationException("创建托盘宿主窗口失败。");
         }
 
-        AddTrayIcon();
+        // 本进程以管理员（High IL）运行，Explorer 为 Medium IL；必须显式放行 UIPI，
+        // 否则开机自启时任务栏刚创建或 Explorer 重启后广播的 TaskbarCreated 会被系统丢弃。
+        AllowMessageAcrossUipi(_taskbarCreatedMsg);
+        AllowMessageAcrossUipi(_showSettingsMsg);
+
+        if (!AddTrayIcon())
+        {
+            // 登录早期 Explorer 任务栏可能尚未就绪，最多延迟重试 10 次（30 秒），成功后自动停止
+            lock (_trayLock)
+            {
+                if (!_disposed && _hwnd != IntPtr.Zero)
+                {
+                    _trayRetryTimer = new Timer(_ =>
+                    {
+                        if (_disposed) return;
+                        if (AddTrayIcon())
+                        {
+                            return;
+                        }
+                        if (Interlocked.Increment(ref _trayRetryAttempts) >= 10)
+                        {
+                            lock (_trayLock)
+                            {
+                                _trayRetryTimer?.Dispose();
+                                _trayRetryTimer = null;
+                            }
+                        }
+                    }, null, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3));
+                }
+            }
+        }
         RegisterHotKeys();
     }
 
-    private void AddTrayIcon()
+    private void AllowMessageAcrossUipi(uint message)
     {
-        // 优先加载 exe 旁的自定义图标（Release 发布时随包携带），失败则用系统默认
-        if (_customIcon == IntPtr.Zero)
+        if (message == 0 || _hwnd == IntPtr.Zero)
         {
-            var iconPath = Path.Combine(AppContext.BaseDirectory, "app-icon.ico");
-            if (File.Exists(iconPath))
-            {
-                _customIcon = NativeMethods.LoadImageW(IntPtr.Zero, iconPath,
-                    NativeMethods.IMAGE_ICON, 32, 32, NativeMethods.LR_LOADFROMFILE);
-            }
+            return;
         }
-        var data = new NativeMethods.NOTIFYICONDATAW
+        try
         {
-            cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
-            hWnd = _hwnd,
-            uID = 1,
-            uFlags = NativeMethods.NIF_MESSAGE | NativeMethods.NIF_ICON | NativeMethods.NIF_TIP,
-            uCallbackMessage = NativeMethods.WM_TRAYICON,
-            hIcon = _customIcon != IntPtr.Zero
-                ? _customIcon
-                : NativeMethods.LoadIconW(IntPtr.Zero, new IntPtr(IDI_APPLICATION)),
-            szTip = "PerDesktopIcons - 分桌面图标",
-        };
-        NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_ADD, ref data);
+            NativeMethods.ChangeWindowMessageFilterEx(_hwnd, message, NativeMethods.MSGFLT_ALLOW, IntPtr.Zero);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"放行窗口消息 0x{message:X} 失败：{ex.Message}");
+        }
+    }
+
+    private bool AddTrayIcon()
+    {
+        lock (_trayLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero)
+            {
+                return false;
+            }
+            // 优先加载 exe 旁的自定义图标（Release 发布时随包携带），失败则用系统默认
+            if (_customIcon == IntPtr.Zero)
+            {
+                var iconPath = Path.Combine(AppContext.BaseDirectory, "app-icon.ico");
+                if (File.Exists(iconPath))
+                {
+                    _customIcon = NativeMethods.LoadImageW(IntPtr.Zero, iconPath,
+                        NativeMethods.IMAGE_ICON, 32, 32, NativeMethods.LR_LOADFROMFILE);
+                }
+            }
+            var data = new NativeMethods.NOTIFYICONDATAW
+            {
+                cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
+                hWnd = _hwnd,
+                uID = 1,
+                uFlags = NativeMethods.NIF_MESSAGE | NativeMethods.NIF_ICON | NativeMethods.NIF_TIP,
+                uCallbackMessage = NativeMethods.WM_TRAYICON,
+                hIcon = _customIcon != IntPtr.Zero
+                    ? _customIcon
+                    : NativeMethods.LoadIconW(IntPtr.Zero, new IntPtr(IDI_APPLICATION)),
+                szTip = "PerDesktopIcons - 分桌面图标",
+            };
+            var added = NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_ADD, ref data);
+            if (added && _trayRetryTimer is not null)
+            {
+                _trayRetryTimer.Dispose();
+                _trayRetryTimer = null;
+            }
+            return added;
+        }
     }
 
     private void RegisterHotKeys()
@@ -225,7 +287,9 @@ public sealed class TrayHost : IDisposable
             for (var i = 0; i < ids.Count; i++)
             {
                 var flags = NativeMethods.MF_STRING |
-                    (ids[i].ToString("N") == currentId ? NativeMethods.MF_CHECKED : 0);
+                    (string.Equals(ids[i].ToString("N"), currentId, StringComparison.OrdinalIgnoreCase)
+                        ? NativeMethods.MF_CHECKED
+                        : 0);
                 NativeMethods.AppendMenuW(desktopMenu, flags,
                     new UIntPtr((uint)(100 + i)), $"桌面 {i + 1}");
             }
@@ -264,30 +328,35 @@ public sealed class TrayHost : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        lock (_trayLock)
         {
-            return;
-        }
-        _disposed = true;
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
+            _trayRetryTimer?.Dispose();
+            _trayRetryTimer = null;
 
-        var data = new NativeMethods.NOTIFYICONDATAW
-        {
-            cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
-            hWnd = _hwnd,
-            uID = 1,
-        };
-        NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_DELETE, ref data);
-        if (_customIcon != IntPtr.Zero)
-        {
-            NativeMethods.DestroyIcon(_customIcon);
-            _customIcon = IntPtr.Zero;
-        }
+            var data = new NativeMethods.NOTIFYICONDATAW
+            {
+                cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
+                hWnd = _hwnd,
+                uID = 1,
+            };
+            NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_DELETE, ref data);
+            if (_customIcon != IntPtr.Zero)
+            {
+                NativeMethods.DestroyIcon(_customIcon);
+                _customIcon = IntPtr.Zero;
+            }
 
-        for (var id = 1; id <= 7; id++)
-        {
-            NativeMethods.UnregisterHotKey(_hwnd, id);
+            for (var id = 1; id <= 7; id++)
+            {
+                NativeMethods.UnregisterHotKey(_hwnd, id);
+            }
+            NativeMethods.DestroyWindow(_hwnd);
+            _hwnd = IntPtr.Zero;
         }
-        NativeMethods.DestroyWindow(_hwnd);
-        _hwnd = IntPtr.Zero;
     }
 }

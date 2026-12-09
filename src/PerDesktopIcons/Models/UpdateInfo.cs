@@ -153,6 +153,7 @@ public static class UpdateMath
         var cleanBackup = backupDir.TrimEnd('\\', '/');
 
         return $@"@echo off
+chcp 65001 >NUL
 setlocal
 set ""APPDIR={cleanAppDir}""
 set ""STAGING={cleanStaging}""

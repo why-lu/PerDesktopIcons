@@ -158,6 +158,8 @@ public sealed partial class SettingsTab : UserControl
             }
             else
             {
+                _host.Config.Current.AutoStart = desired;
+                _host.Config.Save();
                 StatusMessage?.Invoke(desired ? "已开启开机自动启动" : "已关闭开机自动启动");
             }
         }

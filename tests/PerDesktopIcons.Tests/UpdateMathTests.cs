@@ -73,7 +73,8 @@ public sealed class UpdateMathTests
             "PerDesktopIcons.exe",
             12345);
 
-        // 不再依赖区域相关的 %DATE% / %TIME% 切片
+        // 不再依赖区域相关的 %DATE% / %TIME% 切片，并显式切 UTF-8 代码页支持中文安装路径
+        Assert.Contains("chcp 65001 >NUL", script);
         Assert.DoesNotContain("%DATE:~", script);
         Assert.DoesNotContain("%TIME:~", script);
         Assert.Contains(@"set ""BACKUP=D:\PerDesktopIcons\Update\backup\20261204-130000""", script);

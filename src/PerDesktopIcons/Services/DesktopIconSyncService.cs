@@ -82,15 +82,17 @@ public sealed class DesktopIconSyncService : IDisposable
         // 先做跨盘/旧目录平滑迁移，再做崩溃恢复，确保升级前滞留在旧盘目录的文件也能正确归位。
         _mover.MigrateLegacyStores(_config.Current.DesktopIconSets.Keys.ToList(), AppPaths.LegacyExeDriveDesktopIcons);
 
-        // 崩溃恢复必须在启动 watcher 之前完成，避免恢复过程触发文件监听误判归属。
-        RecoverFromCrashIfNeeded();
-
         var initialKey = _desktops.CurrentKey;
         if (!IconSyncMath.IsValidDesktopKey(initialKey) &&
             IconSyncMath.IsValidDesktopKey(_config.Current.BaselineDesktopKey))
         {
             initialKey = _config.Current.BaselineDesktopKey;
         }
+
+        // 崩溃恢复必须在启动 watcher 之前完成，避免恢复过程触发文件监听误判归属。
+        // 传入本次启动将接管的桌面 key，避免把非当前桌面的图标也倒回真实桌面导致跨桌面污染。
+        RecoverFromCrashIfNeeded(initialKey);
+
         _currentKey = initialKey;
         var isFirstEverRun = string.IsNullOrEmpty(_config.Current.BaselineDesktopKey)
                              && _config.Current.DesktopIconSets.Count == 0;
@@ -156,7 +158,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
     // ---------------------------------------------------------------- 崩溃恢复
 
-    private void RecoverFromCrashIfNeeded()
+    private void RecoverFromCrashIfNeeded(string activeKey)
     {
         var last = _journal.Read();
         if (last is null)
@@ -165,16 +167,51 @@ public sealed class DesktopIconSyncService : IDisposable
         }
 
         var (currentKey, targetKey, phase, _) = last.Value;
-        AppLogger.Info($"检测到上次异常退出：phase={phase} current={IconSyncMath.ShortKey(currentKey)}");
+        AppLogger.Info($"检测到上次异常退出：phase={phase} current={IconSyncMath.ShortKey(currentKey)} target={IconSyncMath.ShortKey(targetKey)}");
 
-        var keys = new[] { currentKey, targetKey }
-            .Where(k => !string.IsNullOrEmpty(k))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-        foreach (var key in keys)
+        if (IconSyncMath.IsValidDesktopKey(activeKey))
         {
-            var userNames = _config.Current.DesktopIconSets.GetValueOrDefault(key, new List<string>());
-            var publicNames = _config.Current.PublicDesktopIconSets.GetValueOrDefault(key, new List<string>());
-            _mover.RestoreIconsToDesktop(key, userNames, publicNames);
+            // 若重启时所在桌面与崩溃前不同（例如在桌面 2 崩溃、重启后落在桌面 1），
+            // 先把崩溃前桌面的独占残留图标归位到各自存储目录，再只恢复当前桌面，防止 AdoptNewDesktopFiles 跨桌面污染。
+            var activeUser = new HashSet<string>(_config.Current.DesktopIconSets.GetValueOrDefault(activeKey, new List<string>()), StringComparer.OrdinalIgnoreCase);
+            var activePublic = new HashSet<string>(_config.Current.PublicDesktopIconSets.GetValueOrDefault(activeKey, new List<string>()), StringComparer.OrdinalIgnoreCase);
+
+            var staleKeys = new[] { currentKey, targetKey }
+                .Where(k => IconSyncMath.IsValidDesktopKey(k) && !string.Equals(k, activeKey, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (var staleKey in staleKeys)
+            {
+                var staleIcons = new List<(string Name, DesktopSource Source)>();
+                foreach (var n in _config.Current.DesktopIconSets.GetValueOrDefault(staleKey, new List<string>()))
+                {
+                    if (!activeUser.Contains(n)) staleIcons.Add((n, DesktopSource.User));
+                }
+                foreach (var n in _config.Current.PublicDesktopIconSets.GetValueOrDefault(staleKey, new List<string>()))
+                {
+                    if (!activePublic.Contains(n)) staleIcons.Add((n, DesktopSource.Public));
+                }
+                if (staleIcons.Count > 0)
+                {
+                    _mover.MoveOut(staleKey, staleIcons, _ => { });
+                }
+            }
+
+            var userNames = _config.Current.DesktopIconSets.GetValueOrDefault(activeKey, new List<string>());
+            var publicNames = _config.Current.PublicDesktopIconSets.GetValueOrDefault(activeKey, new List<string>());
+            _mover.RestoreIconsToDesktop(activeKey, userNames, publicNames);
+        }
+        else
+        {
+            // 当前桌面 key 未知时，仅恢复崩溃瞬间真正活跃的那一个桌面（绝不把两个桌面一起倒到真实桌面）
+            var fallbackKey = phase == SessionJournal.Phase.SwitchingIn && IconSyncMath.IsValidDesktopKey(targetKey)
+                ? targetKey
+                : currentKey;
+            if (IconSyncMath.IsValidDesktopKey(fallbackKey))
+            {
+                var userNames = _config.Current.DesktopIconSets.GetValueOrDefault(fallbackKey, new List<string>());
+                var publicNames = _config.Current.PublicDesktopIconSets.GetValueOrDefault(fallbackKey, new List<string>());
+                _mover.RestoreIconsToDesktop(fallbackKey, userNames, publicNames);
+            }
         }
         _journal.Clear();
     }
@@ -436,29 +473,34 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         try
         {
+            string desktopKey;
+            var added = false;
+            bool shouldMoveOut;
             lock (_sync)
             {
-                var userNames = SetFor(_currentKey, DesktopSource.User);
-                var publicNames = SetFor(_currentKey, DesktopSource.Public);
+                desktopKey = _currentKey;
+                var userNames = SetFor(desktopKey, DesktopSource.User);
+                var publicNames = SetFor(desktopKey, DesktopSource.Public);
                 var knownUser = new HashSet<string>(userNames, StringComparer.OrdinalIgnoreCase);
                 var knownPublic = new HashSet<string>(publicNames, StringComparer.OrdinalIgnoreCase);
-                var slots = SlotsFor(_currentKey);
-                var positions = PositionsFor(_currentKey);
-                var added = false;
+                var slots = SlotsFor(desktopKey);
+                var positions = PositionsFor(desktopKey);
 
                 added |= AdoptFrom(UserDesktop, knownUser, knownPublic, userNames, slots, positions);
                 added |= AdoptFrom(PublicDesktop, knownPublic, knownUser, publicNames, slots, positions);
 
+                shouldMoveOut = added && !IsVisible;
                 if (added)
                 {
-                    if (!IsVisible)
-                    {
-                        MoveOutCurrent(_currentKey);
-                    }
                     _config.Save();
                 }
-                return added;
             }
+
+            if (shouldMoveOut)
+            {
+                MoveOutCurrent(desktopKey);
+            }
+            return added;
         }
         catch (Exception ex)
         {
@@ -1151,7 +1193,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
     public async Task<bool> AddIconAsync(string sourcePath)
     {
-        if (_disposed || !File.Exists(sourcePath))
+        if (_disposed || !File.Exists(sourcePath) || !IconSyncMath.IsValidDesktopKey(_currentKey))
         {
             return false;
         }
@@ -1244,6 +1286,10 @@ public sealed class DesktopIconSyncService : IDisposable
 
     private void RemoveOne(string displayedName, string batchId)
     {
+        if (!IconSyncMath.IsValidDesktopKey(_currentKey))
+        {
+            return;
+        }
         var isPublic = displayedName.EndsWith(PublicSuffix, StringComparison.Ordinal);
         var name = isPublic ? displayedName[..^PublicSuffix.Length] : displayedName;
         var source = isPublic ? DesktopSource.Public : DesktopSource.User;
@@ -1502,7 +1548,7 @@ public sealed class DesktopIconSyncService : IDisposable
         CancellationToken ct;
         lock (_sync)
         {
-            if (_disposed)
+            if (_disposed || !IconSyncMath.IsValidDesktopKey(_currentKey))
             {
                 return;
             }
@@ -1533,6 +1579,9 @@ public sealed class DesktopIconSyncService : IDisposable
                 var (x, y) = IconLayoutMath.GridFor(i);
                 positions[all[i].Name] = new IconPosition { X = x, Y = y };
             }
+            // 重排后清除待补抓标记并刷新冷却期，防止定时器在 300ms 延迟期间用旧坐标覆盖新顺序
+            _pendingPositionSaveKeys.Remove(desktopKey);
+            _lastSwitchAt = DateTime.UtcNow;
             _config.Save();
 
             // 只取消、不释放旧 CTS：上一轮排版任务可能仍停在 Task.Delay(300, ct) 上，
@@ -1588,7 +1637,7 @@ public sealed class DesktopIconSyncService : IDisposable
         string desktopKey;
         lock (_sync)
         {
-            if (visible == IsVisible)
+            if (visible == IsVisible || !IconSyncMath.IsValidDesktopKey(_currentKey))
             {
                 return;
             }
@@ -1673,7 +1722,8 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             // 仅当当前 key 有效时才需要"先搬出再还原"：当前 key 无效说明本次运行从未纳管过桌面，
             // 桌面文件仍在原位，此时 SavePositions 只会往配置里写 unknown 空条目，故整段跳过。
-            if (baseline != _currentKey && IconSyncMath.IsValidDesktopKey(_currentKey))
+            if (!string.Equals(baseline, _currentKey, StringComparison.OrdinalIgnoreCase) &&
+                IconSyncMath.IsValidDesktopKey(_currentKey))
             {
                 SavePositions(_currentKey);
                 MoveOutCurrent(_currentKey);
@@ -1681,8 +1731,11 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             _mover.EnsureFolder(baseline, DesktopSource.User);
             _mover.EnsureFolder(baseline, DesktopSource.Public);
-            SetFor(baseline, DesktopSource.User);
-            SetFor(baseline, DesktopSource.Public);
+            lock (_sync)
+            {
+                SetFor(baseline, DesktopSource.User);
+                SetFor(baseline, DesktopSource.Public);
+            }
             MoveInTarget(baseline);
             DesktopIconLayout.Refresh();
         }

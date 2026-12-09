@@ -44,8 +44,12 @@ public sealed class AppHost
         }
         AppLogger.Info("程序启动");
 
-        // 迁移旧版 Run 项自启到计划任务（避免开机被 UAC 拦截导致“开了却没自启”）
-        AutostartService.MigrateLegacyRunEntry();
+        // 迁移旧版 Run 项自启，并在后台异步修复旧版计划任务（电池限制/72h中止/旧路径漂移）
+        _ = Task.Run(() =>
+        {
+            AutostartService.MigrateLegacyRunEntry();
+            AutostartService.SyncExistingTaskOnStartup();
+        });
 
         Icons = new DesktopIconSyncService(Config, Desktops);
 

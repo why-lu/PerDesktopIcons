@@ -45,7 +45,14 @@ public sealed class DesktopService : IDisposable
             _manager = null;
         }
 
-        VirtualDesktop.CurrentChanged += OnCurrentChanged;
+        try
+        {
+            VirtualDesktop.CurrentChanged += OnCurrentChanged;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"订阅虚拟桌面切换事件失败：{ex.Message}");
+        }
     }
 
     private void OnCurrentChanged(object? sender, VirtualDesktopChangedEventArgs e)
@@ -185,6 +192,13 @@ public sealed class DesktopService : IDisposable
 
     public void Dispose()
     {
-        VirtualDesktop.CurrentChanged -= OnCurrentChanged;
+        try
+        {
+            VirtualDesktop.CurrentChanged -= OnCurrentChanged;
+        }
+        catch
+        {
+            // 忽略 COM 未初始化或退出时的退订异常
+        }
     }
 }
