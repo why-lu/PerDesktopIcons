@@ -313,6 +313,11 @@ public sealed partial class IconLibraryTab : UserControl
 
     private async void RowQuickAddButton_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is Button btn)
+        {
+            btn.IsHitTestVisible = false;
+            MotionHelper.AnimateOpacity(btn, 0f, 0);
+        }
         if (_addingFromLibrary || (sender as FrameworkElement)?.DataContext is not ManagedIconInfo info)
         {
             return;

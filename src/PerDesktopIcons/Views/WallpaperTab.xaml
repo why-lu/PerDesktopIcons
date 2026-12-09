@@ -319,10 +319,10 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
-                            <Button x:Name="BingRefreshButton" Grid.Column="0" Style="{StaticResource AccentButtonStyle}"
+                            <Button x:Name="BingRefreshButton" Grid.Column="0" Style="{StaticResource PrimaryCtaButtonStyle}"
                                     Click="BingRefreshButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE896;" FontSize="13" />
+                                    <FontIcon Glyph="&#xE896;" FontSize="12" />
                                     <TextBlock Text="拉取最新壁纸" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>

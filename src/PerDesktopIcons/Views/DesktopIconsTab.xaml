@@ -50,7 +50,7 @@
             </Grid>
         </DataTemplate>
 
-        <!-- 网格模式卡片模板：44x44 图标槽 + 清爽名称 + 轻量来源 + 右上悬停删除按钮 -->
+        <!-- 网格模式卡片模板：44x44 图标槽 + 清爽名称 + 轻量来源 + 左上悬停删除按钮（避开右上角多选框） -->
         <DataTemplate x:Key="DesktopIconGridTemplate" x:DataType="models:ManagedIconInfo">
             <Border Width="122" Height="112" CornerRadius="8"
                     Background="{ThemeResource GeekSubtleSurfaceBrush}"
@@ -73,8 +73,8 @@
                     </Border>
 
                     <Button x:Name="RowDeleteButton" Grid.Row="0"
-                            HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Margin="0,-4,-2,0"
+                            HorizontalAlignment="Left" VerticalAlignment="Top"
+                            Margin="-2,-4,0,0"
                             Style="{StaticResource SubtleIconButtonStyle}"
                             Background="{ThemeResource GeekDangerSubtleBrush}"
                             Opacity="0" IsHitTestVisible="False"
@@ -89,9 +89,12 @@
                                TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"
                                TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
 
-                    <TextBlock Grid.Row="2" Text="{x:Bind ShortOriginLabel, Mode=OneWay}"
-                               Style="{StaticResource SmallBadgeTextStyle}"
-                               HorizontalAlignment="Center" />
+                    <Border Grid.Row="2" Visibility="{x:Bind IsPublic, Mode=OneWay}"
+                            Background="{ThemeResource GeekAccentSubtleBrush}"
+                            CornerRadius="4" Padding="6,1" HorizontalAlignment="Center">
+                        <TextBlock Text="公共" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </Border>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -116,14 +119,16 @@
                 <TextBlock Text="桌面管理" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
                 <TextBlock x:Name="SyncStatusText" Text="" Visibility="Collapsed"
                            FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                           MaxWidth="180" TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" />
             </StackPanel>
 
+            <AutoSuggestBox x:Name="IconSearchBox" Grid.Column="1"
+                            MinWidth="128" MaxWidth="220" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            PlaceholderText="搜索当前桌面图标…" QueryIcon="Find"
+                            TextChanged="IconSearchBox_TextChanged" />
+
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <AutoSuggestBox x:Name="IconSearchBox"
-                                Width="216" VerticalAlignment="Center"
-                                PlaceholderText="搜索当前桌面图标…" QueryIcon="Find"
-                                TextChanged="IconSearchBox_TextChanged" />
 
                 <!-- 幽灵化统一工具胶囊（列表 / 网格 / 多选 | 撤销 / 刷新） -->
                 <Border Background="{ThemeResource GeekSubtleSurfaceBrush}"

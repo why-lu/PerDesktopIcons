@@ -221,7 +221,11 @@ public static class MotionHelper
         visual.StartAnimation("Scale", scaleAnim);
 
         batch.End();
-        batch.Completed += (_, _) => onCompleted();
+        batch.Completed += (_, _) =>
+        {
+            batch.Dispose();
+            onCompleted();
+        };
     }
 
     /// <summary>缩放微交互（用于壁纸缩略图内图悬停放大或按钮按压反馈）。</summary>

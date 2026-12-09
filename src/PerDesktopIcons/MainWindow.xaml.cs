@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private bool _navInitialized;
     private string _activeNavTag = "desktop";
     private bool _closed;
+    private bool _undoing;
 
     public MainWindow()
     {
@@ -439,6 +440,11 @@ public sealed partial class MainWindow : Window
 
     private async Task UndoRemoveAsync()
     {
+        if (_closed || _undoing)
+        {
+            return;
+        }
+        _undoing = true;
         try
         {
             var ok = await _host.UndoRemoveAsync();
@@ -457,6 +463,10 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             AppLogger.Error($"撤销删除异常：{ex.Message}");
+        }
+        finally
+        {
+            _undoing = false;
         }
     }
 

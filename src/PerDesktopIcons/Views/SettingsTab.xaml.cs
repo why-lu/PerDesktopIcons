@@ -135,19 +135,35 @@ public sealed partial class SettingsTab : UserControl
         AutoStartToggle.IsEnabled = false;
         AutoStartCaptionText.Text = "正在查询计划任务自启状态…";
 
-        var enabled = await Task.Run(AutostartService.IsEnabled);
-        if (_closed || version != _autostartQueryVersion)
+        try
         {
-            return;
+            var enabled = await Task.Run(AutostartService.IsEnabled);
+            if (_closed || version != _autostartQueryVersion)
+            {
+                return;
+            }
+            _loading = true;
+            AutoStartToggle.IsOn = enabled;
+            _loading = false;
+            AutoStartCaptionText.Text = "登录后静默驻留系统托盘，自动接管分桌面图标与壁纸";
         }
-        _loading = true;
-        AutoStartToggle.IsOn = enabled;
-        _loading = false;
-
-        AutoStartLoadingRing.IsActive = false;
-        AutoStartLoadingRing.Visibility = Visibility.Collapsed;
-        AutoStartToggle.IsEnabled = true;
-        AutoStartCaptionText.Text = "登录后静默驻留系统托盘，自动接管分桌面图标与壁纸";
+        catch (Exception ex)
+        {
+            AppLogger.Info($"查询开机自启状态失败：{ex.Message}");
+            if (!_closed && version == _autostartQueryVersion)
+            {
+                AutoStartCaptionText.Text = "查询计划任务状态失败，可手动切换重试";
+            }
+        }
+        finally
+        {
+            if (!_closed && version == _autostartQueryVersion)
+            {
+                AutoStartLoadingRing.IsActive = false;
+                AutoStartLoadingRing.Visibility = Visibility.Collapsed;
+                AutoStartToggle.IsEnabled = true;
+            }
+        }
     }
 
     public void ApplyUpdateState(
