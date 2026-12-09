@@ -3,63 +3,277 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <!-- Win11 Fluent 卡片容器 -->
+    <ResourceDictionary.ThemeDictionaries>
+        <!-- 深色主题（WinUI 3 默认键为 Default）：Mica Alt 冷灰分层 + 电光青蓝 Geek Cyan -->
+        <ResourceDictionary x:Key="Default">
+            <Color x:Key="SystemAccentColor">#22D3EE</Color>
+            <Color x:Key="GeekAccentColor">#22D3EE</Color>
+            <Color x:Key="GeekAccentHoverColor">#38BDF8</Color>
+            <Color x:Key="GeekAccentPressedColor">#06B6D4</Color>
+
+            <SolidColorBrush x:Key="GeekAccentBrush" Color="#22D3EE" />
+            <SolidColorBrush x:Key="GeekAccentHoverBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="GeekAccentPressedBrush" Color="#06B6D4" />
+            <SolidColorBrush x:Key="GeekAccentSubtleBrush" Color="#1F22D3EE" />
+            <SolidColorBrush x:Key="GeekAccentBorderBrush" Color="#7322D3EE" />
+            <SolidColorBrush x:Key="GeekOnAccentTextBrush" Color="#042029" />
+
+            <SolidColorBrush x:Key="GeekCardBackgroundBrush" Color="#BA212731" />
+            <SolidColorBrush x:Key="GeekCardHoverBackgroundBrush" Color="#D428303D" />
+            <SolidColorBrush x:Key="GeekSubtleSurfaceBrush" Color="#88262D39" />
+            <SolidColorBrush x:Key="GeekCardRimBrush" Color="#1AFFFFFF" />
+            <SolidColorBrush x:Key="GeekDividerBrush" Color="#14FFFFFF" />
+
+            <AcrylicBrush x:Key="GeekTransientAcrylicBrush"
+                          TintColor="#141922"
+                          TintOpacity="0.82"
+                          TintLuminosityOpacity="0.88"
+                          FallbackColor="#E61A202B" />
+
+            <SolidColorBrush x:Key="GeekSuccessDotBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="GeekSuccessSubtleBrush" Color="#2434D399" />
+            <SolidColorBrush x:Key="GeekDangerBrush" Color="#FB7185" />
+            <SolidColorBrush x:Key="GeekDangerSubtleBrush" Color="#29FB7185" />
+            <SolidColorBrush x:Key="GeekWarningBrush" Color="#FBBF24" />
+
+            <!-- 覆盖 WinUI 3 原生控件主强调色 -->
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#22D3EE" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#06B6D4" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#22D3EE" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#67E8F9" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#042029" />
+
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="#22D3EE" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#38BDF8" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#06B6D4" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="#042029" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#042029" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#042029" />
+
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#22D3EE" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#38BDF8" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#06B6D4" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#042029" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#042029" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#042029" />
+
+            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#22D3EE" />
+            <SolidColorBrush x:Key="ProgressBarForeground" Color="#22D3EE" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#22D3EE" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#38BDF8" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#06B6D4" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#042029" />
+            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#22D3EE" />
+        </ResourceDictionary>
+
+        <!-- 浅色主题：清爽冷白分层 + 深青蓝 #0284C7（保证 >= 4.5:1 对比度） -->
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="SystemAccentColor">#0284C7</Color>
+            <Color x:Key="GeekAccentColor">#0284C7</Color>
+            <Color x:Key="GeekAccentHoverColor">#0369A1</Color>
+            <Color x:Key="GeekAccentPressedColor">#075985</Color>
+
+            <SolidColorBrush x:Key="GeekAccentBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="GeekAccentHoverBrush" Color="#0369A1" />
+            <SolidColorBrush x:Key="GeekAccentPressedBrush" Color="#075985" />
+            <SolidColorBrush x:Key="GeekAccentSubtleBrush" Color="#140284C7" />
+            <SolidColorBrush x:Key="GeekAccentBorderBrush" Color="#590284C7" />
+            <SolidColorBrush x:Key="GeekOnAccentTextBrush" Color="#FFFFFF" />
+
+            <SolidColorBrush x:Key="GeekCardBackgroundBrush" Color="#DBFFFFFF" />
+            <SolidColorBrush x:Key="GeekCardHoverBackgroundBrush" Color="#F2FFFFFF" />
+            <SolidColorBrush x:Key="GeekSubtleSurfaceBrush" Color="#B8EFF4F8" />
+            <SolidColorBrush x:Key="GeekCardRimBrush" Color="#160F172A" />
+            <SolidColorBrush x:Key="GeekDividerBrush" Color="#100F172A" />
+
+            <AcrylicBrush x:Key="GeekTransientAcrylicBrush"
+                          TintColor="#F8FAFC"
+                          TintOpacity="0.84"
+                          TintLuminosityOpacity="0.90"
+                          FallbackColor="#F2FFFFFF" />
+
+            <SolidColorBrush x:Key="GeekSuccessDotBrush" Color="#059669" />
+            <SolidColorBrush x:Key="GeekSuccessSubtleBrush" Color="#1A059669" />
+            <SolidColorBrush x:Key="GeekDangerBrush" Color="#DC2626" />
+            <SolidColorBrush x:Key="GeekDangerSubtleBrush" Color="#1ADC2626" />
+            <SolidColorBrush x:Key="GeekWarningBrush" Color="#D97706" />
+
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#0369A1" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#075985" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#0369A1" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#075985" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#FFFFFF" />
+
+            <SolidColorBrush x:Key="AccentButtonBackground" Color="#0284C7" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#0369A1" />
+            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#075985" />
+            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#0284C7" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#0369A1" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#075985" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF" />
+
+            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#0284C7" />
+            <SolidColorBrush x:Key="ProgressBarForeground" Color="#0284C7" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#0284C7" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#0369A1" />
+            <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#075985" />
+            <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#0284C7" />
+        </ResourceDictionary>
+
+        <!-- 高对比辅助功能兜底：尊重系统高亮与前景色 -->
+        <ResourceDictionary x:Key="HighContrast">
+            <SolidColorBrush x:Key="GeekAccentBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekAccentHoverBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekAccentPressedBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekAccentSubtleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekAccentBorderBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekOnAccentTextBrush" Color="{ThemeResource SystemColorHighlightTextColor}" />
+
+            <SolidColorBrush x:Key="GeekCardBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekCardHoverBackgroundBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekSubtleSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekCardRimBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="GeekDividerBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="GeekTransientAcrylicBrush" Color="{ThemeResource SystemColorWindowColor}" />
+
+            <SolidColorBrush x:Key="GeekSuccessDotBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekSuccessSubtleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekDangerBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+            <SolidColorBrush x:Key="GeekDangerSubtleBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="GeekWarningBrush" Color="{ThemeResource SystemColorHighlightColor}" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- 3 档圆角锁定（Shape Lock）：控件 4px / 卡片与浮层 8px / 胶囊另设半高 -->
+    <CornerRadius x:Key="ControlCornerRadius">4</CornerRadius>
+    <CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius>
+
+    <!-- Win11 磨砂极客分层卡片容器（统一 8px 圆角 + 1px 微高光描边） -->
     <Style x:Key="FluentCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="Background" Value="{ThemeResource GeekCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="16" />
     </Style>
 
     <Style x:Key="FluentCompactCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="Background" Value="{ThemeResource GeekCardBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="14,10" />
     </Style>
 
     <Style x:Key="FluentSubtleCardStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource LayerFillColorDefaultBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="Background" Value="{ThemeResource GeekSubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="12,8" />
     </Style>
 
-    <!-- 胶囊徽章容器 -->
+    <!-- 胶囊徽章容器（半高圆角） -->
     <Style x:Key="TagPillBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="9,2" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="AccentTagPillBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="Background" Value="{ThemeResource GeekAccentBrush}" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="9,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="AccentSubtlePillBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource GeekAccentSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekAccentBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="9,2" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="DangerTagPillBorderStyle" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}" />
-        <Setter Property="CornerRadius" Value="4" />
-        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="Background" Value="{ThemeResource GeekDangerSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekDangerBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="12" />
+        <Setter Property="Padding" Value="9,2" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- 键帽样式（快捷键展示） -->
+    <!-- 键帽样式（4px 控件圆角） -->
     <Style x:Key="KeycapBorderStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource ControlFillColorSecondaryBrush}" />
-        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Padding" Value="8,3" />
         <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- 图标微容器（4px 控件圆角） -->
+    <Style x:Key="IconWellBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+    </Style>
+
+    <!-- 紧凑图标按钮（行内悬停动作 / 工具栏图标按钮，4px 圆角） -->
+    <Style x:Key="SubtleIconButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="MinWidth" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+    </Style>
+
+    <!-- 分段切换按钮（视图切换 / 主题切换，4px 圆角） -->
+    <Style x:Key="SegmentedToggleButtonStyle" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="MinWidth" Value="30" />
+        <Setter Property="MinHeight" Value="28" />
+    </Style>
+
+    <!-- 筛选胶囊 ToggleButton -->
+    <Style x:Key="FilterChipToggleStyle" TargetType="ToggleButton">
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <!-- 标题栏交互胶囊按钮 -->
+    <Style x:Key="TitleBarPillButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource GeekSubtleSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource GeekCardRimBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="Padding" Value="11,4" />
+        <Setter Property="MinHeight" Value="28" />
     </Style>
 
     <!-- 排版体系 -->

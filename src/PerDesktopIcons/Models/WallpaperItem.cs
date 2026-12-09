@@ -4,10 +4,11 @@ using Microsoft.UI.Xaml.Media;
 
 namespace PerDesktopIcons.Models;
 
-/// <summary>系统壁纸项：文件路径 + 异步加载的缩略图预览。</summary>
+/// <summary>系统壁纸项：文件路径 + 异步加载的缩略图预览 + 当前桌面生效标记。</summary>
 public sealed class WallpaperItem : INotifyPropertyChanged
 {
     private ImageSource? _preview;
+    private bool _isApplied;
 
     public string Path { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
@@ -23,6 +24,20 @@ public sealed class WallpaperItem : INotifyPropertyChanged
             if (!ReferenceEquals(_preview, value))
             {
                 _preview = value;
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>该壁纸是否为当前桌面正在生效的壁纸（用于在壁纸墙上显示已生效角标）。</summary>
+    public bool IsApplied
+    {
+        get => _isApplied;
+        set
+        {
+            if (_isApplied != value)
+            {
+                _isApplied = value;
                 OnPropertyChanged();
             }
         }

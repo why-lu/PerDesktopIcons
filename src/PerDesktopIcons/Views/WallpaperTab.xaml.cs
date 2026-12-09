@@ -1,12 +1,15 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
 using PerDesktopIcons.Services;
+using Windows.Foundation;
 
 namespace PerDesktopIcons.Views;
 
-/// <summary>桌面壁纸页：顶部 16:9 多源英雄预览卡 + 四源 SelectorBar 与统一圆角缩略图网格。</summary>
+/// <summary>桌面壁纸页：顶部 16:9 沉浸式英雄预览卡 + 四源 SelectorBar 淡入切换 + 带悬停放大与生效角标的响应壁纸墙。</summary>
 public sealed partial class WallpaperTab : UserControl
 {
     private readonly AppHost _host = App.Host;
@@ -14,11 +17,12 @@ public sealed partial class WallpaperTab : UserControl
     private bool _bingCacheLoaded;
     private string _currentKey = string.Empty;
     private string _desktopDisplayName = "当前桌面";
+    private List<WallpaperItem> _systemItems = new();
     private List<WallpaperItem> _weItems = new();
     private List<WallpaperItem> _livelyItems = new();
+    private List<WallpaperItem> _bingItems = new();
     private ActiveWallpaperHero _currentHero = new(WallpaperHeroSource.None, "系统默认", "未设置独立壁纸", string.Empty, string.Empty);
 
-    // 独立并发事件抑制与版本号，彻底消除多异步任务间的 _loading 互相覆盖和过期缩略图回写
     private bool _suppressStaticToggle;
     private bool _suppressWeToggle;
     private bool _suppressLivelyToggle;
@@ -85,10 +89,81 @@ public sealed partial class WallpaperTab : UserControl
         LivelyPanel.Visibility = ReferenceEquals(selected, LivelySourceItem) ? Visibility.Visible : Visibility.Collapsed;
         BingPanel.Visibility = ReferenceEquals(selected, BingSourceItem) ? Visibility.Visible : Visibility.Collapsed;
 
+        UIElement activePanel = ReferenceEquals(selected, WeSourceItem) ? WePanel
+            : ReferenceEquals(selected, LivelySourceItem) ? LivelyPanel
+            : ReferenceEquals(selected, BingSourceItem) ? BingPanel
+            : SystemPanel;
+        MotionHelper.AnimateFadeIn(activePanel, MotionHelper.MicroMs);
+
         if (ReferenceEquals(selected, BingSourceItem) && !_bingCacheLoaded)
         {
             _bingCacheLoaded = true;
             _ = LoadBingCachedAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- 壁纸卡片微交互
+
+    private void TileClipHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (sender is FrameworkElement fe)
+        {
+            fe.Clip = new RectangleGeometry
+            {
+                Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
+            };
+        }
+    }
+
+    private void TileZoomTarget_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe)
+        {
+            MotionHelper.BindCenterPoint(fe);
+        }
+    }
+
+    private void WallpaperTile_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is DependencyObject root && FindNamedDescendant<FrameworkElement>(root, "TileZoomTarget") is FrameworkElement target)
+        {
+            MotionHelper.AnimateScale(target, 1.035f, MotionHelper.HoverZoomMs);
+        }
+    }
+
+    private void WallpaperTile_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is DependencyObject root && FindNamedDescendant<FrameworkElement>(root, "TileZoomTarget") is FrameworkElement target)
+        {
+            MotionHelper.AnimateScale(target, 1.0f, MotionHelper.HoverZoomMs);
+        }
+    }
+
+    private static T? FindNamedDescendant<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && match.Name == name)
+            {
+                return match;
+            }
+            var nested = FindNamedDescendant<T>(child, name);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+        return null;
+    }
+
+    private static void MarkAppliedItems(IEnumerable<WallpaperItem> items, string? activePath)
+    {
+        foreach (var item in items)
+        {
+            item.IsApplied = !string.IsNullOrEmpty(activePath) &&
+                             string.Equals(item.Path, activePath, StringComparison.OrdinalIgnoreCase);
         }
     }
 
@@ -140,11 +215,13 @@ public sealed partial class WallpaperTab : UserControl
         {
             HeroPreviewBrush.ImageSource = null;
             HeroPreviewRect.Visibility = Visibility.Collapsed;
+            HeroBackdropBrush.ImageSource = null;
+            HeroBackdropRect.Visibility = Visibility.Collapsed;
             HeroPlaceholder.Visibility = Visibility.Visible;
             return;
         }
 
-        var thumb = await WallpaperService.GetThumbnailAsync(hero.PreviewPath, 416, 234);
+        var thumb = await WallpaperService.GetThumbnailAsync(hero.PreviewPath, 432, 243);
         if (_closed || version != _heroVersion)
         {
             return;
@@ -154,12 +231,17 @@ public sealed partial class WallpaperTab : UserControl
         {
             HeroPreviewBrush.ImageSource = thumb;
             HeroPreviewRect.Visibility = Visibility.Visible;
+            HeroBackdropBrush.ImageSource = thumb;
+            HeroBackdropRect.Visibility = Visibility.Visible;
             HeroPlaceholder.Visibility = Visibility.Collapsed;
+            MotionHelper.AnimateFadeIn(HeroPreviewRect, MotionHelper.PanelMs);
         }
         else
         {
             HeroPreviewBrush.ImageSource = null;
             HeroPreviewRect.Visibility = Visibility.Collapsed;
+            HeroBackdropBrush.ImageSource = null;
+            HeroBackdropRect.Visibility = Visibility.Collapsed;
             HeroPlaceholder.Visibility = Visibility.Visible;
         }
     }
@@ -210,7 +292,8 @@ public sealed partial class WallpaperTab : UserControl
                 _suppressWeSelection = true;
                 WeWallpaperGrid.SelectedItem = null;
                 _suppressWeSelection = false;
-                StatusMessage?.Invoke("已清除当前桌面的 Wallpaper Engine 壁纸");
+                MarkAppliedItems(_weItems, null);
+                StatusMessage?.Invoke("已清除当前桌面 WE 壁纸");
                 break;
 
             case WallpaperHeroSource.LivelyWallpaper:
@@ -218,7 +301,8 @@ public sealed partial class WallpaperTab : UserControl
                 _suppressLivelySelection = true;
                 LivelyWallpaperGrid.SelectedItem = null;
                 _suppressLivelySelection = false;
-                StatusMessage?.Invoke("已清除当前桌面的 Lively 壁纸");
+                MarkAppliedItems(_livelyItems, null);
+                StatusMessage?.Invoke("已清除当前桌面 Lively 壁纸");
                 break;
 
             case WallpaperHeroSource.StaticImage:
@@ -232,12 +316,7 @@ public sealed partial class WallpaperTab : UserControl
                         WallpaperService.Set(original);
                     }
                 }
-                _suppressSystemSelection = true;
-                SystemWallpaperGrid.SelectedItem = null;
-                _suppressSystemSelection = false;
-                _suppressBingSelection = true;
-                BingWallpaperGrid.SelectedItem = null;
-                _suppressBingSelection = false;
+                SyncStaticGridSelections(null);
                 StatusMessage?.Invoke("已清除当前桌面壁纸");
                 break;
 
@@ -253,7 +332,6 @@ public sealed partial class WallpaperTab : UserControl
         var wasEnabled = _host.Config.Current.EnableDesktopWallpaper;
         if (!wasEnabled)
         {
-            // 先开启开关再调用 SetWallpaper，确保当前桌面立即应用所选壁纸而非仅写配置。
             _host.Config.Current.EnableDesktopWallpaper = true;
         }
         if (_host.Icons?.SetWallpaper(key, path) == true)
@@ -274,21 +352,22 @@ public sealed partial class WallpaperTab : UserControl
         }
     }
 
-    /// <summary>同步系统壁纸与 Bing 网格的选中项，防止跨网格选择后无法重新点选原项。</summary>
+    /// <summary>同步系统壁纸与 Bing 网格的选中项和生效角标。</summary>
     private void SyncStaticGridSelections(string? path)
     {
+        MarkAppliedItems(_systemItems, path);
+        MarkAppliedItems(_bingItems, path);
+
         _suppressSystemSelection = true;
         SystemWallpaperGrid.SelectedItem = string.IsNullOrEmpty(path)
             ? null
-            : (SystemWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
-                ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+            : _systemItems.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
         _suppressSystemSelection = false;
 
         _suppressBingSelection = true;
         BingWallpaperGrid.SelectedItem = string.IsNullOrEmpty(path)
             ? null
-            : (BingWallpaperGrid.ItemsSource as IEnumerable<WallpaperItem>)
-                ?.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
+            : _bingItems.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
         _suppressBingSelection = false;
     }
 
@@ -303,6 +382,12 @@ public sealed partial class WallpaperTab : UserControl
     private async Task LoadSystemWallpapersAsync(string currentKey)
     {
         var version = Interlocked.Increment(ref _systemVersion);
+        if (_systemItems.Count == 0)
+        {
+            SystemLoadingPanel.Visibility = Visibility.Visible;
+            SystemEmptyPanel.Visibility = Visibility.Collapsed;
+        }
+
         try
         {
             var items = await Task.Run(() => WallpaperService.GetSystemWallpapers()
@@ -314,15 +399,22 @@ public sealed partial class WallpaperTab : UserControl
                 .ToList());
             if (_closed || version != _systemVersion) return;
 
+            SystemLoadingPanel.Visibility = Visibility.Collapsed;
+            _systemItems = items;
+
+            var current = _host.Icons?.GetWallpaper(currentKey);
+            MarkAppliedItems(_systemItems, current);
+
             _suppressSystemSelection = true;
             SystemWallpaperGrid.ItemsSource = items;
-            var current = _host.Icons?.GetWallpaper(currentKey);
-            if (!string.IsNullOrEmpty(current))
-            {
-                SystemWallpaperGrid.SelectedItem = items.FirstOrDefault(
-                    w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
-            }
+            SystemWallpaperGrid.SelectedItem = string.IsNullOrEmpty(current)
+                ? null
+                : items.FirstOrDefault(w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
             _suppressSystemSelection = false;
+
+            var hasItems = items.Count > 0;
+            SystemWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            SystemEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
 
             foreach (var item in items)
             {
@@ -335,6 +427,11 @@ public sealed partial class WallpaperTab : UserControl
         catch (Exception ex)
         {
             AppLogger.Info($"加载系统壁纸列表失败：{ex.Message}");
+            if (!_closed && version == _systemVersion)
+            {
+                SystemLoadingPanel.Visibility = Visibility.Collapsed;
+                SystemEmptyPanel.Visibility = _systemItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
     }
 
@@ -343,6 +440,13 @@ public sealed partial class WallpaperTab : UserControl
     private async Task LoadWeStatusAsync(string currentKey)
     {
         var version = Interlocked.Increment(ref _weVersion);
+        if (_weItems.Count == 0)
+        {
+            WeLoadingPanel.Visibility = Visibility.Visible;
+            WeEmptyPanel.Visibility = Visibility.Collapsed;
+            WeWallpaperGrid.Visibility = Visibility.Collapsed;
+        }
+
         try
         {
             var (installed, items) = await Task.Run(() =>
@@ -353,6 +457,8 @@ public sealed partial class WallpaperTab : UserControl
             });
             if (_closed || version != _weVersion) return;
 
+            WeLoadingPanel.Visibility = Visibility.Collapsed;
+
             if (installed is null)
             {
                 _weItems = new List<WallpaperItem>();
@@ -360,6 +466,8 @@ public sealed partial class WallpaperTab : UserControl
                 WeSyncToggle.IsEnabled = false;
                 WeClearButton.IsEnabled = false;
                 WeWallpaperGrid.Visibility = Visibility.Collapsed;
+                WeEmptyTitle.Text = "未检测到 Wallpaper Engine";
+                WeEmptySubtitle.Text = "安装 Steam 版 Wallpaper Engine（AppID 431960）后可自动扫描并按桌面同步动态壁纸";
                 WeEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
@@ -373,6 +481,9 @@ public sealed partial class WallpaperTab : UserControl
             _suppressWeToggle = false;
 
             _weItems = items;
+            var selected = _host.Icons?.GetWeWallpaper(currentKey);
+            MarkAppliedItems(_weItems, selected);
+
             _suppressWeSelection = true;
             WeWallpaperGrid.ItemsSource = items;
 
@@ -381,16 +492,13 @@ public sealed partial class WallpaperTab : UserControl
             WeEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
             if (!hasItems)
             {
-                WeEmptyTitle.Text = "未扫描到 Wallpaper Engine 壁纸";
-                WeEmptySubtitle.Text = "请确认已在 Steam 创意工坊订阅或下载壁纸";
+                WeEmptyTitle.Text = "已安装但未扫描到壁纸";
+                WeEmptySubtitle.Text = "请确认已在 Steam 创意工坊订阅或下载壁纸后刷新";
             }
 
-            var selected = _host.Icons?.GetWeWallpaper(currentKey);
-            if (!string.IsNullOrEmpty(selected))
-            {
-                WeWallpaperGrid.SelectedItem = items.FirstOrDefault(d =>
-                    string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
-            }
+            WeWallpaperGrid.SelectedItem = string.IsNullOrEmpty(selected)
+                ? null
+                : items.FirstOrDefault(d => string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
             _suppressWeSelection = false;
 
             _ = RefreshHeroAsync();
@@ -407,6 +515,10 @@ public sealed partial class WallpaperTab : UserControl
         catch (Exception ex)
         {
             AppLogger.Info($"加载 Wallpaper Engine 状态失败：{ex.Message}");
+            if (!_closed && version == _weVersion)
+            {
+                WeLoadingPanel.Visibility = Visibility.Collapsed;
+            }
         }
     }
 
@@ -433,11 +545,11 @@ public sealed partial class WallpaperTab : UserControl
         var wasEnabled = _host.Config.Current.EnableWallpaperEngineSync;
         if (!wasEnabled)
         {
-            // 先开启同步开关再调用 SetWeWallpaper，确保立即触发 WE 切壁纸。
             _host.Config.Current.EnableWallpaperEngineSync = true;
         }
         if (_host.Icons?.SetWeWallpaper(key, item.Path) == true)
         {
+            MarkAppliedItems(_weItems, item.Path);
             if (!wasEnabled)
             {
                 _suppressWeToggle = true;
@@ -460,8 +572,9 @@ public sealed partial class WallpaperTab : UserControl
         _suppressWeSelection = true;
         WeWallpaperGrid.SelectedItem = null;
         _suppressWeSelection = false;
+        MarkAppliedItems(_weItems, null);
         _ = RefreshHeroAsync();
-        StatusMessage?.Invoke("已清除当前桌面的 Wallpaper Engine 壁纸");
+        StatusMessage?.Invoke("已清除当前桌面 WE 壁纸");
     }
 
     // ---------------------------------------------------------------- Lively Wallpaper
@@ -469,6 +582,13 @@ public sealed partial class WallpaperTab : UserControl
     private async Task LoadLivelyStatusAsync(string currentKey)
     {
         var version = Interlocked.Increment(ref _livelyVersion);
+        if (_livelyItems.Count == 0)
+        {
+            LivelyLoadingPanel.Visibility = Visibility.Visible;
+            LivelyEmptyPanel.Visibility = Visibility.Collapsed;
+            LivelyWallpaperGrid.Visibility = Visibility.Collapsed;
+        }
+
         try
         {
             var (installed, items) = await Task.Run(() =>
@@ -479,6 +599,8 @@ public sealed partial class WallpaperTab : UserControl
             });
             if (_closed || version != _livelyVersion) return;
 
+            LivelyLoadingPanel.Visibility = Visibility.Collapsed;
+
             if (installed is null)
             {
                 _livelyItems = new List<WallpaperItem>();
@@ -486,6 +608,8 @@ public sealed partial class WallpaperTab : UserControl
                 LivelySyncToggle.IsEnabled = false;
                 LivelyClearButton.IsEnabled = false;
                 LivelyWallpaperGrid.Visibility = Visibility.Collapsed;
+                LivelyEmptyTitle.Text = "未检测到 Lively Wallpaper";
+                LivelyEmptySubtitle.Text = "安装开源免费的 Lively Wallpaper 后即可按虚拟桌面自动切换动态壁纸";
                 LivelyEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
@@ -499,6 +623,9 @@ public sealed partial class WallpaperTab : UserControl
             _suppressLivelyToggle = false;
 
             _livelyItems = items;
+            var selected = _host.Icons?.GetLivelyWallpaper(currentKey);
+            MarkAppliedItems(_livelyItems, selected);
+
             _suppressLivelySelection = true;
             LivelyWallpaperGrid.ItemsSource = items;
 
@@ -507,16 +634,13 @@ public sealed partial class WallpaperTab : UserControl
             LivelyEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
             if (!hasItems)
             {
-                LivelyEmptyTitle.Text = "未扫描到 Lively 壁纸";
-                LivelyEmptySubtitle.Text = "请在 Lively Wallpaper 中添加壁纸后再刷新";
+                LivelyEmptyTitle.Text = "已安装但未扫描到壁纸";
+                LivelyEmptySubtitle.Text = "请在 Lively Wallpaper 中添加壁纸后刷新";
             }
 
-            var selected = _host.Icons?.GetLivelyWallpaper(currentKey);
-            if (!string.IsNullOrEmpty(selected))
-            {
-                LivelyWallpaperGrid.SelectedItem = items.FirstOrDefault(d =>
-                    string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
-            }
+            LivelyWallpaperGrid.SelectedItem = string.IsNullOrEmpty(selected)
+                ? null
+                : items.FirstOrDefault(d => string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
             _suppressLivelySelection = false;
 
             _ = RefreshHeroAsync();
@@ -533,6 +657,10 @@ public sealed partial class WallpaperTab : UserControl
         catch (Exception ex)
         {
             AppLogger.Info($"加载 Lively 状态失败：{ex.Message}");
+            if (!_closed && version == _livelyVersion)
+            {
+                LivelyLoadingPanel.Visibility = Visibility.Collapsed;
+            }
         }
     }
 
@@ -559,11 +687,11 @@ public sealed partial class WallpaperTab : UserControl
         var wasEnabled = _host.Config.Current.EnableLivelySync;
         if (!wasEnabled)
         {
-            // 先开启同步开关再调用 SetLivelyWallpaper，确保立即触发 Lively 切壁纸。
             _host.Config.Current.EnableLivelySync = true;
         }
         if (_host.Icons?.SetLivelyWallpaper(key, item.Path) == true)
         {
+            MarkAppliedItems(_livelyItems, item.Path);
             if (!wasEnabled)
             {
                 _suppressLivelyToggle = true;
@@ -586,8 +714,9 @@ public sealed partial class WallpaperTab : UserControl
         _suppressLivelySelection = true;
         LivelyWallpaperGrid.SelectedItem = null;
         _suppressLivelySelection = false;
+        MarkAppliedItems(_livelyItems, null);
         _ = RefreshHeroAsync();
-        StatusMessage?.Invoke("已清除当前桌面的 Lively 壁纸");
+        StatusMessage?.Invoke("已清除当前桌面 Lively 壁纸");
     }
 
     // ---------------------------------------------------------------- Bing 每日壁纸
@@ -596,6 +725,7 @@ public sealed partial class WallpaperTab : UserControl
     {
         if (_closed) return;
         BingRefreshButton.IsEnabled = false;
+        BingErrorBar.IsOpen = false;
         BingLoadingRing.Visibility = Visibility.Visible;
         BingLoadingRing.IsActive = true;
         BingStatusText.Text = "正在拉取最近 Bing 每日壁纸…";
@@ -608,7 +738,9 @@ public sealed partial class WallpaperTab : UserControl
             if (_closed) return;
             if (!string.IsNullOrEmpty(error))
             {
-                BingStatusText.Text = $"拉取失败（已展示本地缓存）：{error}";
+                BingStatusText.Text = "已展示本地缓存（最近拉取失败）";
+                BingErrorBar.Message = $"{error}。请检查网络连接后点击右侧重试。";
+                BingErrorBar.IsOpen = true;
                 StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
             }
             else
@@ -619,7 +751,9 @@ public sealed partial class WallpaperTab : UserControl
         catch (Exception ex)
         {
             if (_closed) return;
-            BingStatusText.Text = $"拉取失败：{ex.Message}";
+            BingStatusText.Text = "拉取失败";
+            BingErrorBar.Message = $"{ex.Message}。请检查网络连接后重试。";
+            BingErrorBar.IsOpen = true;
             StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
         }
         finally
@@ -661,14 +795,15 @@ public sealed partial class WallpaperTab : UserControl
         });
         if (_closed || version != _bingVersion) return;
 
+        _bingItems = all;
+        var current = _host.Icons?.GetWallpaper(ActiveDesktopKey);
+        MarkAppliedItems(_bingItems, current);
+
         _suppressBingSelection = true;
         BingWallpaperGrid.ItemsSource = all;
-        var current = _host.Icons?.GetWallpaper(ActiveDesktopKey);
-        if (!string.IsNullOrEmpty(current))
-        {
-            BingWallpaperGrid.SelectedItem = all.FirstOrDefault(
-                w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
-        }
+        BingWallpaperGrid.SelectedItem = string.IsNullOrEmpty(current)
+            ? null
+            : all.FirstOrDefault(w => string.Equals(w.Path, current, StringComparison.OrdinalIgnoreCase));
         _suppressBingSelection = false;
 
         var hasItems = all.Count > 0;

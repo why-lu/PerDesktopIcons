@@ -14,7 +14,7 @@ using WinRT.Interop;
 namespace PerDesktopIcons;
 
 /// <summary>
-/// 设置窗口壳层：Win11 Mica 云母材质 + 自定义延伸标题栏 + 左侧 NavigationView + 主题/更新协调。
+/// 设置窗口壳层：Win11 Mica BaseAlt 材质 + 交互式虚拟桌面快切标题栏 + NavigationView + 动效协调。
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -23,7 +23,13 @@ public sealed partial class MainWindow : Window
     private readonly AppWindow _appWindow;
     private readonly DispatcherQueueTimer _statusTimer;
     private (bool Available, int Count, string Error)? _supportProbe;
+    private List<DesktopSummaryItem> _desktopSummaries = new();
+    private CancellationTokenSource? _switchRefreshCts;
     private uint _lastDpi;
+    private int _toastVersion;
+    private bool _suppressQuickSwitch;
+    private bool _navInitialized;
+    private string _activeNavTag = "desktop";
     private bool _closed;
 
     public MainWindow()
@@ -37,13 +43,18 @@ public sealed partial class MainWindow : Window
         ConfigureWindowChrome(_hwnd);
 
         _statusTimer = DispatcherQueue.CreateTimer();
-        _statusTimer.Interval = TimeSpan.FromSeconds(3.5);
+        _statusTimer.Interval = TimeSpan.FromSeconds(3.2);
         _statusTimer.Tick += (_, _) =>
         {
             _statusTimer.Stop();
             if (_closed) return;
-            StatusToastBorder.Visibility = Visibility.Collapsed;
-            ActionStatusText.Text = string.Empty;
+            var closingVersion = _toastVersion;
+            MotionHelper.AnimateToastOut(StatusToastBorder, () =>
+            {
+                if (_closed || closingVersion != _toastVersion) return;
+                StatusToastBorder.Visibility = Visibility.Collapsed;
+                ActionStatusText.Text = string.Empty;
+            });
         };
 
         WallpaperView.Initialize(_hwnd);
@@ -51,6 +62,7 @@ public sealed partial class MainWindow : Window
         DesktopIconsView.StateRefreshRequested += LoadState;
         DesktopIconsView.StatusMessage += ShowStatus;
         DesktopIconsView.UndoRequested += () => _ = UndoRemoveAsync();
+        DesktopIconsView.DesktopSwitchRequested += index => _ = SwitchDesktopAsync(index);
 
         IconLibraryView.StateRefreshRequested += LoadState;
         IconLibraryView.StatusMessage += ShowStatus;
@@ -64,6 +76,7 @@ public sealed partial class MainWindow : Window
 
         ApplyTheme(UiStateMath.NormalizeAppTheme(_host.Config.Current.AppTheme));
         LoadState();
+        _navInitialized = true;
 
         if (_host.Icons is not null)
         {
@@ -209,6 +222,7 @@ public sealed partial class MainWindow : Window
     {
         _closed = true;
         _statusTimer.Stop();
+        CancelPendingSwitchRefresh();
         if (_host.Icons is not null)
         {
             _host.Icons.IconsChanged -= OnIconsChanged;
@@ -219,6 +233,55 @@ public sealed partial class MainWindow : Window
         IconLibraryView.OnHostClosed();
         WallpaperView.OnHostClosed();
         SettingsView.OnHostClosed();
+    }
+
+    private void CancelPendingSwitchRefresh()
+    {
+        if (_switchRefreshCts is not null)
+        {
+            _switchRefreshCts.Cancel();
+            _switchRefreshCts.Dispose();
+            _switchRefreshCts = null;
+        }
+    }
+
+    /// <summary>统一协调虚拟桌面切换与两段式延迟刷新（供标题栏快切胶囊与桌面列表共用）。</summary>
+    private async Task SwitchDesktopAsync(int index)
+    {
+        if (_closed || index < 0 || index >= _desktopSummaries.Count)
+        {
+            return;
+        }
+        CancelPendingSwitchRefresh();
+        var cts = new CancellationTokenSource();
+        _switchRefreshCts = cts;
+
+        DesktopIconsView.SetSyncing(true, $"正在切换到桌面 {index + 1} 并同步图标…");
+        _host.Desktops.SwitchTo(index);
+
+        try
+        {
+            await Task.Delay(900, cts.Token);
+            if (!_closed) LoadState();
+            await Task.Delay(4000, cts.Token);
+            if (!_closed) LoadState();
+        }
+        catch (TaskCanceledException)
+        {
+            // 窗口关闭或用户发起下一次切桌面时安全取消延迟刷新
+        }
+        finally
+        {
+            if (ReferenceEquals(_switchRefreshCts, cts))
+            {
+                _switchRefreshCts = null;
+                if (!_closed)
+                {
+                    DesktopIconsView.SetSyncing(false);
+                }
+            }
+            cts.Dispose();
+        }
     }
 
     private void OnIconsChanged()
@@ -239,10 +302,25 @@ public sealed partial class MainWindow : Window
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         var tag = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "desktop";
+        var changed = !string.Equals(tag, _activeNavTag, StringComparison.Ordinal);
+        _activeNavTag = tag;
+
         DesktopIconsView.Visibility = tag == "desktop" ? Visibility.Visible : Visibility.Collapsed;
         IconLibraryView.Visibility = tag == "library" ? Visibility.Visible : Visibility.Collapsed;
         WallpaperView.Visibility = tag == "wallpaper" ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_navInitialized && changed)
+        {
+            UIElement targetView = tag switch
+            {
+                "library" => IconLibraryView,
+                "wallpaper" => WallpaperView,
+                "settings" => SettingsView,
+                _ => DesktopIconsView,
+            };
+            MotionHelper.AnimatePeerEnter(targetView);
+        }
     }
 
     private void NavigateToSettings()
@@ -253,6 +331,35 @@ public sealed partial class MainWindow : Window
     private void TitleUpdateButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();
 
     private void OpenHotkeySettingsButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();
+
+    private void DesktopQuickSwitchFlyout_Opening(object sender, object e)
+    {
+        if (_closed) return;
+        _suppressQuickSwitch = true;
+        QuickSwitchDesktopList.ItemsSource = _desktopSummaries;
+        QuickSwitchDesktopList.SelectedItem = _desktopSummaries.FirstOrDefault(d => d.IsCurrent);
+        QuickOverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
+        _suppressQuickSwitch = false;
+    }
+
+    private void QuickSwitchDesktopList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressQuickSwitch || _closed) return;
+        if (QuickSwitchDesktopList.SelectedItem is not DesktopSummaryItem item || item.IsCurrent)
+        {
+            return;
+        }
+        DesktopQuickSwitchFlyout.Hide();
+        _ = SwitchDesktopAsync(item.Index - 1);
+    }
+
+    private void QuickOverlayToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressQuickSwitch || _closed) return;
+        _host.Icons?.SetVisible(QuickOverlayToggle.IsOn);
+        DesktopIconsView.SyncOverlayToggleFromShell(QuickOverlayToggle.IsOn);
+        ShowStatus(QuickOverlayToggle.IsOn ? "已显示当前桌面图标" : "已隐藏当前桌面图标");
+    }
 
     private void LoadState()
     {
@@ -274,8 +381,9 @@ public sealed partial class MainWindow : Window
             desktopIds,
             currentKey,
             k => _host.Icons?.GetIconCount(k) ?? 0);
+        _desktopSummaries = desktopSummaries.ToList();
 
-        var currentDesktop = desktopSummaries.FirstOrDefault(d => d.IsCurrent);
+        var currentDesktop = _desktopSummaries.FirstOrDefault(d => d.IsCurrent);
         var desktopLabel = currentDesktop?.Name ?? "未知桌面";
         var displaySig = _host.Icons?.CurrentDisplaySignature ?? "default";
 
@@ -296,8 +404,8 @@ public sealed partial class MainWindow : Window
             SupportErrorBar.IsOpen = true;
         }
 
-        DesktopIconsView.RefreshState(desktopSummaries, currentKey);
-        IconLibraryView.RefreshState(desktopSummaries, currentKey);
+        DesktopIconsView.RefreshState(_desktopSummaries, currentKey);
+        IconLibraryView.RefreshState(_desktopSummaries, currentKey);
         WallpaperView.RefreshState(currentKey, desktopLabel);
         SettingsView.RefreshState(displaySig, probe.Available, versionLabel, build, probe.Error);
     }
@@ -308,8 +416,9 @@ public sealed partial class MainWindow : Window
         {
             return;
         }
+        Interlocked.Increment(ref _toastVersion);
         ActionStatusText.Text = message;
-        StatusToastBorder.Visibility = Visibility.Visible;
+        MotionHelper.AnimateToastIn(StatusToastBorder);
         _statusTimer.Stop();
         _statusTimer.Start();
     }

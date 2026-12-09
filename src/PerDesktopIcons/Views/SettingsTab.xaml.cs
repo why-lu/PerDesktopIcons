@@ -1,12 +1,15 @@
 using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Services;
 
 namespace PerDesktopIcons.Views;
 
-/// <summary>设置与关于页：集中管理开机自启、深浅主题、全局快捷键、排障日志、存储信息与应用更新。</summary>
+/// <summary>设置与关于页：SettingsCard 质感行、三段式主题即时切换、全局快捷键、折叠诊断存储与应用更新。</summary>
 public sealed partial class SettingsTab : UserControl
 {
     private readonly AppHost _host = App.Host;
@@ -55,6 +58,9 @@ public sealed partial class SettingsTab : UserControl
         DisplaySignatureText.Text = string.IsNullOrWhiteSpace(displaySignature) ? "default" : displaySignature;
         StoragePathText.Text = AppPaths.DesktopIcons;
 
+        SupportOkPill.Visibility = virtualDesktopAvailable ? Visibility.Visible : Visibility.Collapsed;
+        SupportErrorPill.Visibility = virtualDesktopAvailable ? Visibility.Collapsed : Visibility.Visible;
+
         SystemSupportText.Text = virtualDesktopAvailable
             ? $"{osVersionLabel}（Build {osBuild}）· 虚拟桌面接口支持正常"
             : $"{osVersionLabel}（Build {osBuild}）· 虚拟桌面不可用：{probeError}";
@@ -67,6 +73,35 @@ public sealed partial class SettingsTab : UserControl
             _ = LoadAutostartStateAsync();
         }
         RefreshBackupSummary();
+    }
+
+    private void SettingsCard_PointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is DependencyObject root && FindHoverLayer(root) is UIElement layer)
+        {
+            MotionHelper.AnimateOpacity(layer, 0.55f, MotionHelper.MicroMs);
+        }
+    }
+
+    private void SettingsCard_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        if (sender is DependencyObject root && FindHoverLayer(root) is UIElement layer)
+        {
+            MotionHelper.AnimateOpacity(layer, 0f, MotionHelper.MicroMs);
+        }
+    }
+
+    private static UIElement? FindHoverLayer(DependencyObject root)
+    {
+        if (VisualTreeHelper.GetChildrenCount(root) > 0 &&
+            VisualTreeHelper.GetChild(root, 0) is Grid grid &&
+            VisualTreeHelper.GetChildrenCount(grid) > 0 &&
+            VisualTreeHelper.GetChild(grid, 0) is Border hoverLayer &&
+            hoverLayer.Tag as string == "CardHoverLayer")
+        {
+            return hoverLayer;
+        }
+        return null;
     }
 
     private void RefreshBackupSummary()
@@ -90,6 +125,11 @@ public sealed partial class SettingsTab : UserControl
     private async Task LoadAutostartStateAsync()
     {
         var version = Interlocked.Increment(ref _autostartQueryVersion);
+        AutoStartLoadingRing.Visibility = Visibility.Visible;
+        AutoStartLoadingRing.IsActive = true;
+        AutoStartToggle.IsEnabled = false;
+        AutoStartCaptionText.Text = "正在查询计划任务自启状态…";
+
         var enabled = await Task.Run(AutostartService.IsEnabled);
         if (_closed || version != _autostartQueryVersion)
         {
@@ -98,6 +138,11 @@ public sealed partial class SettingsTab : UserControl
         _loading = true;
         AutoStartToggle.IsOn = enabled;
         _loading = false;
+
+        AutoStartLoadingRing.IsActive = false;
+        AutoStartLoadingRing.Visibility = Visibility.Collapsed;
+        AutoStartToggle.IsEnabled = true;
+        AutoStartCaptionText.Text = "登录后静默驻留系统托盘，自动接管分桌面图标与壁纸";
     }
 
     public void ApplyUpdateState(
@@ -123,25 +168,32 @@ public sealed partial class SettingsTab : UserControl
 
     private void SelectThemeOption(string normalizedTheme)
     {
-        foreach (var item in ThemeComboBox.Items.OfType<ComboBoxItem>())
-        {
-            if (string.Equals(item.Tag as string, normalizedTheme, StringComparison.OrdinalIgnoreCase))
-            {
-                ThemeComboBox.SelectedItem = item;
-                return;
-            }
-        }
-        ThemeComboBox.SelectedIndex = 0;
+        ThemeSystemButton.IsChecked = string.Equals(normalizedTheme, "System", StringComparison.OrdinalIgnoreCase);
+        ThemeLightButton.IsChecked = string.Equals(normalizedTheme, "Light", StringComparison.OrdinalIgnoreCase);
+        ThemeDarkButton.IsChecked = string.Equals(normalizedTheme, "Dark", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void ThemeSegmentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _closed) return;
+        var tag = (sender as ToggleButton)?.Tag as string;
+        var theme = UiStateMath.NormalizeAppTheme(tag);
+        SelectThemeOption(theme);
+
+        _host.Config.Current.AppTheme = theme;
+        _host.Config.Save();
+        ThemeChanged?.Invoke(theme);
     }
 
     private async void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading || _closed) return;
 
-        // 递增版本号以作废任何仍在途中的初始查询，防止旧结果回写覆盖用户操作
         var opVersion = Interlocked.Increment(ref _autostartQueryVersion);
         var desired = AutoStartToggle.IsOn;
         AutoStartToggle.IsEnabled = false;
+        AutoStartLoadingRing.Visibility = Visibility.Visible;
+        AutoStartLoadingRing.IsActive = true;
         try
         {
             var ok = await Task.Run(() => AutostartService.SetEnabled(desired));
@@ -167,19 +219,11 @@ public sealed partial class SettingsTab : UserControl
         {
             if (!_closed)
             {
+                AutoStartLoadingRing.IsActive = false;
+                AutoStartLoadingRing.Visibility = Visibility.Collapsed;
                 AutoStartToggle.IsEnabled = true;
             }
         }
-    }
-
-    private void ThemeComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || _closed) return;
-        var tag = (ThemeComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
-        var theme = UiStateMath.NormalizeAppTheme(tag);
-        _host.Config.Current.AppTheme = theme;
-        _host.Config.Save();
-        ThemeChanged?.Invoke(theme);
     }
 
     private void LogToggle_Toggled(object sender, RoutedEventArgs e)

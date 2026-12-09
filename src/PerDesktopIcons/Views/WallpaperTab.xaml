@@ -9,28 +9,46 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <!-- 统一 16:9 真圆角壁纸卡片模板（Rectangle + ImageBrush 规避 WinUI 3 Border 不裁切 Image 的问题） -->
+        <!-- 统一 16:9 壁纸卡片模板：裁剪框 + 悬停内图微放大 + 当前桌面已生效角标 -->
         <DataTemplate x:Key="WallpaperTileTemplate" x:DataType="models:WallpaperItem">
-            <Grid Width="168" Padding="6" RowSpacing="6">
+            <Grid Width="170" Padding="6" RowSpacing="6" Background="Transparent"
+                  PointerEntered="WallpaperTile_PointerEntered"
+                  PointerExited="WallpaperTile_PointerExited">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="94" />
+                    <RowDefinition Height="96" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Grid Grid.Row="0">
-                    <Border CornerRadius="6"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+
+                <Grid x:Name="TileClipHost" Grid.Row="0" SizeChanged="TileClipHost_SizeChanged">
+                    <Border CornerRadius="4"
+                            Background="{ThemeResource GeekSubtleSurfaceBrush}"
+                            BorderBrush="{ThemeResource GeekCardRimBrush}"
                             BorderThickness="1">
                         <FontIcon Glyph="&#xEB9F;" FontSize="20"
                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <Rectangle RadiusX="6" RadiusY="6" Margin="1">
+
+                    <Rectangle x:Name="TileZoomTarget" RadiusX="4" RadiusY="4" Margin="1"
+                               Loaded="TileZoomTarget_Loaded">
                         <Rectangle.Fill>
                             <ImageBrush ImageSource="{x:Bind Preview, Mode=OneWay}" Stretch="UniformToFill" />
                         </Rectangle.Fill>
                     </Rectangle>
+
+                    <!-- 当前生效壁纸角标 -->
+                    <Border Width="22" Height="22" CornerRadius="11"
+                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,6,6,0"
+                            Background="{ThemeResource GeekAccentBrush}"
+                            Visibility="{x:Bind IsApplied, Mode=OneWay}"
+                            ToolTipService.ToolTip="当前桌面正在使用">
+                        <FontIcon Glyph="&#xE73E;" FontSize="11" FontWeight="Bold"
+                                  Foreground="{ThemeResource GeekOnAccentTextBrush}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
                 </Grid>
+
                 <TextBlock Grid.Row="1" Text="{x:Bind FileName}" FontSize="12"
                            TextTrimming="CharacterEllipsis" MaxLines="1"
                            ToolTipService.ToolTip="{x:Bind FileName}" />
@@ -53,88 +71,103 @@
                        Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
         </StackPanel>
 
-        <!-- 顶部 16:9 当前壁纸英雄预览卡 -->
-        <Border Grid.Row="1" Style="{StaticResource FluentCardStyle}">
-            <Grid ColumnSpacing="18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="208" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+        <!-- 顶部 16:9 沉浸式英雄预览卡（纯 WinUI 3 低透明底图 + Acrylic 磨砂层） -->
+        <Border Grid.Row="1" CornerRadius="8"
+                Background="{ThemeResource GeekCardBackgroundBrush}"
+                BorderBrush="{ThemeResource GeekCardRimBrush}"
+                BorderThickness="1">
+            <Grid>
+                <!-- 氛围柔焦底层 -->
+                <Rectangle x:Name="HeroBackdropRect" RadiusX="8" RadiusY="8" Opacity="0.22" Visibility="Collapsed">
+                    <Rectangle.Fill>
+                        <ImageBrush x:Name="HeroBackdropBrush" Stretch="UniformToFill" />
+                    </Rectangle.Fill>
+                </Rectangle>
+                <Border CornerRadius="8" Background="{ThemeResource GeekTransientAcrylicBrush}" Opacity="0.72" />
 
-                <!-- 16:9 预览图（Rectangle + ImageBrush 真圆角裁剪） -->
-                <Grid Grid.Column="0" Width="208" Height="117">
-                    <Border CornerRadius="6"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1">
-                        <StackPanel x:Name="HeroPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                            <FontIcon Glyph="&#xEB9F;" FontSize="24"
-                                      Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                            <TextBlock x:Name="HeroPlaceholderText" Text="使用系统默认壁纸" Style="{StaticResource SmallBadgeTextStyle}" />
-                        </StackPanel>
-                    </Border>
-                    <Rectangle x:Name="HeroPreviewRect" RadiusX="6" RadiusY="6" Margin="1" Visibility="Collapsed">
-                        <Rectangle.Fill>
-                            <ImageBrush x:Name="HeroPreviewBrush" Stretch="UniformToFill" />
-                        </Rectangle.Fill>
-                    </Rectangle>
-                </Grid>
+                <Grid ColumnSpacing="18" Padding="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="216" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
 
-                <!-- 右侧信息与操作（开关放在顶行右侧，确保 860–1040px 全程无裁切） -->
-                <Grid Grid.Column="1" RowSpacing="8">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0" ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <TextBlock x:Name="HeroDesktopLabel" Text="当前桌面壁纸"
-                                       Style="{StaticResource CaptionMutedTextStyle}" VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
-                            <Border x:Name="HeroSourceBadgeBorder" Style="{StaticResource TagPillBorderStyle}">
-                                <TextBlock x:Name="HeroSourceBadgeText" Text="系统默认" Style="{StaticResource SmallBadgeTextStyle}" />
-                            </Border>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <TextBlock Text="静态/Bing 随桌面切换" Style="{StaticResource SmallBadgeTextStyle}"
-                                       VerticalAlignment="Center" />
-                            <ToggleSwitch x:Name="WallpaperToggle" OnContent="" OffContent="" MinWidth="0"
-                                          VerticalAlignment="Center" Toggled="WallpaperToggle_Toggled" />
-                        </StackPanel>
+                    <!-- 16:9 清晰前景预览图（同心圆角 6px） -->
+                    <Grid Grid.Column="0" Width="216" Height="121">
+                        <Border CornerRadius="6"
+                                Background="{ThemeResource GeekSubtleSurfaceBrush}"
+                                BorderBrush="{ThemeResource GeekCardRimBrush}"
+                                BorderThickness="1">
+                            <StackPanel x:Name="HeroPlaceholder" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
+                                <FontIcon Glyph="&#xEB9F;" FontSize="24"
+                                          Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                <TextBlock x:Name="HeroPlaceholderText" Text="使用系统默认壁纸" Style="{StaticResource SmallBadgeTextStyle}" />
+                            </StackPanel>
+                        </Border>
+                        <Rectangle x:Name="HeroPreviewRect" RadiusX="6" RadiusY="6" Margin="1" Visibility="Collapsed">
+                            <Rectangle.Fill>
+                                <ImageBrush x:Name="HeroPreviewBrush" Stretch="UniformToFill" />
+                            </Rectangle.Fill>
+                        </Rectangle>
                     </Grid>
 
-                    <StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Center">
-                        <TextBlock x:Name="HeroTitleText" Text="未设置独立壁纸"
-                                   FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="HeroPathText" Text="从下方壁纸库选择，或点击“选择本地图片…”为当前桌面设定壁纸"
-                                   Style="{StaticResource CaptionMutedTextStyle}"
-                                   TextTrimming="CharacterEllipsis" MaxLines="1" />
-                    </StackPanel>
+                    <!-- 右侧信息与操作 -->
+                    <Grid Grid.Column="1" RowSpacing="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
 
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="PickWallpaperButton" Style="{StaticResource AccentButtonStyle}"
-                                Click="PickWallpaperButton_Click">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE8B9;" FontSize="13" />
-                                <TextBlock Text="选择本地图片…" />
+                        <Grid Grid.Row="0" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock x:Name="HeroDesktopLabel" Text="当前桌面壁纸"
+                                           Style="{StaticResource CaptionMutedTextStyle}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Border x:Name="HeroSourceBadgeBorder" Style="{StaticResource AccentSubtlePillBorderStyle}">
+                                    <TextBlock x:Name="HeroSourceBadgeText" Text="系统默认" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Border>
                             </StackPanel>
-                        </Button>
-                        <Button x:Name="ClearWallpaperButton" Content="清除当前壁纸"
-                                Click="ClearWallpaperButton_Click" IsEnabled="False" />
-                    </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="静态/Bing 随桌面切换" Style="{StaticResource SmallBadgeTextStyle}"
+                                           VerticalAlignment="Center" />
+                                <ToggleSwitch x:Name="WallpaperToggle" OnContent="" OffContent="" MinWidth="0"
+                                              AutomationProperties.Name="静态和 Bing 壁纸随桌面切换"
+                                              VerticalAlignment="Center" Toggled="WallpaperToggle_Toggled" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Grid.Row="1" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock x:Name="HeroTitleText" Text="未设置独立壁纸"
+                                       FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="HeroPathText" Text="从下方壁纸库选择，或点击“选择本地图片…”为当前桌面设定壁纸"
+                                       Style="{StaticResource CaptionMutedTextStyle}"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="PickWallpaperButton" Style="{StaticResource AccentButtonStyle}"
+                                    Click="PickWallpaperButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8B9;" FontSize="13" />
+                                    <TextBlock Text="选择本地图片…" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="ClearWallpaperButton" Content="清除当前壁纸"
+                                    Click="ClearWallpaperButton_Click" IsEnabled="False" />
+                        </StackPanel>
+                    </Grid>
                 </Grid>
             </Grid>
         </Border>
 
-        <!-- 四源分段导航 -->
+        <!-- 四源分段导航（同级面板切换：纯淡入，不横滑） -->
         <SelectorBar x:Name="SourceSelectorBar" Grid.Row="2" SelectionChanged="SourceSelectorBar_SelectionChanged">
             <SelectorBarItem x:Name="SystemSourceItem" Text="系统壁纸" IsSelected="True">
                 <SelectorBarItem.Icon>
@@ -173,6 +206,18 @@
                               SelectionMode="Single"
                               SelectionChanged="SystemWallpaperGrid_SelectionChanged"
                               ItemTemplate="{StaticResource WallpaperTileTemplate}" />
+                    <StackPanel x:Name="SystemLoadingPanel" Grid.Row="1" Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                        <ProgressRing IsActive="True" Width="26" Height="26" />
+                        <TextBlock Text="正在扫描系统壁纸…" Style="{StaticResource CaptionMutedTextStyle}" />
+                    </StackPanel>
+                    <StackPanel x:Name="SystemEmptyPanel" Grid.Row="1" Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
+                        <FontIcon Glyph="&#xEB9F;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                        <TextBlock Text="未扫描到系统壁纸" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Text="可点击上方“选择本地图片…”手动指定当前桌面壁纸"
+                                   Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center" />
+                    </StackPanel>
                 </Grid>
 
                 <!-- 2. Wallpaper Engine -->
@@ -194,8 +239,9 @@
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="WeClearButton" Content="清除本桌面 WE" Click="WeClearButton_Click" />
+                                <Button x:Name="WeClearButton" Content="清除当前桌面 WE 壁纸" Click="WeClearButton_Click" />
                                 <ToggleSwitch x:Name="WeSyncToggle" OnContent="已开启" OffContent="已关闭" MinWidth="0"
+                                              AutomationProperties.Name="启用 Wallpaper Engine 同步"
                                               Toggled="WeSyncToggle_Toggled" />
                             </StackPanel>
                         </Grid>
@@ -205,6 +251,12 @@
                               SelectionMode="Single"
                               SelectionChanged="WeWallpaperGrid_SelectionChanged"
                               ItemTemplate="{StaticResource WallpaperTileTemplate}" />
+
+                    <StackPanel x:Name="WeLoadingPanel" Grid.Row="1" Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                        <ProgressRing IsActive="True" Width="26" Height="26" />
+                        <TextBlock Text="正在扫描 Wallpaper Engine 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
+                    </StackPanel>
 
                     <StackPanel x:Name="WeEmptyPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
@@ -234,8 +286,9 @@
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="LivelyClearButton" Content="清除本桌面 Lively" Click="LivelyClearButton_Click" />
+                                <Button x:Name="LivelyClearButton" Content="清除当前桌面 Lively 壁纸" Click="LivelyClearButton_Click" />
                                 <ToggleSwitch x:Name="LivelySyncToggle" OnContent="已开启" OffContent="已关闭" MinWidth="0"
+                                              AutomationProperties.Name="启用 Lively Wallpaper 同步"
                                               Toggled="LivelySyncToggle_Toggled" />
                             </StackPanel>
                         </Grid>
@@ -245,6 +298,12 @@
                               SelectionMode="Single"
                               SelectionChanged="LivelyWallpaperGrid_SelectionChanged"
                               ItemTemplate="{StaticResource WallpaperTileTemplate}" />
+
+                    <StackPanel x:Name="LivelyLoadingPanel" Grid.Row="1" Visibility="Collapsed"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                        <ProgressRing IsActive="True" Width="26" Height="26" />
+                        <TextBlock Text="正在扫描 Lively Wallpaper 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
+                    </StackPanel>
 
                     <StackPanel x:Name="LivelyEmptyPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
@@ -258,6 +317,7 @@
                 <!-- 4. Bing 每日壁纸 -->
                 <Grid x:Name="BingPanel" Visibility="Collapsed" RowSpacing="10">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
@@ -274,7 +334,7 @@
                                     Click="BingRefreshButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE896;" FontSize="13" />
-                                    <TextBlock Text="拉取最新壁纸" />
+                                    <TextBlock Text="拉取最新壁纸" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
 
@@ -289,12 +349,19 @@
                         </Grid>
                     </Border>
 
-                    <GridView x:Name="BingWallpaperGrid" Grid.Row="1"
+                    <InfoBar x:Name="BingErrorBar" Grid.Row="1" Severity="Error" IsOpen="False" IsClosable="True"
+                             Title="拉取 Bing 壁纸失败">
+                        <InfoBar.ActionButton>
+                            <Button Content="重试" Click="BingRefreshButton_Click" />
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <GridView x:Name="BingWallpaperGrid" Grid.Row="2"
                               SelectionMode="Single"
                               SelectionChanged="BingWallpaperGrid_SelectionChanged"
                               ItemTemplate="{StaticResource WallpaperTileTemplate}" />
 
-                    <StackPanel x:Name="BingEmptyPanel" Grid.Row="1" Visibility="Collapsed"
+                    <StackPanel x:Name="BingEmptyPanel" Grid.Row="2" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
                         <FontIcon Glyph="&#xE774;" FontSize="30" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                         <TextBlock Text="本地还没有 Bing 壁纸缓存" FontWeight="SemiBold" HorizontalAlignment="Center" />

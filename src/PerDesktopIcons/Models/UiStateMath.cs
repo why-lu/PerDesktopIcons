@@ -334,4 +334,102 @@ public static class UiStateMath
         var h = (uint)Math.Max(1, Math.Round(pixelHeight * scale));
         return (w, h);
     }
+
+    /// <summary>
+    /// 增量同步列表集合（Diff），避免 Clear+Add 全量重建导致的 UI 闪烁、滚动跳动与焦点丢失。
+    /// 仅移除不在目标集合的项、就地更新保留项元数据，并按目标顺序插入/调整位置。
+    /// </summary>
+    public static void SyncCollection<T>(
+        IList<T> target,
+        IReadOnlyList<T> desired,
+        Func<T, T, bool> areSame,
+        Action<T, T>? updateInPlace = null)
+    {
+        // 1. 移除不再需要的项（倒序遍历保证索引安全）
+        for (var i = target.Count - 1; i >= 0; i--)
+        {
+            var existing = target[i];
+            var stillNeeded = false;
+            for (var j = 0; j < desired.Count; j++)
+            {
+                if (areSame(existing, desired[j]))
+                {
+                    stillNeeded = true;
+                    break;
+                }
+            }
+            if (!stillNeeded)
+            {
+                target.RemoveAt(i);
+            }
+        }
+
+        // 2. 按 desired 顺序插入或就地调整位置并更新元数据
+        for (var targetIdx = 0; targetIdx < desired.Count; targetIdx++)
+        {
+            var desiredItem = desired[targetIdx];
+            var foundIdx = -1;
+            for (var k = targetIdx; k < target.Count; k++)
+            {
+                if (areSame(target[k], desiredItem))
+                {
+                    foundIdx = k;
+                    break;
+                }
+            }
+
+            if (foundIdx < 0)
+            {
+                target.Insert(targetIdx, desiredItem);
+            }
+            else
+            {
+                updateInPlace?.Invoke(target[foundIdx], desiredItem);
+                if (foundIdx != targetIdx)
+                {
+                    var item = target[foundIdx];
+                    target.RemoveAt(foundIdx);
+                    target.Insert(targetIdx, item);
+                }
+            }
+        }
+    }
+
+    /// <summary>图标列表来源过滤枚举。</summary>
+    public enum IconOriginFilter
+    {
+        All,
+        User,
+        Public,
+    }
+
+    /// <summary>统一判定图标项是否满足“来源筛选 + 搜索关键字”。</summary>
+    public static bool MatchesIconFilter(
+        string name,
+        string fileName,
+        string originLabel,
+        string desktopsLabel,
+        bool isPublic,
+        string? query,
+        IconOriginFilter originFilter = IconOriginFilter.All,
+        bool matchDesktopsLabel = false)
+    {
+        if (originFilter == IconOriginFilter.User && isPublic)
+        {
+            return false;
+        }
+        if (originFilter == IconOriginFilter.Public && !isPublic)
+        {
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return true;
+        }
+        var q = query.Trim();
+        return name.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || originLabel.Contains(q, StringComparison.OrdinalIgnoreCase)
+            || (matchDesktopsLabel && desktopsLabel.Contains(q, StringComparison.OrdinalIgnoreCase));
+    }
 }

@@ -257,4 +257,53 @@ public sealed class UiStateMathTests
         Assert.Equal(expectedW, w);
         Assert.Equal(expectedH, h);
     }
+
+    private sealed class TestIconRow
+    {
+        public string Name { get; set; } = string.Empty;
+        public string Tag { get; set; } = string.Empty;
+    }
+
+    [Fact]
+    public void SyncCollection_ReusesMatchingItemsAndAppliesReorderingWithoutClear()
+    {
+        var rowA = new TestIconRow { Name = "A", Tag = "oldA" };
+        var rowB = new TestIconRow { Name = "B", Tag = "oldB" };
+        var rowC = new TestIconRow { Name = "C", Tag = "oldC" };
+        var target = new System.Collections.ObjectModel.ObservableCollection<TestIconRow> { rowA, rowB, rowC };
+
+        var incomingC = new TestIconRow { Name = "C", Tag = "newC" };
+        var incomingD = new TestIconRow { Name = "D", Tag = "newD" };
+        var incomingA = new TestIconRow { Name = "A", Tag = "newA" };
+        var desired = new[] { incomingC, incomingD, incomingA };
+
+        UiStateMath.SyncCollection(
+            target,
+            desired,
+            (x, y) => x.Name == y.Name,
+            (existing, inc) => existing.Tag = inc.Tag);
+
+        Assert.Equal(3, target.Count);
+        Assert.Same(rowC, target[0]);
+        Assert.Equal("newC", target[0].Tag);
+        Assert.Same(incomingD, target[1]);
+        Assert.Same(rowA, target[2]);
+        Assert.Equal("newA", target[2].Tag);
+    }
+
+    [Fact]
+    public void MatchesIconFilter_FiltersByOriginAndOptionalDesktopsLabel()
+    {
+        Assert.True(UiStateMath.MatchesIconFilter(
+            "Code", "Code.lnk", "用户桌面", "桌面 1、桌面 2", isPublic: false,
+            query: "桌面 2", originFilter: UiStateMath.IconOriginFilter.User, matchDesktopsLabel: true));
+
+        Assert.False(UiStateMath.MatchesIconFilter(
+            "Code", "Code.lnk", "用户桌面", "桌面 1、桌面 2", isPublic: false,
+            query: "桌面 2", originFilter: UiStateMath.IconOriginFilter.Public, matchDesktopsLabel: true));
+
+        Assert.False(UiStateMath.MatchesIconFilter(
+            "Code", "Code.lnk", "用户桌面", "桌面 1、桌面 2", isPublic: false,
+            query: "桌面 2", originFilter: UiStateMath.IconOriginFilter.All, matchDesktopsLabel: false));
+    }
 }
