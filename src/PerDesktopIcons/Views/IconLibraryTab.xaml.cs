@@ -171,6 +171,27 @@ public sealed partial class IconLibraryTab : UserControl
         UpdateSelectionControls();
     }
 
+    private void LibraryMultiSelectButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedSnapshot = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        var mode = LibraryMultiSelectButton.IsChecked == true
+            ? ListViewSelectionMode.Multiple
+            : ListViewSelectionMode.Extended;
+
+        _syncingSelection = true;
+        LibraryList.SelectionMode = mode;
+        LibraryGrid.SelectionMode = mode;
+        foreach (var item in selectedSnapshot)
+        {
+            if (_libraryView.Contains(item) && !ActiveSelector.SelectedItems.Contains(item))
+            {
+                ActiveSelector.SelectedItems.Add(item);
+            }
+        }
+        _syncingSelection = false;
+        UpdateSelectionControls();
+    }
+
     private void ApplyLibraryFilter()
     {
         var query = LibrarySearchBox.Text?.Trim() ?? string.Empty;
@@ -306,7 +327,7 @@ public sealed partial class IconLibraryTab : UserControl
             if (await _host.AddIconAsyncFromFile(info.SourcePath) && !_closed)
             {
                 StateRefreshRequested?.Invoke();
-                StatusMessage?.Invoke($"已添加「{info.Name}」到当前桌面");
+                StatusMessage?.Invoke($"已添加「{info.DisplayName}」到当前桌面");
             }
             else if (!_closed)
             {

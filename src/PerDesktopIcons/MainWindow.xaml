@@ -11,7 +11,7 @@
     Title="PerDesktopIcons">
 
     <Window.SystemBackdrop>
-        <MicaBackdrop Kind="BaseAlt" />
+        <MicaBackdrop Kind="Base" />
     </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid"
@@ -79,40 +79,53 @@
                             </Flyout.FlyoutPresenterStyle>
                             <StackPanel Spacing="8">
                                 <Grid Padding="4,2,4,0">
-                                    <TextBlock Text="切换虚拟桌面" FontSize="12" FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="切换虚拟桌面" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="FlyoutDisplaySigText" Text=""
+                                                   Style="{StaticResource SmallBadgeTextStyle}" />
+                                    </StackPanel>
                                     <TextBlock Text="Ctrl+Alt+1~4" FontSize="11" HorizontalAlignment="Right"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                               VerticalAlignment="Center" />
+                                               VerticalAlignment="Top" />
                                 </Grid>
 
                                 <ListView x:Name="QuickSwitchDesktopList"
                                           SelectionMode="Single"
                                           MaxHeight="240"
+                                          ItemContainerStyle="{StaticResource DesktopSwitchListItemStyle}"
                                           SelectionChanged="QuickSwitchDesktopList_SelectionChanged">
                                     <ListView.ItemTemplate>
                                         <DataTemplate x:DataType="models:DesktopSummaryItem">
-                                            <Grid ColumnSpacing="8" Padding="2,5">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-                                                <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11"
-                                                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                                    <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="SemiBold"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                </Border>
-                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                    <Border Style="{StaticResource AccentTagPillBorderStyle}"
-                                                            Visibility="{x:Bind IsCurrent}" Padding="6,1">
-                                                        <TextBlock Text="当前" FontSize="10" FontWeight="SemiBold"
-                                                                   Foreground="{ThemeResource GeekOnAccentTextBrush}" />
-                                                    </Border>
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="2" Text="{x:Bind CountLabel}"
-                                                           Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                                            <Grid Margin="0,1">
+                                                <Border Visibility="{x:Bind IsCurrent}"
+                                                        CornerRadius="6"
+                                                        Background="{ThemeResource GeekAccentSubtleBrush}"
+                                                        BorderBrush="{ThemeResource GeekAccentBorderBrush}"
+                                                        BorderThickness="1" />
+                                                <Grid ColumnSpacing="10" Padding="10,7">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid Grid.Column="0" Width="22" Height="22">
+                                                        <Border CornerRadius="11" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                                Visibility="{x:Bind IsNotCurrent}">
+                                                            <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="SemiBold"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                        <Border CornerRadius="11" Background="{ThemeResource GeekAccentBrush}"
+                                                                Visibility="{x:Bind IsCurrent}">
+                                                            <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="Bold"
+                                                                       Foreground="{ThemeResource GeekOnAccentTextBrush}"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                    </Grid>
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="2" Text="{x:Bind CountLabel}"
+                                                               Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                                                </Grid>
                                             </Grid>
                                         </DataTemplate>
                                     </ListView.ItemTemplate>

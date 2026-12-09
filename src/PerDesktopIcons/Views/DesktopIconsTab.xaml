@@ -9,9 +9,10 @@
     mc:Ignorable="d">
 
     <UserControl.Resources>
-        <!-- 列表模式行模板：背景高亮（不缩放）+ 悬停行内单快捷删除按钮 -->
+        <!-- 列表模式行模板：清爽去噪显示名 + 轻量来源微标 + 悬停删除按钮 -->
         <DataTemplate x:Key="DesktopIconListTemplate" x:DataType="models:ManagedIconInfo">
-            <Grid ColumnSpacing="12" Padding="6,6" Background="Transparent"
+            <Grid ColumnSpacing="12" Padding="4,6" Background="Transparent"
+                  ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}"
                   PointerEntered="IconItem_PointerEntered"
                   PointerExited="IconItem_PointerExited">
                 <Grid.ColumnDefinitions>
@@ -21,20 +22,24 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Width="36" Height="36" Style="{StaticResource IconWellBorderStyle}">
-                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="24" Height="24"
+                <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
+                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="22" Height="22"
                            Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
 
-                <TextBlock Grid.Column="1" Text="{x:Bind Name, Mode=OneWay}" FontWeight="SemiBold"
+                <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="13.5" FontWeight="Medium"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
-                <Border Grid.Column="2" Style="{StaticResource TagPillBorderStyle}">
-                    <TextBlock Text="{x:Bind OriginLabel, Mode=OneWay}" Style="{StaticResource SmallBadgeTextStyle}" />
+                <Border Grid.Column="2" Visibility="{x:Bind IsPublic, Mode=OneWay}"
+                        Background="{ThemeResource GeekAccentSubtleBrush}"
+                        CornerRadius="4" Padding="6,2" VerticalAlignment="Center" Margin="4,0,0,0">
+                    <TextBlock Text="公共" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 </Border>
 
                 <Button x:Name="RowDeleteButton" Grid.Column="3"
                         Style="{StaticResource SubtleIconButtonStyle}"
+                        Background="{ThemeResource GeekDangerSubtleBrush}"
                         Opacity="0" IsHitTestVisible="False"
                         Foreground="{ThemeResource GeekDangerBrush}"
                         AutomationProperties.Name="从当前桌面删除"
@@ -45,12 +50,13 @@
             </Grid>
         </DataTemplate>
 
-        <!-- 网格模式卡片模板：44x44 图标槽 + 名称 + 来源胶囊 + 右上悬停删除按钮 -->
+        <!-- 网格模式卡片模板：44x44 图标槽 + 清爽名称 + 轻量来源 + 右上悬停删除按钮 -->
         <DataTemplate x:Key="DesktopIconGridTemplate" x:DataType="models:ManagedIconInfo">
             <Border Width="122" Height="112" CornerRadius="8"
                     Background="{ThemeResource GeekSubtleSurfaceBrush}"
                     BorderBrush="{ThemeResource GeekCardRimBrush}" BorderThickness="1"
                     Padding="8,10,8,8"
+                    ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}"
                     PointerEntered="IconItem_PointerEntered"
                     PointerExited="IconItem_PointerExited">
                 <Grid RowSpacing="6">
@@ -62,7 +68,7 @@
 
                     <Border Grid.Row="0" Width="44" Height="44" HorizontalAlignment="Center"
                             Style="{StaticResource IconWellBorderStyle}">
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="30" Height="30"
+                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28"
                                Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
 
@@ -70,6 +76,7 @@
                             HorizontalAlignment="Right" VerticalAlignment="Top"
                             Margin="0,-4,-2,0"
                             Style="{StaticResource SubtleIconButtonStyle}"
+                            Background="{ThemeResource GeekDangerSubtleBrush}"
                             Opacity="0" IsHitTestVisible="False"
                             Foreground="{ThemeResource GeekDangerBrush}"
                             AutomationProperties.Name="从当前桌面删除"
@@ -78,12 +85,11 @@
                         <FontIcon Glyph="&#xE74D;" FontSize="12" />
                     </Button>
 
-                    <TextBlock Grid.Row="1" Text="{x:Bind Name, Mode=OneWay}" FontSize="12" FontWeight="SemiBold"
+                    <TextBlock Grid.Row="1" Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="12" FontWeight="SemiBold"
                                TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"
-                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                               ToolTipService.ToolTip="{x:Bind Name, Mode=OneWay}" />
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
 
-                    <TextBlock Grid.Row="2" Text="{x:Bind OriginLabel, Mode=OneWay}"
+                    <TextBlock Grid.Row="2" Text="{x:Bind ShortOriginLabel, Mode=OneWay}"
                                Style="{StaticResource SmallBadgeTextStyle}"
                                HorizontalAlignment="Center" />
                 </Grid>
@@ -98,7 +104,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 页面标题 + 主工具栏（适配 860px–4K 全宽不溢出） -->
+        <!-- 页面标题 + 幽灵化工具胶囊 + 方案 A 极简高定纯白主按钮 -->
         <Grid Grid.Row="0" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -108,24 +114,21 @@
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <TextBlock Text="桌面管理" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
-                <Button x:Name="AddButton" Style="{StaticResource AccentButtonStyle}" Click="AddButton_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE710;" FontSize="13" />
-                        <TextBlock Text="添加图标" FontWeight="SemiBold" />
-                    </StackPanel>
-                </Button>
+                <TextBlock x:Name="SyncStatusText" Text="" Visibility="Collapsed"
+                           FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                           VerticalAlignment="Center" />
             </StackPanel>
 
-            <AutoSuggestBox x:Name="IconSearchBox" Grid.Column="1"
-                            MinWidth="136" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                            PlaceholderText="搜索当前桌面图标…" QueryIcon="Find"
-                            TextChanged="IconSearchBox_TextChanged" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <AutoSuggestBox x:Name="IconSearchBox"
+                                Width="216" VerticalAlignment="Center"
+                                PlaceholderText="搜索当前桌面图标…" QueryIcon="Find"
+                                TextChanged="IconSearchBox_TextChanged" />
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <!-- 列表 / 网格分段视图切换 -->
+                <!-- 幽灵化统一工具胶囊（列表 / 网格 / 多选 | 撤销 / 刷新） -->
                 <Border Background="{ThemeResource GeekSubtleSurfaceBrush}"
                         BorderBrush="{ThemeResource GeekCardRimBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="2">
+                        BorderThickness="1" CornerRadius="6" Padding="3,2">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <ToggleButton x:Name="ListModeButton" IsChecked="True"
                                       Style="{StaticResource SegmentedToggleButtonStyle}"
@@ -141,128 +144,128 @@
                                       Click="ViewModeButton_Click">
                             <FontIcon Glyph="&#xF0E2;" FontSize="13" />
                         </ToggleButton>
+                        <ToggleButton x:Name="MultiSelectModeButton" IsChecked="False"
+                                      Style="{StaticResource SegmentedToggleButtonStyle}"
+                                      AutomationProperties.Name="批量多选模式"
+                                      ToolTipService.ToolTip="开启/关闭复选框多选（平时按住 Ctrl/Shift 也可多选）"
+                                      Click="MultiSelectModeButton_Click">
+                            <FontIcon Glyph="&#xE762;" FontSize="13" />
+                        </ToggleButton>
+
+                        <Rectangle Width="1" Height="16" Fill="{ThemeResource GeekDividerBrush}"
+                                   VerticalAlignment="Center" Margin="3,0" />
+
+                        <Button x:Name="UndoButton" Style="{StaticResource SubtleIconButtonStyle}"
+                                Click="UndoButton_Click" IsEnabled="False"
+                                AutomationProperties.Name="撤销上一次删除"
+                                ToolTipService.ToolTip="撤销上一次删除 (Ctrl+Z)">
+                            <FontIcon Glyph="&#xE7A7;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="RefreshButton" Style="{StaticResource SubtleIconButtonStyle}"
+                                Click="RefreshButton_Click"
+                                AutomationProperties.Name="刷新当前桌面状态"
+                                ToolTipService.ToolTip="刷新当前桌面状态">
+                            <FontIcon Glyph="&#xE72C;" FontSize="13" />
+                        </Button>
                     </StackPanel>
                 </Border>
 
-                <Button x:Name="UndoButton" Click="UndoButton_Click" IsEnabled="False"
-                        ToolTipService.ToolTip="撤销上一次删除 (Ctrl+Z)">
+                <Button x:Name="AddButton" Style="{StaticResource PrimaryCtaButtonStyle}" Click="AddButton_Click">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon Glyph="&#xE7A7;" FontSize="13" />
-                        <TextBlock Text="撤销" />
+                        <FontIcon Glyph="&#xE710;" FontSize="12" />
+                        <TextBlock Text="添加图标" FontWeight="SemiBold" />
                     </StackPanel>
-                </Button>
-                <Button x:Name="RefreshButton" Click="RefreshButton_Click"
-                        AutomationProperties.Name="刷新当前桌面状态"
-                        ToolTipService.ToolTip="刷新当前桌面状态">
-                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
                 </Button>
             </StackPanel>
         </Grid>
 
-        <!-- 上下文批量操作条 / 空选提示栏 + 切换同步流光条 -->
-        <Border Grid.Row="1" Style="{StaticResource FluentSubtleCardStyle}" Padding="0" MinHeight="44">
-            <Grid>
-                <ProgressBar x:Name="SyncProgressBar" Height="2" IsIndeterminate="True"
-                             VerticalAlignment="Top" Visibility="Collapsed" />
+        <!-- 上下文批量操作条（仅选中 >= 1 项时滑出，平时零占用） -->
+        <Border x:Name="SelectionActionBarCard" Grid.Row="1"
+                Style="{StaticResource FluentSubtleCardStyle}" Padding="12,8"
+                Visibility="Collapsed">
+            <Grid x:Name="SelectionActionBar" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-                <Grid Padding="12,8">
-                    <!-- 未选中任何项 -->
-                    <Grid x:Name="IdleHintBar">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon Grid.Column="0" Glyph="&#xE946;" FontSize="14" Margin="0,0,8,0"
-                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="IdleHintText" Grid.Column="1"
-                                   Text="当前桌面共 0 个图标 · 支持拖入文件添加 · 按住 Ctrl/Shift 可多选批量操作"
-                                   Style="{StaticResource CaptionMutedTextStyle}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
-                    </Grid>
+                <Border Grid.Column="0" Style="{StaticResource AccentTagPillBorderStyle}" Padding="10,4">
+                    <TextBlock x:Name="SelectedCountText" Text="已选 0 项" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{ThemeResource GeekOnAccentTextBrush}" />
+                </Border>
 
-                    <!-- 选中 >=1 项时显示批量操作 -->
-                    <Grid x:Name="SelectionActionBar" Visibility="Collapsed" ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <Border Grid.Column="0" Style="{StaticResource AccentTagPillBorderStyle}" Padding="10,4">
-                            <TextBlock x:Name="SelectedCountText" Text="已选 0 项" FontSize="12" FontWeight="SemiBold"
-                                       Foreground="{ThemeResource GeekOnAccentTextBrush}" />
-                        </Border>
-
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <ComboBox x:Name="MoveTargetCombo" Width="136"
-                                      DisplayMemberPath="ComboDisplayName"
-                                      PlaceholderText="目标桌面"
-                                      SelectionChanged="MoveTargetCombo_SelectionChanged" />
-                            <Button x:Name="MoveToDesktopButton" Click="MoveToDesktopButton_Click"
-                                    ToolTipService.ToolTip="将选中图标移动到目标桌面">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE8DE;" FontSize="13" />
-                                    <TextBlock Text="移到该桌面" />
-                                </StackPanel>
-                            </Button>
-                            <Rectangle Width="1" Height="20" Fill="{ThemeResource GeekDividerBrush}"
-                                       VerticalAlignment="Center" Margin="2,0" />
-                            <Button x:Name="UpButton" Click="UpButton_Click"
-                                    AutomationProperties.Name="上移排序"
-                                    ToolTipService.ToolTip="上移排序（单选）">
-                                <FontIcon Glyph="&#xE74A;" FontSize="13" />
-                            </Button>
-                            <Button x:Name="DownButton" Click="DownButton_Click"
-                                    AutomationProperties.Name="下移排序"
-                                    ToolTipService.ToolTip="下移排序（单选）">
-                                <FontIcon Glyph="&#xE74B;" FontSize="13" />
-                            </Button>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <ComboBox x:Name="MoveTargetCombo" Width="136"
+                              DisplayMemberPath="ComboDisplayName"
+                              PlaceholderText="目标桌面"
+                              SelectionChanged="MoveTargetCombo_SelectionChanged" />
+                    <Button x:Name="MoveToDesktopButton" Click="MoveToDesktopButton_Click"
+                            ToolTipService.ToolTip="将选中图标移动到目标桌面">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE8DE;" FontSize="13" />
+                            <TextBlock Text="移到该桌面" />
                         </StackPanel>
+                    </Button>
+                    <Rectangle Width="1" Height="20" Fill="{ThemeResource GeekDividerBrush}"
+                               VerticalAlignment="Center" Margin="2,0" />
+                    <Button x:Name="UpButton" Click="UpButton_Click"
+                            AutomationProperties.Name="上移排序"
+                            ToolTipService.ToolTip="上移排序（单选）">
+                        <FontIcon Glyph="&#xE74A;" FontSize="13" />
+                    </Button>
+                    <Button x:Name="DownButton" Click="DownButton_Click"
+                            AutomationProperties.Name="下移排序"
+                            ToolTipService.ToolTip="下移排序（单选）">
+                        <FontIcon Glyph="&#xE74B;" FontSize="13" />
+                    </Button>
+                </StackPanel>
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <Button x:Name="RemoveButton" Click="RemoveButton_Click"
-                                    Foreground="{ThemeResource GeekDangerBrush}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <FontIcon Glyph="&#xE74D;" FontSize="13" />
-                                    <TextBlock Text="删除" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="ClearSelectionButton" Click="ClearSelectionButton_Click"
-                                    AutomationProperties.Name="取消选择"
-                                    ToolTipService.ToolTip="取消选择">
-                                <FontIcon Glyph="&#xE711;" FontSize="12" />
-                            </Button>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button x:Name="RemoveButton" Click="RemoveButton_Click"
+                            Foreground="{ThemeResource GeekDangerBrush}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE74D;" FontSize="13" />
+                            <TextBlock Text="删除" />
                         </StackPanel>
-                    </Grid>
-                </Grid>
+                    </Button>
+                    <Button x:Name="ClearSelectionButton" Click="ClearSelectionButton_Click"
+                            AutomationProperties.Name="取消选择"
+                            ToolTipService.ToolTip="取消选择">
+                        <FontIcon Glyph="&#xE711;" FontSize="12" />
+                    </Button>
+                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 主工作区：左图标列表/网格卡片 + 右虚拟桌面与显示卡片 -->
+        <!-- 主工作区：左图标列表/网格卡片 + 右侧一体化桌面控制台（左右顶底齐平） -->
         <Grid Grid.Row="2" ColumnSpacing="14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="260" />
             </Grid.ColumnDefinitions>
 
             <!-- 左侧：当前桌面图标卡片 -->
             <Border x:Name="IconsCardBorder" Grid.Column="0" Style="{StaticResource FluentCardStyle}" Padding="0">
                 <Grid>
-                    <!-- 列表视图 -->
+                    <!-- 顶部 2px 桌面切换同步流光条 -->
+                    <ProgressBar x:Name="SyncProgressBar" Height="2" IsIndeterminate="True"
+                                 VerticalAlignment="Top" Visibility="Collapsed" Canvas.ZIndex="2" />
+                    <!-- 列表视图（默认 Extended 智能选择：无满屏空方框，支持点选与 Ctrl/Shift 多选） -->
                     <ListView x:Name="IconsList"
-                              SelectionMode="Multiple"
+                              SelectionMode="Extended"
                               SelectionChanged="IconsList_SelectionChanged"
                               AllowDrop="True"
                               DragOver="IconsSurface_DragOver"
                               DragLeave="IconsSurface_DragLeave"
                               Drop="IconsSurface_Drop"
-                              Padding="6"
+                              Padding="8,8"
                               ItemTemplate="{StaticResource DesktopIconListTemplate}" />
 
                     <!-- 网格视图 -->
                     <GridView x:Name="IconsGrid"
                               Visibility="Collapsed"
-                              SelectionMode="Multiple"
+                              SelectionMode="Extended"
                               SelectionChanged="IconsGrid_SelectionChanged"
                               AllowDrop="True"
                               DragOver="IconsSurface_DragOver"
@@ -300,68 +303,90 @@
                                    FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
                         <TextBlock x:Name="EmptyStateSubtitle" Text="点击上方“添加图标”或直接把文件拖到这里"
                                    Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center" />
-                        <Button x:Name="EmptyActionButton" Content="添加图标" Style="{StaticResource AccentButtonStyle}"
+                        <Button x:Name="EmptyActionButton" Content="添加图标" Style="{StaticResource PrimaryCtaButtonStyle}"
                                 Click="EmptyActionButton_Click" HorizontalAlignment="Center" Margin="0,4,0,0" />
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- 右侧：虚拟桌面快切卡片 + 当前桌面显示开关 -->
-            <Grid Grid.Column="1" RowSpacing="12">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+            <!-- 右侧：与左侧等高齐平的一体化连续面板（消除多卡悬浮与下方空白断层） -->
+            <Border Grid.Column="1" Style="{StaticResource FluentCardStyle}" Padding="0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <Border Grid.Row="0" Style="{StaticResource FluentCardStyle}" Padding="14">
-                    <Grid RowSpacing="10">
+                    <!-- 上部：当前桌面焦点计数头 + 虚拟桌面切换列表 -->
+                    <Grid Grid.Row="0" Padding="16,16,16,10" RowSpacing="14">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0">
-                            <TextBlock Text="虚拟桌面" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
-                            <Border Style="{StaticResource TagPillBorderStyle}" HorizontalAlignment="Right">
-                                <TextBlock x:Name="DesktopCountBadge" Text="0 个" Style="{StaticResource SmallBadgeTextStyle}" />
-                            </Border>
-                        </Grid>
+                        <!-- 焦点状态头：绿点 + 当前桌面名 + 大号精致数字 -->
+                        <StackPanel Grid.Row="0" Spacing="4">
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <Ellipse Width="7" Height="7" Fill="{ThemeResource GeekSuccessDotBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="CurrentDesktopTitleText" Text="桌面 1"
+                                               FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Border Style="{StaticResource TagPillBorderStyle}" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="DesktopCountBadge" Text="0 个" Style="{StaticResource SmallBadgeTextStyle}" />
+                                </Border>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,2,0,0">
+                                <TextBlock x:Name="CurrentDesktopCountNumber" Text="0"
+                                           FontSize="32" FontWeight="SemiBold" LineHeight="36"
+                                           VerticalAlignment="Bottom" />
+                                <TextBlock x:Name="CurrentDesktopCountUnit" Text="个图标"
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                            </StackPanel>
+                        </StackPanel>
 
                         <ListView x:Name="DesktopList" Grid.Row="1"
                                   SelectionMode="Single"
+                                  ItemContainerStyle="{StaticResource DesktopSwitchListItemStyle}"
                                   SelectionChanged="DesktopList_SelectionChanged">
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="models:DesktopSummaryItem">
-                                    <Grid Margin="0,2">
-                                        <!-- 当前桌面高亮描边底层 -->
+                                    <Grid Margin="0,1">
+                                        <!-- 单层柔和主题高亮底层 -->
                                         <Border Visibility="{x:Bind IsCurrent}"
                                                 CornerRadius="6"
                                                 Background="{ThemeResource GeekAccentSubtleBrush}"
                                                 BorderBrush="{ThemeResource GeekAccentBorderBrush}"
                                                 BorderThickness="1" />
 
-                                        <Grid ColumnSpacing="8" Padding="8,7">
+                                        <Grid ColumnSpacing="10" Padding="10,8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
 
-                                            <Border Grid.Column="0" Width="22" Height="22" CornerRadius="11"
-                                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                                <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="SemiBold"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Border>
-
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                <Border Style="{StaticResource AccentTagPillBorderStyle}"
-                                                        Visibility="{x:Bind IsCurrent}" Padding="6,1">
-                                                    <TextBlock Text="当前" FontSize="10" FontWeight="SemiBold"
-                                                               Foreground="{ThemeResource GeekOnAccentTextBrush}" />
+                                            <Grid Grid.Column="0" Width="22" Height="22">
+                                                <Border CornerRadius="11" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                        Visibility="{x:Bind IsNotCurrent}">
+                                                    <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                                                 </Border>
-                                            </StackPanel>
+                                                <Border CornerRadius="11" Background="{ThemeResource GeekAccentBrush}"
+                                                        Visibility="{x:Bind IsCurrent}">
+                                                    <TextBlock Text="{x:Bind IndexText}" FontSize="11" FontWeight="Bold"
+                                                               Foreground="{ThemeResource GeekOnAccentTextBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </Grid>
+
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontSize="13" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 
                                             <TextBlock Grid.Column="2" Text="{x:Bind CountLabel}"
                                                        Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
@@ -370,21 +395,19 @@
                                 </DataTemplate>
                             </ListView.ItemTemplate>
                         </ListView>
-
-                        <TextBlock Grid.Row="2" Text="点击切换桌面 · 快捷键 Ctrl+Alt+1~4"
-                                   Style="{StaticResource SmallBadgeTextStyle}" TextWrapping="Wrap" />
                     </Grid>
-                </Border>
 
-                <Border Grid.Row="1" Style="{StaticResource FluentCompactCardStyle}">
-                    <Grid ColumnSpacing="10">
+                    <Rectangle Grid.Row="1" Height="1" Fill="{ThemeResource GeekDividerBrush}" Margin="14,0" />
+
+                    <!-- 中下部固定区：当前桌面图标显示开关 -->
+                    <Grid Grid.Row="2" Padding="14,12" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                             <TextBlock Text="显示当前桌面图标" FontWeight="SemiBold" FontSize="13" />
-                            <TextBlock Text="快捷键 Ctrl+Alt+S" Style="{StaticResource SmallBadgeTextStyle}" />
+                            <TextBlock Text="隐藏后仅收起桌面图标层" Style="{StaticResource SmallBadgeTextStyle}" />
                         </StackPanel>
                         <ToggleSwitch x:Name="OverlayToggle" Grid.Column="1"
                                       OnContent="" OffContent="" MinWidth="0"
@@ -392,8 +415,46 @@
                                       VerticalAlignment="Center"
                                       Toggled="OverlayToggle_Toggled" />
                     </Grid>
-                </Border>
-            </Grid>
+
+                    <Rectangle Grid.Row="3" Height="1" Fill="{ThemeResource GeekDividerBrush}" Margin="14,0" />
+
+                    <!-- 底部固定区：拆分键帽快捷键速查 -->
+                    <StackPanel Grid.Row="4" Padding="14,12,14,14" Spacing="9">
+                        <Grid>
+                            <TextBlock Text="快速切换桌面" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="Alt" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="1~4" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                        <Grid>
+                            <TextBlock Text="显隐桌面图标" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="Alt" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
+                                    <TextBlock Text="S" FontSize="10" FontFamily="Consolas" />
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

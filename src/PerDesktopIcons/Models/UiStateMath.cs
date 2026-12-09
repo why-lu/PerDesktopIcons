@@ -28,6 +28,7 @@ public sealed record DesktopSummaryItem(
     string CountLabel)
 {
     public string IndexText => Index.ToString();
+    public bool IsNotCurrent => !IsCurrent;
     public string ComboDisplayName => IsCurrent ? $"{Name}（当前）" : Name;
 }
 
@@ -431,5 +432,39 @@ public static class UiStateMath
             || fileName.Contains(q, StringComparison.OrdinalIgnoreCase)
             || originLabel.Contains(q, StringComparison.OrdinalIgnoreCase)
             || (matchDesktopsLabel && desktopsLabel.Contains(q, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 生成清爽的图标主显示名：去掉冗余的“（公共）”/“(公共)”标注，并隐藏 .lnk / .url 快捷方式后缀；
+    /// 普通文档扩展名（如 .pdf、.docx）保留以便识别。
+    /// </summary>
+    public static string FormatCleanIconDisplayName(string? name, string? fileName)
+    {
+        var raw = !string.IsNullOrWhiteSpace(fileName) ? fileName.Trim() : (name?.Trim() ?? string.Empty);
+        if (string.IsNullOrEmpty(raw))
+        {
+            return string.Empty;
+        }
+
+        // 兜底剔除可能残留在 name 末尾的“（公共）”或“(公共)”后缀
+        if (raw.EndsWith("（公共）", StringComparison.Ordinal))
+        {
+            raw = raw[..^4].TrimEnd();
+        }
+        else if (raw.EndsWith("(公共)", StringComparison.Ordinal))
+        {
+            raw = raw[..^4].TrimEnd();
+        }
+
+        if (raw.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && raw.Length > 4)
+        {
+            raw = raw[..^4];
+        }
+        else if (raw.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && raw.Length > 4)
+        {
+            raw = raw[..^4];
+        }
+
+        return raw;
     }
 }

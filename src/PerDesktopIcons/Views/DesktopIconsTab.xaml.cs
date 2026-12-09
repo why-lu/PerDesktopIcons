@@ -78,6 +78,7 @@ public sealed partial class DesktopIconsTab : UserControl
         DesktopList.ItemsSource = _desktops;
         DesktopCountBadge.Text = $"{_desktops.Count} 个";
         var currentItem = _desktops.FirstOrDefault(d => d.IsCurrent);
+        CurrentDesktopTitleText.Text = currentItem?.Name ?? "虚拟桌面";
         DesktopList.SelectedItem = currentItem;
 
         var previousTargetKey = (MoveTargetCombo.SelectedItem as DesktopSummaryItem)?.Key;
@@ -146,15 +147,48 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void UpdateIdleHintText()
     {
+        var query = IconSearchBox.Text?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            CurrentDesktopCountNumber.Text = _icons.Count.ToString();
+            CurrentDesktopCountUnit.Text = "个图标";
+        }
+        else
+        {
+            CurrentDesktopCountNumber.Text = _iconsView.Count.ToString();
+            CurrentDesktopCountUnit.Text = $"/ {_icons.Count} 个图标";
+        }
+
         if (_isSyncing && !string.IsNullOrEmpty(_syncMessage))
         {
-            IdleHintText.Text = _syncMessage;
-            return;
+            SyncStatusText.Text = _syncMessage;
+            SyncStatusText.Visibility = Visibility.Visible;
         }
-        var query = IconSearchBox.Text?.Trim() ?? string.Empty;
-        IdleHintText.Text = string.IsNullOrWhiteSpace(query)
-            ? $"当前桌面共 {_icons.Count} 个图标 · 支持拖入文件添加 · 按住 Ctrl/Shift 可多选批量操作"
-            : $"搜索命中 {_iconsView.Count} / 共 {_icons.Count} 个图标 · 按住 Ctrl/Shift 可多选";
+        else
+        {
+            SyncStatusText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void MultiSelectModeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var selectedSnapshot = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        var mode = MultiSelectModeButton.IsChecked == true
+            ? ListViewSelectionMode.Multiple
+            : ListViewSelectionMode.Extended;
+
+        _syncingSelection = true;
+        IconsList.SelectionMode = mode;
+        IconsGrid.SelectionMode = mode;
+        foreach (var item in selectedSnapshot)
+        {
+            if (_iconsView.Contains(item) && !ActiveSelector.SelectedItems.Contains(item))
+            {
+                ActiveSelector.SelectedItems.Add(item);
+            }
+        }
+        _syncingSelection = false;
+        UpdateSelectionBar();
     }
 
     private ListViewBase ActiveSelector => _isGridMode ? IconsGrid : IconsList;
@@ -239,14 +273,13 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         var count = ActiveSelector.SelectedItems.Count;
         var hasSelection = count > 0;
-        var wasSelectionVisible = SelectionActionBar.Visibility == Visibility.Visible;
+        var wasSelectionVisible = SelectionActionBarCard.Visibility == Visibility.Visible;
 
-        IdleHintBar.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
-        SelectionActionBar.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+        SelectionActionBarCard.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
 
-        if (hasSelection != wasSelectionVisible && !_loading)
+        if (hasSelection && !wasSelectionVisible && !_loading)
         {
-            MotionHelper.AnimateFadeIn(hasSelection ? SelectionActionBar : IdleHintBar, MotionHelper.MicroMs);
+            MotionHelper.AnimateFadeIn(SelectionActionBarCard, MotionHelper.MicroMs);
         }
 
         if (hasSelection)
@@ -297,13 +330,18 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void RowDeleteButton_Click(object sender, RoutedEventArgs e)
     {
+        if (sender is Button btn)
+        {
+            btn.IsHitTestVisible = false;
+            MotionHelper.AnimateOpacity(btn, 0f, 0);
+        }
         if ((sender as FrameworkElement)?.DataContext is not ManagedIconInfo info)
         {
             return;
         }
         _host.Icons?.RemoveIcons(new[] { info.Name });
         StateRefreshRequested?.Invoke();
-        StatusMessage?.Invoke($"已删除「{info.Name}」（Ctrl+Z 可撤销）");
+        StatusMessage?.Invoke($"已删除「{info.DisplayName}」（Ctrl+Z 可撤销）");
     }
 
     private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)

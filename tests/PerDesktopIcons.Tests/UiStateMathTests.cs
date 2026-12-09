@@ -306,4 +306,15 @@ public sealed class UiStateMathTests
             "Code", "Code.lnk", "用户桌面", "桌面 1、桌面 2", isPublic: false,
             query: "桌面 2", originFilter: UiStateMath.IconOriginFilter.All, matchDesktopsLabel: false));
     }
+
+    [Theory]
+    [InlineData("Microsoft Edge.lnk（公共）", "Microsoft Edge.lnk", "Microsoft Edge")]
+    [InlineData("微信.lnk (公共)", "", "微信")]
+    [InlineData("腾讯视频.url", "腾讯视频.url", "腾讯视频")]
+    [InlineData("高等数学.pdf", "高等数学.pdf", "高等数学.pdf")]
+    [InlineData("github.lnk", "github.lnk", "github")]
+    public void FormatCleanIconDisplayName_StripsShortcutExtensionAndPublicSuffix(string name, string fileName, string expected)
+    {
+        Assert.Equal(expected, UiStateMath.FormatCleanIconDisplayName(name, fileName));
+    }
 }

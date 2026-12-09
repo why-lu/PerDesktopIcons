@@ -93,13 +93,18 @@ public sealed partial class SettingsTab : UserControl
 
     private static UIElement? FindHoverLayer(DependencyObject root)
     {
-        if (VisualTreeHelper.GetChildrenCount(root) > 0 &&
-            VisualTreeHelper.GetChild(root, 0) is Grid grid &&
-            VisualTreeHelper.GetChildrenCount(grid) > 0 &&
-            VisualTreeHelper.GetChild(grid, 0) is Border hoverLayer &&
-            hoverLayer.Tag as string == "CardHoverLayer")
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
         {
-            return hoverLayer;
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is Border hoverLayer && hoverLayer.Tag as string == "CardHoverLayer")
+            {
+                return hoverLayer;
+            }
+            if (child is Grid innerGrid && FindHoverLayer(innerGrid) is UIElement nested)
+            {
+                return nested;
+            }
         }
         return null;
     }

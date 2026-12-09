@@ -12,111 +12,109 @@
         <StackPanel Spacing="18" Padding="0,0,6,18" MaxWidth="920" HorizontalAlignment="Stretch">
 
             <!-- 页面标题 -->
-            <StackPanel Spacing="4">
-                <TextBlock Text="设置与关于" Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="管理启动行为、外观主题、全局快捷键、排障日志与应用更新"
-                           Style="{StaticResource CaptionMutedTextStyle}" />
-            </StackPanel>
+            <TextBlock Text="设置与关于" Style="{StaticResource PageTitleTextStyle}" />
 
-            <!-- 1. 常规与外观 -->
+            <!-- 1. 常规与外观（Apple 分组卡片：单卡连续分隔，告别零散方块堆叠） -->
             <StackPanel Spacing="8">
                 <TextBlock Text="常规与外观" Style="{StaticResource SectionTitleTextStyle}" />
 
-                <!-- 开机自动启动 SettingsCard -->
-                <Border Style="{StaticResource FluentCardStyle}" Padding="0"
-                        PointerEntered="SettingsCard_PointerEntered"
-                        PointerExited="SettingsCard_PointerExited">
-                    <Grid>
-                        <Border Tag="CardHoverLayer" CornerRadius="8" IsHitTestVisible="False"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
-                        <Grid ColumnSpacing="14" Padding="16,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="36" Height="36" Style="{StaticResource IconWellBorderStyle}">
-                                <FontIcon Glyph="&#xE7E8;" FontSize="16"
-                                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="开机自动启动" FontWeight="SemiBold" />
-                                <TextBlock x:Name="AutoStartCaptionText"
-                                           Text="登录后静默驻留系统托盘，自动接管分桌面图标与壁纸"
-                                           Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <ProgressRing x:Name="AutoStartLoadingRing" Width="16" Height="16"
-                                              IsActive="True" Visibility="Visible" />
-                                <ToggleSwitch x:Name="AutoStartToggle"
-                                              OnContent="开启" OffContent="关闭" MinWidth="0"
-                                              IsEnabled="False"
-                                              AutomationProperties.Name="开机自动启动"
-                                              VerticalAlignment="Center" Toggled="AutoStartToggle_Toggled" />
-                            </StackPanel>
-                        </Grid>
-                    </Grid>
-                </Border>
-
-                <!-- 应用主题 SettingsCard（三段式即时切换） -->
-                <Border Style="{StaticResource FluentCardStyle}" Padding="0"
-                        PointerEntered="SettingsCard_PointerEntered"
-                        PointerExited="SettingsCard_PointerExited">
-                    <Grid>
-                        <Border Tag="CardHoverLayer" CornerRadius="8" IsHitTestVisible="False"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
-                        <Grid ColumnSpacing="14" Padding="16,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="36" Height="36" Style="{StaticResource IconWellBorderStyle}">
-                                <FontIcon Glyph="&#xE790;" FontSize="16"
-                                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="应用主题" FontWeight="SemiBold" />
-                                <TextBlock Text="选择窗口配色模式，立即生效并自动保存"
-                                           Style="{StaticResource CaptionMutedTextStyle}" />
-                            </StackPanel>
-
-                            <Border Grid.Column="2" VerticalAlignment="Center"
-                                    Background="{ThemeResource GeekSubtleSurfaceBrush}"
-                                    BorderBrush="{ThemeResource GeekCardRimBrush}"
-                                    BorderThickness="1" CornerRadius="4" Padding="3">
-                                <StackPanel Orientation="Horizontal" Spacing="3">
-                                    <ToggleButton x:Name="ThemeSystemButton" Tag="System"
-                                                  Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                  Padding="10,5" FontSize="12"
-                                                  Click="ThemeSegmentButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon Glyph="&#xE770;" FontSize="12" />
-                                            <TextBlock Text="跟随系统" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                    <ToggleButton x:Name="ThemeLightButton" Tag="Light"
-                                                  Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                  Padding="10,5" FontSize="12"
-                                                  Click="ThemeSegmentButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon Glyph="&#xE706;" FontSize="12" />
-                                            <TextBlock Text="浅色" />
-                                        </StackPanel>
-                                    </ToggleButton>
-                                    <ToggleButton x:Name="ThemeDarkButton" Tag="Dark"
-                                                  Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                  Padding="10,5" FontSize="12"
-                                                  Click="ThemeSegmentButton_Click">
-                                        <StackPanel Orientation="Horizontal" Spacing="5">
-                                            <FontIcon Glyph="&#xE708;" FontSize="12" />
-                                            <TextBlock Text="深色" />
-                                        </StackPanel>
-                                    </ToggleButton>
+                <Border Style="{StaticResource FluentCardStyle}" Padding="0">
+                    <StackPanel>
+                        <!-- 开机自动启动行 -->
+                        <Grid Background="Transparent"
+                              PointerEntered="SettingsCard_PointerEntered"
+                              PointerExited="SettingsCard_PointerExited">
+                            <Border Tag="CardHoverLayer" CornerRadius="8,8,0,0" IsHitTestVisible="False"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
+                            <Grid ColumnSpacing="14" Padding="16,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
+                                    <FontIcon Glyph="&#xE7E8;" FontSize="15"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="开机自动启动" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="AutoStartCaptionText"
+                                               Text="登录后静默驻留系统托盘，自动接管分桌面图标与壁纸"
+                                               Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
                                 </StackPanel>
-                            </Border>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <ProgressRing x:Name="AutoStartLoadingRing" Width="16" Height="16"
+                                                  IsActive="True" Visibility="Visible" />
+                                    <ToggleSwitch x:Name="AutoStartToggle"
+                                                  OnContent="开启" OffContent="关闭" MinWidth="0"
+                                                  IsEnabled="False"
+                                                  AutomationProperties.Name="开机自动启动"
+                                                  VerticalAlignment="Center" Toggled="AutoStartToggle_Toggled" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
-                    </Grid>
+
+                        <Rectangle Height="1" Fill="{ThemeResource GeekDividerBrush}" Margin="16,0" />
+
+                        <!-- 应用主题行（三段式即时切换） -->
+                        <Grid Background="Transparent"
+                              PointerEntered="SettingsCard_PointerEntered"
+                              PointerExited="SettingsCard_PointerExited">
+                            <Border Tag="CardHoverLayer" CornerRadius="0,0,8,8" IsHitTestVisible="False"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
+                            <Grid ColumnSpacing="14" Padding="16,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
+                                    <FontIcon Glyph="&#xE790;" FontSize="15"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="应用主题" FontWeight="SemiBold" />
+                                    <TextBlock Text="选择窗口配色模式，立即生效并自动保存"
+                                               Style="{StaticResource CaptionMutedTextStyle}" />
+                                </StackPanel>
+
+                                <Border Grid.Column="2" VerticalAlignment="Center"
+                                        Background="{ThemeResource GeekSubtleSurfaceBrush}"
+                                        BorderBrush="{ThemeResource GeekCardRimBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="3,2">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <ToggleButton x:Name="ThemeSystemButton" Tag="System"
+                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
+                                                      Padding="10,5" FontSize="12"
+                                                      Click="ThemeSegmentButton_Click">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon Glyph="&#xE770;" FontSize="12" />
+                                                <TextBlock Text="跟随系统" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeLightButton" Tag="Light"
+                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
+                                                      Padding="10,5" FontSize="12"
+                                                      Click="ThemeSegmentButton_Click">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon Glyph="&#xE706;" FontSize="12" />
+                                                <TextBlock Text="浅色" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeDarkButton" Tag="Dark"
+                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
+                                                      Padding="10,5" FontSize="12"
+                                                      Click="ThemeSegmentButton_Click">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon Glyph="&#xE708;" FontSize="12" />
+                                                <TextBlock Text="深色" />
+                                            </StackPanel>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
                 </Border>
             </StackPanel>
 
@@ -167,69 +165,71 @@
                 </Border>
             </StackPanel>
 
-            <!-- 3. 诊断与存储 -->
+            <!-- 3. 诊断与存储（Apple 分组卡片） -->
             <StackPanel Spacing="8">
                 <TextBlock Text="诊断与存储" Style="{StaticResource SectionTitleTextStyle}" />
 
-                <Border Style="{StaticResource FluentCardStyle}" Padding="0"
-                        PointerEntered="SettingsCard_PointerEntered"
-                        PointerExited="SettingsCard_PointerExited">
-                    <Grid>
-                        <Border Tag="CardHoverLayer" CornerRadius="8" IsHitTestVisible="False"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
-                        <Grid ColumnSpacing="14" Padding="16,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="36" Height="36" Style="{StaticResource IconWellBorderStyle}">
-                                <FontIcon Glyph="&#xE9F5;" FontSize="16"
-                                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="运行日志（排障用）" FontWeight="SemiBold" />
-                                <TextBlock Text="记录桌面切换、图标对账与壁纸同步状态到 app.log"
-                                           Style="{StaticResource CaptionMutedTextStyle}" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                <Button x:Name="OpenLogFolderButton" Content="打开日志目录" Click="OpenLogFolderButton_Click" />
-                                <ToggleSwitch x:Name="LogToggle" OnContent="开启" OffContent="关闭" MinWidth="0"
-                                              AutomationProperties.Name="开启运行日志"
-                                              Toggled="LogToggle_Toggled" />
-                            </StackPanel>
+                <Border Style="{StaticResource FluentCardStyle}" Padding="0">
+                    <StackPanel>
+                        <Grid Background="Transparent"
+                              PointerEntered="SettingsCard_PointerEntered"
+                              PointerExited="SettingsCard_PointerExited">
+                            <Border Tag="CardHoverLayer" CornerRadius="8,8,0,0" IsHitTestVisible="False"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
+                            <Grid ColumnSpacing="14" Padding="16,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
+                                    <FontIcon Glyph="&#xE9F5;" FontSize="15"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="运行日志（排障用）" FontWeight="SemiBold" />
+                                    <TextBlock Text="记录桌面切换、图标对账与壁纸同步状态到 app.log"
+                                               Style="{StaticResource CaptionMutedTextStyle}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <Button x:Name="OpenLogFolderButton" Content="打开日志目录" Click="OpenLogFolderButton_Click" />
+                                    <ToggleSwitch x:Name="LogToggle" OnContent="开启" OffContent="关闭" MinWidth="0"
+                                                  AutomationProperties.Name="开启运行日志"
+                                                  Toggled="LogToggle_Toggled" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
-                    </Grid>
-                </Border>
 
-                <Border Style="{StaticResource FluentCardStyle}" Padding="0"
-                        PointerEntered="SettingsCard_PointerEntered"
-                        PointerExited="SettingsCard_PointerExited">
-                    <Grid>
-                        <Border Tag="CardHoverLayer" CornerRadius="8" IsHitTestVisible="False"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
-                        <Grid ColumnSpacing="14" Padding="16,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="36" Height="36" Style="{StaticResource IconWellBorderStyle}">
-                                <FontIcon Glyph="&#xE74E;" FontSize="16"
-                                          Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="桌面原始备份" FontWeight="SemiBold" />
-                                <TextBlock x:Name="BackupStatusText"
-                                           Text="首次运行会自动备份原始桌面（单文件限 50 MB），也可随时手动备份"
-                                           Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <Button x:Name="BackupNowButton" Content="立即备份" Click="BackupNowButton_Click" />
-                                <Button x:Name="OpenBackupFolderButton" Content="打开备份目录" Click="OpenBackupFolderButton_Click" />
-                            </StackPanel>
+                        <Rectangle Height="1" Fill="{ThemeResource GeekDividerBrush}" Margin="16,0" />
+
+                        <Grid Background="Transparent"
+                              PointerEntered="SettingsCard_PointerEntered"
+                              PointerExited="SettingsCard_PointerExited">
+                            <Border Tag="CardHoverLayer" CornerRadius="0,0,8,8" IsHitTestVisible="False"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" Opacity="0" />
+                            <Grid ColumnSpacing="14" Padding="16,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
+                                    <FontIcon Glyph="&#xE74E;" FontSize="15"
+                                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="桌面原始备份" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="BackupStatusText"
+                                               Text="首次运行会自动备份原始桌面（单文件限 50 MB），也可随时手动备份"
+                                               Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button x:Name="BackupNowButton" Content="立即备份" Click="BackupNowButton_Click" />
+                                    <Button x:Name="OpenBackupFolderButton" Content="打开备份目录" Click="OpenBackupFolderButton_Click" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
-                    </Grid>
+                    </StackPanel>
                 </Border>
 
                 <!-- 渐进式披露：环境与存储路径明细默认收起 -->
@@ -311,7 +311,7 @@
 
                             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                 <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdateButton_Click" />
-                                <Button x:Name="InstallUpdateButton" Content="下载并安装" Style="{StaticResource AccentButtonStyle}"
+                                <Button x:Name="InstallUpdateButton" Content="下载并安装" Style="{StaticResource PrimaryCtaButtonStyle}"
                                         Click="InstallUpdateButton_Click" IsEnabled="False" Visibility="Collapsed" />
                             </StackPanel>
                         </Grid>

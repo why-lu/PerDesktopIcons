@@ -388,8 +388,9 @@ public sealed partial class MainWindow : Window
         var displaySig = _host.Icons?.CurrentDisplaySignature ?? "default";
 
         TitleDesktopStatusText.Text = probe.Available
-            ? $"{desktopLabel} · {displaySig}"
-            : $"{desktopLabel} · 虚拟桌面受限";
+            ? desktopLabel
+            : $"{desktopLabel} · 受限";
+        FlyoutDisplaySigText.Text = $"显示配置：{displaySig}";
 
         DesktopStatusOkDot.Visibility = probe.Available ? Visibility.Visible : Visibility.Collapsed;
         DesktopStatusErrorDot.Visibility = probe.Available ? Visibility.Collapsed : Visibility.Visible;

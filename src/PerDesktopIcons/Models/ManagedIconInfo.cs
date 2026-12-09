@@ -21,35 +21,81 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     public string Name
     {
         get => _name;
-        set => SetField(ref _name, value);
+        set
+        {
+            if (SetField(ref _name, value))
+            {
+                OnPropertyChanged(nameof(DisplayName));
+                OnPropertyChanged(nameof(TooltipText));
+            }
+        }
     }
 
     /// <summary>不含“（公共）”后缀的真实文件名，供移动等操作使用。</summary>
     public string FileName
     {
         get => _fileName;
-        set => SetField(ref _fileName, value);
+        set
+        {
+            if (SetField(ref _fileName, value))
+            {
+                OnPropertyChanged(nameof(DisplayName));
+                OnPropertyChanged(nameof(TooltipText));
+            }
+        }
     }
 
     /// <summary>图标来源：true 为公共桌面，false 为用户桌面。</summary>
     public bool IsPublic
     {
         get => _isPublic;
-        set => SetField(ref _isPublic, value);
+        set
+        {
+            if (SetField(ref _isPublic, value))
+            {
+                OnPropertyChanged(nameof(IsUser));
+                OnPropertyChanged(nameof(ShortOriginLabel));
+            }
+        }
     }
+
+    public bool IsUser => !_isPublic;
+
+    /// <summary>清爽显示名（隐藏 .lnk/.url 及重复的“（公共）”后缀）。</summary>
+    public string DisplayName => UiStateMath.FormatCleanIconDisplayName(_name, _fileName);
+
+    /// <summary>精简来源词（公共 / 用户），降低满屏胶囊视觉噪音。</summary>
+    public string ShortOriginLabel => _isPublic ? "公共" : "用户";
+
+    /// <summary>完整文件名与路径提示，供 Tooltip 查看原始信息。</summary>
+    public string TooltipText => string.IsNullOrWhiteSpace(_sourcePath)
+        ? _name
+        : $"{(string.IsNullOrWhiteSpace(_fileName) ? _name : _fileName)} · {_originLabel}\n{_sourcePath}";
 
     /// <summary>可用于拖放的真实文件路径。</summary>
     public string SourcePath
     {
         get => _sourcePath;
-        set => SetField(ref _sourcePath, value);
+        set
+        {
+            if (SetField(ref _sourcePath, value))
+            {
+                OnPropertyChanged(nameof(TooltipText));
+            }
+        }
     }
 
     /// <summary>来源：用户桌面 / 公共桌面。</summary>
     public string OriginLabel
     {
         get => _originLabel;
-        set => SetField(ref _originLabel, value);
+        set
+        {
+            if (SetField(ref _originLabel, value))
+            {
+                OnPropertyChanged(nameof(TooltipText));
+            }
+        }
     }
 
     /// <summary>出现在哪些虚拟桌面（如“桌面 1、桌面 2”）。</summary>
@@ -94,12 +140,14 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
-    private void SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    private bool SetField<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
         if (!EqualityComparer<T>.Default.Equals(field, value))
         {
             field = value;
             OnPropertyChanged(name);
+            return true;
         }
+        return false;
     }
 }
