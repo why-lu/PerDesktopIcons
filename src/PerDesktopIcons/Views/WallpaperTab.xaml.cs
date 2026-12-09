@@ -175,17 +175,24 @@ public sealed partial class WallpaperTab : UserControl
         var key = ActiveDesktopKey;
         var cfg = _host.Config.Current;
 
-        var wePath = _host.Icons?.GetWeWallpaper(key);
-        var weMatch = !string.IsNullOrEmpty(wePath)
+        var rawWePath = _host.Icons?.GetWeWallpaper(key);
+        var wePath = !string.IsNullOrEmpty(rawWePath) && File.Exists(rawWePath) ? rawWePath : null;
+        var weMatch = wePath is not null
             ? _weItems.FirstOrDefault(i => string.Equals(i.Path, wePath, StringComparison.OrdinalIgnoreCase))
             : null;
 
-        var livelyPath = _host.Icons?.GetLivelyWallpaper(key);
-        var livelyMatch = !string.IsNullOrEmpty(livelyPath)
+        var rawLivelyPath = _host.Icons?.GetLivelyWallpaper(key);
+        var livelyPath = !string.IsNullOrEmpty(rawLivelyPath) && (Directory.Exists(rawLivelyPath) || File.Exists(rawLivelyPath))
+            ? rawLivelyPath
+            : null;
+        var livelyMatch = livelyPath is not null
             ? _livelyItems.FirstOrDefault(i => string.Equals(i.Path, livelyPath, StringComparison.OrdinalIgnoreCase))
             : null;
 
-        var staticPath = _host.Icons?.GetWallpaper(key);
+        var rawStaticPath = _host.Icons?.GetWallpaper(key);
+        var staticPath = !string.IsNullOrEmpty(rawStaticPath) && WallpaperService.IsValidImage(rawStaticPath)
+            ? rawStaticPath
+            : null;
 
         var hero = UiStateMath.ResolveActiveWallpaperHero(
             enableWe: cfg.EnableWallpaperEngineSync,
@@ -251,14 +258,9 @@ public sealed partial class WallpaperTab : UserControl
         if (_suppressStaticToggle) return;
         _host.Config.Current.EnableDesktopWallpaper = WallpaperToggle.IsOn;
         _host.Config.Save();
-        var key = ActiveDesktopKey;
         if (WallpaperToggle.IsOn)
         {
-            var wp = _host.Icons?.GetWallpaper(key);
-            if (!string.IsNullOrEmpty(wp))
-            {
-                WallpaperService.Set(wp);
-            }
+            _host.Icons?.ApplyCurrentWallpaper(forceCloseDynamic: true);
         }
         else
         {
@@ -267,6 +269,7 @@ public sealed partial class WallpaperTab : UserControl
             {
                 WallpaperService.Set(original);
             }
+            _host.Icons?.ApplyCurrentWallpaper();
         }
         _ = RefreshHeroAsync();
     }
@@ -308,14 +311,6 @@ public sealed partial class WallpaperTab : UserControl
             case WallpaperHeroSource.StaticImage:
             case WallpaperHeroSource.BingDaily:
                 _host.Icons?.SetWallpaper(key, null);
-                if (_host.Config.Current.EnableDesktopWallpaper)
-                {
-                    var original = _host.Config.Current.OriginalWallpaper;
-                    if (!string.IsNullOrEmpty(original))
-                    {
-                        WallpaperService.Set(original);
-                    }
-                }
                 SyncStaticGridSelections(null);
                 StatusMessage?.Invoke("已清除当前桌面壁纸");
                 break;
@@ -337,6 +332,8 @@ public sealed partial class WallpaperTab : UserControl
         if (_host.Icons?.SetWallpaper(key, path) == true)
         {
             SyncStaticGridSelections(path);
+            ClearWeGridSelection();
+            ClearLivelyGridSelection();
             if (!wasEnabled)
             {
                 _suppressStaticToggle = true;
@@ -369,6 +366,22 @@ public sealed partial class WallpaperTab : UserControl
             ? null
             : _bingItems.FirstOrDefault(w => string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase));
         _suppressBingSelection = false;
+    }
+
+    private void ClearWeGridSelection()
+    {
+        MarkAppliedItems(_weItems, null);
+        _suppressWeSelection = true;
+        WeWallpaperGrid.SelectedItem = null;
+        _suppressWeSelection = false;
+    }
+
+    private void ClearLivelyGridSelection()
+    {
+        MarkAppliedItems(_livelyItems, null);
+        _suppressLivelySelection = true;
+        LivelyWallpaperGrid.SelectedItem = null;
+        _suppressLivelySelection = false;
     }
 
     // ---------------------------------------------------------------- 系统自带壁纸
@@ -527,14 +540,7 @@ public sealed partial class WallpaperTab : UserControl
         if (_suppressWeToggle) return;
         _host.Config.Current.EnableWallpaperEngineSync = WeSyncToggle.IsOn;
         _host.Config.Save();
-        if (WeSyncToggle.IsOn)
-        {
-            var wePath = _host.Icons?.GetWeWallpaper(ActiveDesktopKey);
-            if (!string.IsNullOrEmpty(wePath))
-            {
-                _ = WallpaperEngineService.ApplyWallpaperAsync(wePath);
-            }
-        }
+        _host.Icons?.ApplyCurrentWallpaper(forceCloseDynamic: WeSyncToggle.IsOn);
         _ = RefreshHeroAsync();
     }
 
@@ -550,6 +556,8 @@ public sealed partial class WallpaperTab : UserControl
         if (_host.Icons?.SetWeWallpaper(key, item.Path) == true)
         {
             MarkAppliedItems(_weItems, item.Path);
+            SyncStaticGridSelections(null);
+            ClearLivelyGridSelection();
             if (!wasEnabled)
             {
                 _suppressWeToggle = true;
@@ -669,14 +677,7 @@ public sealed partial class WallpaperTab : UserControl
         if (_suppressLivelyToggle) return;
         _host.Config.Current.EnableLivelySync = LivelySyncToggle.IsOn;
         _host.Config.Save();
-        if (LivelySyncToggle.IsOn)
-        {
-            var livelyPath = _host.Icons?.GetLivelyWallpaper(ActiveDesktopKey);
-            if (!string.IsNullOrEmpty(livelyPath))
-            {
-                _ = LivelyWallpaperService.ApplyWallpaperAsync(livelyPath);
-            }
-        }
+        _host.Icons?.ApplyCurrentWallpaper(forceCloseDynamic: LivelySyncToggle.IsOn);
         _ = RefreshHeroAsync();
     }
 
@@ -692,6 +693,8 @@ public sealed partial class WallpaperTab : UserControl
         if (_host.Icons?.SetLivelyWallpaper(key, item.Path) == true)
         {
             MarkAppliedItems(_livelyItems, item.Path);
+            SyncStaticGridSelections(null);
+            ClearWeGridSelection();
             if (!wasEnabled)
             {
                 _suppressLivelyToggle = true;

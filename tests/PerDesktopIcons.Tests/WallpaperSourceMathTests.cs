@@ -122,4 +122,230 @@ public class WallpaperSourceMathTests
         Assert.DoesNotContain(files[4], toDelete);
         Assert.Equal(new[] { files[2], files[3] }, toDelete);
     }
+
+    [Fact]
+    public void ResolveSwitchPlan_StaticWallpaperWhileBothDynamicRunning_ClosesBothWeAndLively()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: null,
+            enableLively: true,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: @"D:\Bing\bing_today.jpg",
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: @"D:\WE\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\fluid",
+            isWeRunning: true,
+            weSuppressedByUs: false,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: false,
+            livelyControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.LivelyAction);
+        Assert.Equal(@"D:\Bing\bing_today.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_StaticToStaticAlreadySuppressed_SkipsDuplicateCloseUnlessForced()
+    {
+        var normal = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: null,
+            enableLively: true,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: @"C:\Windows\Web\Wallpaper\img1.jpg",
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: @"D:\WE\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\fluid",
+            isWeRunning: true,
+            weSuppressedByUs: true,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: true,
+            livelyControlledByUs: false,
+            forceCloseDynamic: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.None, normal.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.None, normal.LivelyAction);
+        Assert.Equal(@"C:\Windows\Web\Wallpaper\img1.jpg", normal.StaticWallpaperPath);
+
+        var forced = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: null,
+            enableLively: true,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: @"C:\Windows\Web\Wallpaper\img1.jpg",
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: @"D:\WE\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\fluid",
+            isWeRunning: true,
+            weSuppressedByUs: true,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: true,
+            livelyControlledByUs: false,
+            forceCloseDynamic: true);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, forced.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, forced.LivelyAction);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_StaticWallpaperWhenNoDynamicRunning_DoesNotTouchEngines()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false,
+            wePath: null,
+            enableLively: false,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: @"D:\Bing\bing_today.jpg",
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: null,
+            originalLivelyWallpaper: null,
+            isWeRunning: false,
+            weSuppressedByUs: false,
+            weControlledByUs: false,
+            isLivelyRunning: false,
+            livelySuppressedByUs: false,
+            livelyControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.None, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.None, plan.LivelyAction);
+        Assert.Equal(@"D:\Bing\bing_today.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_SwitchToWeWhileLivelyRunning_ClosesLivelyAndOpensWe()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: @"D:\WE\desktop1\scene.pkg",
+            enableLively: true,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: null,
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: @"D:\WE\orig\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\orig",
+            isWeRunning: true,
+            weSuppressedByUs: true,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: false,
+            livelyControlledByUs: true);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.WeAction);
+        Assert.Equal(@"D:\WE\desktop1\scene.pkg", plan.WeWallpaperPath);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.LivelyAction);
+        Assert.Null(plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_SwitchToLivelyWhileWeRunning_ClosesWeAndOpensLively()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: null,
+            enableLively: true,
+            livelyPath: @"D:\Lively\fluid",
+            enableStatic: true,
+            staticPath: null,
+            originalStaticWallpaper: null,
+            originalWeWallpaper: @"D:\WE\orig\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\orig",
+            isWeRunning: true,
+            weSuppressedByUs: false,
+            weControlledByUs: true,
+            isLivelyRunning: true,
+            livelySuppressedByUs: true,
+            livelyControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.LivelyAction);
+        Assert.Equal(@"D:\Lively\fluid", plan.LivelyWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_UnassignedDesktopAfterSuppressingWe_RestoresOriginalWeAndClosesActiveLively()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false,
+            wePath: null,
+            enableLively: false,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: null,
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: @"D:\WE\orig\scene.pkg",
+            originalLivelyWallpaper: @"D:\Lively\orig",
+            isWeRunning: true,
+            weSuppressedByUs: true,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: false,
+            livelyControlledByUs: true);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.WeAction);
+        Assert.Equal(@"D:\WE\orig\scene.pkg", plan.WeWallpaperPath);
+        Assert.True(plan.IsRestoringOriginalWe);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.LivelyAction);
+        Assert.Equal(@"C:\Windows\Web\Wallpaper\img0.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_UnassignedDesktopAfterSuppressingLivelyOnly_RestoresOriginalLively()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false,
+            wePath: null,
+            enableLively: false,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: null,
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: null,
+            originalLivelyWallpaper: @"D:\Lively\orig",
+            isWeRunning: false,
+            weSuppressedByUs: false,
+            weControlledByUs: false,
+            isLivelyRunning: true,
+            livelySuppressedByUs: true,
+            livelyControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.None, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.LivelyAction);
+        Assert.Equal(@"D:\Lively\orig", plan.LivelyWallpaperPath);
+        Assert.True(plan.IsRestoringOriginalLively);
+        Assert.Equal(@"C:\Windows\Web\Wallpaper\img0.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_ClearedWeDesktopWithNoOriginalWe_ClosesWeToReturnSystemDefault()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true,
+            wePath: null,
+            enableLively: false,
+            livelyPath: null,
+            enableStatic: true,
+            staticPath: null,
+            originalStaticWallpaper: @"C:\Windows\Web\Wallpaper\img0.jpg",
+            originalWeWallpaper: null,
+            originalLivelyWallpaper: null,
+            isWeRunning: true,
+            weSuppressedByUs: false,
+            weControlledByUs: true,
+            isLivelyRunning: false,
+            livelySuppressedByUs: false,
+            livelyControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.WeAction);
+        Assert.Equal(@"C:\Windows\Web\Wallpaper\img0.jpg", plan.StaticWallpaperPath);
+    }
 }

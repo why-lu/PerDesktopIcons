@@ -8,9 +8,9 @@
     <RootNamespace>PerDesktopIcons</RootNamespace>
     <AssemblyName>PerDesktopIcons</AssemblyName>
     <!-- 程序版本：更新检测用它判断是否有新版本；发版时只改这里。 -->
-    <Version>2.4.3</Version>
-    <AssemblyVersion>2.4.3.0</AssemblyVersion>
-    <FileVersion>2.4.3.0</FileVersion>
+    <Version>2.4.4</Version>
+    <AssemblyVersion>2.4.4.0</AssemblyVersion>
+    <FileVersion>2.4.4.0</FileVersion>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
     <WindowsPackageType>None</WindowsPackageType>

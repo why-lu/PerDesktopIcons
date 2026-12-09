@@ -200,6 +200,25 @@ public static class WallpaperEngineService
         return null;
     }
 
+    /// <summary>检测 Wallpaper Engine 主进程当前是否正在运行。</summary>
+    public static bool IsRunning() =>
+        IsProcessRunning("wallpaper64") || IsProcessRunning("wallpaper32");
+
+    private static (string Dir, string Exe)? FindExecutable()
+    {
+        var dir = FindInstallDir();
+        if (dir is null)
+        {
+            return null;
+        }
+        var exe = Path.Combine(dir, "wallpaper64.exe");
+        if (!File.Exists(exe))
+        {
+            exe = Path.Combine(dir, "wallpaper32.exe");
+        }
+        return File.Exists(exe) ? (dir, exe) : null;
+    }
+
     private static bool IsProcessRunning(string name)
     {
         var procs = Process.GetProcessesByName(name);
@@ -217,30 +236,83 @@ public static class WallpaperEngineService
     }
 
     /// <summary>
+    /// 关闭当前所有显示器上正在渲染的 WE 壁纸（官方 CLI：-control closeWallpaper），
+    /// 让出 WorkerW 渲染层以露出 Windows 原生系统/Bing 静态壁纸，同时保留 WE 进程常驻。
+    /// 若 WE 当前未运行则直接跳过，绝不额外拉起进程。
+    /// </summary>
+    public static async Task<bool> CloseWallpaperAsync()
+    {
+        if (!IsRunning())
+        {
+            return true;
+        }
+        var target = FindExecutable();
+        if (target is null)
+        {
+            return false;
+        }
+        var (dir, exe) = target.Value;
+
+        Process? proc = null;
+        try
+        {
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                CreateNoWindow = true,
+                WorkingDirectory = dir,
+            };
+            psi.ArgumentList.Add("-control");
+            psi.ArgumentList.Add("closeWallpaper");
+            proc = Process.Start(psi);
+            if (proc is null)
+            {
+                return false;
+            }
+            using var cts = new CancellationTokenSource(CliTimeout);
+            var drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            _ = await drainOut.ConfigureAwait(false);
+            var ok = proc.ExitCode == 0;
+            AppLogger.Info($"WE 退让桌面（closeWallpaper）命令送达={ok}");
+            return ok;
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (proc is not null && !proc.HasExited) proc.Kill(); } catch { }
+            AppLogger.Warn($"WE 退让桌面超时（>{CliTimeout.TotalSeconds}s）");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"WE 退让桌面失败：{ex.Message}");
+            return false;
+        }
+        finally
+        {
+            proc?.Dispose();
+        }
+    }
+
+    /// <summary>
     /// 切换 WE 壁纸。官方 CLI：-control openWallpaper -file &lt;path&gt; -monitor 0。
     /// 进程句柄安全释放，并带 10 秒 CLI 超时保护避免挂死。
     /// </summary>
     public static async Task<bool> ApplyWallpaperAsync(string wallpaperPath)
     {
-        var dir = FindInstallDir();
-        if (dir is null || !File.Exists(wallpaperPath))
+        var target = FindExecutable();
+        if (target is null || !File.Exists(wallpaperPath))
         {
-            AppLogger.Info($"WE 切换跳过：安装={dir ?? "无"} 壁纸存在={File.Exists(wallpaperPath)}");
+            AppLogger.Info($"WE 切换跳过：安装={target?.Dir ?? "无"} 壁纸存在={File.Exists(wallpaperPath)}");
             return false;
         }
-        var exe = Path.Combine(dir, "wallpaper64.exe");
-        if (!File.Exists(exe))
-        {
-            exe = Path.Combine(dir, "wallpaper32.exe");
-        }
-        if (!File.Exists(exe))
-        {
-            return false;
-        }
+        var (dir, exe) = target.Value;
 
+        Process? proc = null;
         try
         {
-            var running = IsProcessRunning("wallpaper64") || IsProcessRunning("wallpaper32");
+            var running = IsRunning();
             if (!running)
             {
                 using var starter = Process.Start(new ProcessStartInfo(exe)
@@ -248,7 +320,7 @@ public static class WallpaperEngineService
                     UseShellExecute = false,
                     WorkingDirectory = dir,
                 });
-                await Task.Delay(3000);
+                await Task.Delay(3000).ConfigureAwait(false);
             }
 
             var psi = new ProcessStartInfo(exe)
@@ -264,21 +336,22 @@ public static class WallpaperEngineService
             psi.ArgumentList.Add(wallpaperPath);
             psi.ArgumentList.Add("-monitor");
             psi.ArgumentList.Add("0");
-            using var proc = Process.Start(psi);
+            proc = Process.Start(psi);
             if (proc is null)
             {
                 return false;
             }
             using var cts = new CancellationTokenSource(CliTimeout);
             var drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);
-            await proc.WaitForExitAsync(cts.Token);
-            _ = await drainOut;
+            await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            _ = await drainOut.ConfigureAwait(false);
             var ok = proc.ExitCode == 0;
             AppLogger.Info($"WE 切换壁纸：{Path.GetFileName(wallpaperPath)} 命令送达={ok}（原先运行={running}）");
             return ok;
         }
         catch (OperationCanceledException)
         {
+            try { if (proc is not null && !proc.HasExited) proc.Kill(); } catch { }
             AppLogger.Warn($"WE 切换壁纸超时（>{CliTimeout.TotalSeconds}s）：{Path.GetFileName(wallpaperPath)}");
             return false;
         }
@@ -287,19 +360,18 @@ public static class WallpaperEngineService
             AppLogger.Info($"WE 切换失败：{ex.Message}");
             return false;
         }
+        finally
+        {
+            proc?.Dispose();
+        }
     }
 
     /// <summary>读取 WE 当前壁纸（用官方 -control getWallpaper，权威）。</summary>
     public static string? GetCurrentWallpaperFromCli()
     {
-        var dir = FindInstallDir();
-        if (dir is null) return null;
-        var exe = Path.Combine(dir, "wallpaper64.exe");
-        if (!File.Exists(exe))
-        {
-            exe = Path.Combine(dir, "wallpaper32.exe");
-        }
-        if (!File.Exists(exe)) return null;
+        var target = FindExecutable();
+        if (target is null) return null;
+        var (dir, exe) = target.Value;
         try
         {
             var psi = new ProcessStartInfo(exe)

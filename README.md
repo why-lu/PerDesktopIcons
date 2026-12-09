@@ -21,14 +21,14 @@
 - **全局热键**：支持 `Ctrl+Alt+1~4 / ← / →` 切换桌面、`Ctrl+Alt+S` 显隐图标；可在 `config.json` 自定义键码，冲突时顶部提示。
 
 **每桌面壁纸**
-- **多源独立壁纸**：每个虚拟桌面可绑定不同壁纸，支持本地图片、系统壁纸、**Bing 每日壁纸**（自动缓存至多 40 张，免 Key）、**Wallpaper Engine** 与 **Lively Wallpaper**（官方 CLI 同步）。
+- **多源独立壁纸与智能退让（v2.4.4）**：每个虚拟桌面可绑定不同壁纸，支持本地图片、系统壁纸、**Bing 每日壁纸**（自动缓存至多 40 张，免 Key）、**Wallpaper Engine** 与 **Lively Wallpaper**（官方 CLI 同步）；支持跨桌面混用，切换时自动让非当前动态壁纸引擎退让桌面，互不遮挡抢层。
 - **直观预览与安全还原**：顶部 16:9 英雄预览卡实时展示当前生效壁纸与来源，程序退出自动恢复原壁纸。
 
 **界面、可靠性与更新**
 - **Win11 原生极简界面**：基于 Mica 与 Acrylic 材质，支持「跟随系统 / 浅色 / 深色」三段式即时切换；开机自启采用无电源限制的任务计划程序，登录静默驻留托盘。
 - **自动冷备份与容灾**：首次接管前自动备份原始桌面（单文件限 50 MB）并支持在「设置与关于」手动快照；配置与撤销栈采用原子写入，Explorer 重启、异常退出或文件被占用时自动防护与自愈归位。
 - **免限流在线更新**：在「设置与关于 → 检查更新」（或标题栏更新徽章）一键升级，内置 SHA-256 校验、自动备份与失败回滚，全链路无控制台黑框。
-- **自动化验证**：内置 **190 个单元测试**与 GitHub Actions CI / Release 流水线。
+- **自动化验证**：内置 **198 个单元测试**与 GitHub Actions CI / Release 流水线。
 
 ## 下载（推荐）
 
@@ -112,7 +112,7 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到与桌面同盘的 `DesktopIcons\<桌面GUID>\User|Public\`（同卷原子移动）
 2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件 + 串行防丢切换队列；管理员进程收不到通知时用 5 秒轮询兜底
 3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置并释放全部 PIDL；虚拟项通过 `SIGDN_DESKTOPABSOLUTEPARSING` CLSID 跨语言识别；设置后回读校验并重试到连续两轮无差异
-4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper`，Lively 用其 CLI
+4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper / closeWallpaper`，Lively 用官方 CLI `setwp / closewp`，串行队列防竞态且跨源自动退让与退出恢复
 5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
 
 ## 已知限制

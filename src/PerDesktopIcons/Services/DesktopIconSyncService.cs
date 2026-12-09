@@ -1077,6 +1077,7 @@ public sealed class DesktopIconSyncService : IDisposable
     public string? GetWeWallpaper(string key) => _wallpapers.GetWeWallpaper(key);
     public bool SetLivelyWallpaper(string key, string? path) => _wallpapers.SetLivelyWallpaper(key, path, _currentKey);
     public string? GetLivelyWallpaper(string key) => _wallpapers.GetLivelyWallpaper(key);
+    public void ApplyCurrentWallpaper(bool forceCloseDynamic = false) => _wallpapers.ApplyForDesktop(_currentKey, forceCloseDynamic);
 
     // ---------------------------------------------------------------- 图标库与增删改移
 

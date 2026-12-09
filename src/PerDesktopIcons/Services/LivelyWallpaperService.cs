@@ -176,6 +176,119 @@ public static class LivelyWallpaperService
         }
     }
 
+    /// <summary>检测 Lively Wallpaper 主进程当前是否正在运行。</summary>
+    public static bool IsRunning()
+    {
+        var procs = Process.GetProcessesByName("Lively");
+        try
+        {
+            return procs.Length > 0;
+        }
+        finally
+        {
+            foreach (var p in procs)
+            {
+                p.Dispose();
+            }
+        }
+    }
+
+    /// <summary>尝试从 Lively 的 WallpaperLayout.json 读取当前主屏壁纸路径（用于退出或切回默认桌面时恢复）。</summary>
+    public static string? GetCurrentWallpaper()
+    {
+        var libRoot = GetLibraryRoot();
+        if (string.IsNullOrEmpty(libRoot)) return null;
+        try
+        {
+            // Library\wallpapers -> 向上两级到 Lively Wallpaper 数据目录
+            var dataDir = Path.GetFullPath(Path.Combine(libRoot, "..", ".."));
+            var layoutPath = Path.Combine(dataDir, "WallpaperLayout.json");
+            if (!File.Exists(layoutPath)) return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(layoutPath));
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (item.TryGetProperty("FilePath", out var fp))
+                    {
+                        var path = fp.GetString();
+                        if (!string.IsNullOrEmpty(path) && (File.Exists(path) || Directory.Exists(path)))
+                        {
+                            return path;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"读 Lively 当前壁纸失败：{ex.Message}");
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 关闭所有显示器上正在渲染的 Lively 壁纸（官方 CLI：closewp --monitor -1），
+    /// 让出 WorkerW 渲染层以露出系统/Bing 静态壁纸或 Wallpaper Engine，同时保留 Lively 进程常驻。
+    /// 若 Lively 当前未运行则直接跳过，绝不额外拉起进程。
+    /// </summary>
+    public static async Task<bool> CloseWallpaperAsync()
+    {
+        if (!IsRunning())
+        {
+            return true;
+        }
+        var exe = FindExe();
+        if (exe is null)
+        {
+            return false;
+        }
+
+        Process? proc = null;
+        try
+        {
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+                WorkingDirectory = Path.GetDirectoryName(exe)!,
+            };
+            psi.ArgumentList.Add("closewp");
+            psi.ArgumentList.Add("--monitor");
+            psi.ArgumentList.Add("-1");
+            proc = Process.Start(psi);
+            if (proc is null) return false;
+
+            using var cts = new CancellationTokenSource(CliTimeout);
+            var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            await Task.WhenAll(outTask, errTask).ConfigureAwait(false);
+
+            var ok = proc.ExitCode == 0;
+            var err = errTask.Result.Trim();
+            AppLogger.Info($"Lively 退让桌面（closewp）成功={ok}{(ok ? "" : $" 错误={err}")}");
+            return ok;
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (proc is not null && !proc.HasExited) proc.Kill(); } catch { }
+            AppLogger.Warn($"Lively 退让桌面超时（>{CliTimeout.TotalSeconds}s）");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"Lively 退让桌面失败：{ex.Message}");
+            return false;
+        }
+        finally
+        {
+            proc?.Dispose();
+        }
+    }
+
     /// <summary>
     /// 切换 Lively 壁纸。并发读取 stdout/stderr 并带 10 秒超时，杜绝缓冲区写满导致的死锁或挂起。
     /// </summary>
@@ -188,6 +301,7 @@ public static class LivelyWallpaperService
             return false;
         }
 
+        Process? proc = null;
         try
         {
             var psi = new ProcessStartInfo(exe)
@@ -203,14 +317,14 @@ public static class LivelyWallpaperService
             psi.ArgumentList.Add(wallpaperPath);
             psi.ArgumentList.Add("--monitor");
             psi.ArgumentList.Add("0");
-            using var proc = Process.Start(psi);
+            proc = Process.Start(psi);
             if (proc is null) return false;
 
             using var cts = new CancellationTokenSource(CliTimeout);
             var outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
             var errTask = proc.StandardError.ReadToEndAsync(cts.Token);
-            await proc.WaitForExitAsync(cts.Token);
-            await Task.WhenAll(outTask, errTask);
+            await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+            await Task.WhenAll(outTask, errTask).ConfigureAwait(false);
 
             var ok = proc.ExitCode == 0;
             var err = errTask.Result.Trim();
@@ -219,6 +333,7 @@ public static class LivelyWallpaperService
         }
         catch (OperationCanceledException)
         {
+            try { if (proc is not null && !proc.HasExited) proc.Kill(); } catch { }
             AppLogger.Warn($"Lively 切换壁纸超时（>{CliTimeout.TotalSeconds}s）：{Path.GetFileName(wallpaperPath)}");
             return false;
         }
@@ -226,6 +341,10 @@ public static class LivelyWallpaperService
         {
             AppLogger.Info($"Lively 切换失败：{ex.Message}");
             return false;
+        }
+        finally
+        {
+            proc?.Dispose();
         }
     }
 }
