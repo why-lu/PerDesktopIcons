@@ -332,14 +332,13 @@ public sealed class WallpaperCoordinator
     {
         Interlocked.Increment(ref _dynamicOpVersion);
 
-        if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
-        {
-            WallpaperService.Set(_originalWallpaper);
-            AppLogger.Info("退出：已恢复原壁纸");
-        }
-
-        // 等正在执行的动态壁纸 CLI 退出（最多 1 秒），避免退出恢复与在途 CLI 撞车
+        // 先排空动态壁纸操作，再设置静态壁纸，避免在途 CLI 覆盖恢复结果。
         var acquired = _dynamicGate.Wait(TimeSpan.FromSeconds(1));
+        if (!acquired)
+        {
+            AppLogger.Warn("退出：动态壁纸操作未在超时内完成，跳过恢复以避免 CLI 并发。");
+            return;
+        }
         try
         {
             var weTouched = _weSuppressedByUs || _weControlledByUs;
@@ -362,6 +361,11 @@ public sealed class WallpaperCoordinator
                     _weSuppressedByUs = false;
                     _weControlledByUs = false;
                     AppLogger.Info("退出：已恢复原 Wallpaper Engine 壁纸");
+                    if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
+                    {
+                        WallpaperService.Set(_originalWallpaper);
+                        AppLogger.Info("退出：已恢复原壁纸");
+                    }
                     return;
                 }
                 catch (Exception ex)
@@ -391,6 +395,12 @@ public sealed class WallpaperCoordinator
                 {
                     AppLogger.Info($"退出恢复 Lively 壁纸失败：{ex.Message}");
                 }
+            }
+
+            if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
+            {
+                WallpaperService.Set(_originalWallpaper);
+                AppLogger.Info("退出：已恢复原壁纸");
             }
         }
         finally

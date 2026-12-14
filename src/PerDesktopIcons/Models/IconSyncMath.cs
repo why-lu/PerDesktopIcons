@@ -189,9 +189,23 @@ public static class IconSyncMath
     /// 判断虚拟桌面 key 是否合法：排除空字符串与 Explorer 重启/COM 异常时返回的 "unknown" 哨兵值，
     /// 防止异常期间误触发切换把桌面图标全部搬进 unknown 目录。
     /// </summary>
-    public static bool IsValidDesktopKey(string? key) =>
-        !string.IsNullOrWhiteSpace(key) &&
-        !string.Equals(key.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
+    public static bool IsValidDesktopKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        var value = key.Trim();
+        if (value is "." or ".." || string.Equals(value, "unknown", StringComparison.OrdinalIgnoreCase)) return false;
+        if (value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        return Path.GetFileName(value).Equals(value, StringComparison.Ordinal);
+    }
+
+    public static bool IsSafeIconFileName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var value = name.Trim();
+        return value is not "." and not ".." &&
+               Path.GetFileName(value).Equals(value, StringComparison.Ordinal) &&
+               value.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+    }
 
     /// <summary>
     /// 判断一组桌面 key 中是否存在至少一个合法 key。

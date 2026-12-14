@@ -786,12 +786,12 @@ public sealed class DesktopIconSyncService : IDisposable
         }
     }
 
-    private void MoveInTarget(string key)
+    private bool MoveInTarget(string key)
     {
         if (!IconSyncMath.IsValidDesktopKey(key))
         {
             AppLogger.Warn($"拒绝从无效桌面 key（{IconSyncMath.ShortKey(key)}）移入图标。");
-            return;
+            return false;
         }
 
         // 在锁内取快照，避免与定时器/防抖线程里持锁改清单的 AdoptNewDesktopFiles 并发枚举。
@@ -804,7 +804,7 @@ public sealed class DesktopIconSyncService : IDisposable
         _movingFiles = true;
         try
         {
-            _mover.MoveIn(key, icons);
+            return _mover.MoveIn(key, icons);
         }
         finally
         {
@@ -1020,7 +1020,11 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             if (IsVisible)
             {
-                MoveInTarget(targetKey);
+                if (!MoveInTarget(targetKey))
+                {
+                    AppLogger.Warn($"桌面 {IconSyncMath.ShortKey(targetKey)} 存在未能移入的图标，暂不提交切换状态。");
+                    return;
+                }
             }
             lock (_sync)
             {
@@ -1715,7 +1719,10 @@ public sealed class DesktopIconSyncService : IDisposable
         // 故先等在途回调排空（最多 2 秒）再动文件。
         if (!_callbacksIdle.Wait(TimeSpan.FromSeconds(2)))
         {
-            AppLogger.Warn("退出时仍有在途的定时器回调未收尾，继续执行基准桌面恢复（存在并发风险）。");
+            AppLogger.Warn("退出时仍有在途的定时器回调未收尾，跳过文件恢复并保留会话日志供下次启动恢复。");
+            _wallpapers.RestoreOriginal();
+            _config.Save();
+            return;
         }
 
         var baseline = _config.Current.BaselineDesktopKey;

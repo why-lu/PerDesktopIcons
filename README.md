@@ -17,6 +17,7 @@
 - **每桌面独立图标与布局**：每个虚拟桌面拥有独立的图标集合与坐标顺序，支持按多显示器/分辨率档位分别保存与还原位置；同时管理用户桌面与公共桌面，保留「此电脑/回收站」等系统图标原位。
 - **实时纳管与智能过滤**：拖入或新建桌面文件自动归入当前桌面（过滤未完成下载临时文件，OneDrive 同步目录自动提醒）；支持关键词搜索、来源筛选（全部/用户/公共）与「列表/网格」双视图无闪烁切换。
 - **图标库与跨桌面搬移**：汇总全部虚拟桌面的图标，支持多选批量加入当前桌面或跨桌面移动；标题栏右上角提供虚拟桌面快切胶囊，点击切换桌面时主窗口自动跟随至目标桌面并保持前台可见（v2.4.5）。
+- **安全与可靠性修复（v2.4.6）**：拒绝异常桌面 key 和越界文件名，切换失败时保留正确状态，退出与动态壁纸恢复避免并发文件和 CLI 操作。
 - **误删撤销**：支持 `Ctrl+Z` 或「撤销」按钮整批还原误删图标（备份于同盘 `PerDesktopIcons\Undo`，7 天自动清理）。
 - **全局热键**：支持 `Ctrl+Alt+1~4 / ← / →` 切换桌面、`Ctrl+Alt+S` 显隐图标；可在 `config.json` 自定义键码，冲突时顶部提示。
 
@@ -32,7 +33,7 @@
 
 ## 下载（推荐）
 
-从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Win11-x64.zip`，解压后运行 `PerDesktopIcons.exe` 即可。
+从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Setup.exe` 安装，或下载 `PerDesktopIcons-Win11-x64.zip` 解压后运行 `PerDesktopIcons.exe`。
 
 **v2.0.0 起为完全自包含版**：包内已包含 .NET 运行时和 WinUI 3 运行时（`Microsoft.UI.Xaml.dll` 等），**无需安装 .NET、无需安装 Windows App Runtime、无需任何开发工具**，可解压到任意盘的任意目录直接运行，也能整个目录拷到别的电脑用。
 

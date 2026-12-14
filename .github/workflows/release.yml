@@ -37,6 +37,14 @@ jobs:
           $hash = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
           "$hash  PerDesktopIcons-Win11-x64.zip" | Set-Content -Encoding utf8NoBOM -Path "dist/release/SHA256SUMS.txt"
 
+      - name: Build Windows setup installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\PerDesktopIcons.iss"
+          $hash = (Get-FileHash -Algorithm SHA256 -Path "dist/release/PerDesktopIcons-Setup.exe").Hash.ToLowerInvariant()
+          Add-Content -Encoding utf8NoBOM -Path "dist/release/SHA256SUMS.txt" -Value "$hash  PerDesktopIcons-Setup.exe"
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -44,4 +52,5 @@ jobs:
           generate_release_notes: true
           files: |
             dist/release/PerDesktopIcons-Win11-x64.zip
+            dist/release/PerDesktopIcons-Setup.exe
             dist/release/SHA256SUMS.txt

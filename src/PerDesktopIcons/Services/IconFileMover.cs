@@ -30,8 +30,12 @@ public sealed class IconFileMover
     public string RealDesktopFor(DesktopSource source) =>
         source == DesktopSource.User ? UserDesktop : PublicDesktop;
 
-    public string FolderFor(string key, DesktopSource source) =>
-        Path.Combine(StoreRoot, Sanitize(key), source == DesktopSource.User ? "User" : "Public");
+    public string FolderFor(string key, DesktopSource source)
+    {
+        if (!IconSyncMath.IsValidDesktopKey(key))
+            throw new ArgumentException("无效的桌面 key。", nameof(key));
+        return Path.Combine(StoreRoot, key.Trim(), source == DesktopSource.User ? "User" : "Public");
+    }
 
     public void EnsureFolder(string key, DesktopSource source) =>
         Directory.CreateDirectory(FolderFor(key, source));
@@ -40,6 +44,22 @@ public sealed class IconFileMover
     {
         var invalid = Path.GetInvalidFileNameChars();
         return new string(key.Select(c => invalid.Contains(c) ? '_' : c).ToArray());
+    }
+
+    private static bool IsSafePath(string root, string path)
+    {
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var fullPath = Path.GetFullPath(path);
+        return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool TryGetIconPath(string key, string name, DesktopSource source, bool stored, out string path)
+    {
+        path = string.Empty;
+        if (!IconSyncMath.IsValidDesktopKey(key) || !IconSyncMath.IsSafeIconFileName(name)) return false;
+        var root = stored ? FolderFor(key, source) : RealDesktopFor(source);
+        path = Path.Combine(root, name);
+        return IsSafePath(stored ? StoreRoot : root, path);
     }
 
     public static List<string> ScanDesktop(string directory)
@@ -68,8 +88,7 @@ public sealed class IconFileMover
     {
         foreach (var (name, source) in icons)
         {
-            var src = Path.Combine(RealDesktopFor(source), name);
-            var dst = Path.Combine(FolderFor(key, source), name);
+            if (!TryGetIconPath(key, name, source, false, out var src) || !TryGetIconPath(key, name, source, true, out var dst)) continue;
             try
             {
                 if (File.Exists(src))
@@ -87,13 +106,13 @@ public sealed class IconFileMover
     }
 
     /// <summary>把指定桌面的图标从分组目录移回真实桌面（不覆盖已有文件）。</summary>
-    public void MoveIn(string key, IEnumerable<(string Name, DesktopSource Source)> icons)
+    public bool MoveIn(string key, IEnumerable<(string Name, DesktopSource Source)> icons)
     {
+        var success = true;
         foreach (var (name, source) in icons)
         {
+            if (!TryGetIconPath(key, name, source, true, out var src) || !TryGetIconPath(key, name, source, false, out var dst)) { success = false; continue; }
             var realDesktop = RealDesktopFor(source);
-            var src = Path.Combine(FolderFor(key, source), name);
-            var dst = Path.Combine(realDesktop, name);
             try
             {
                 if (File.Exists(src) && !File.Exists(dst))
@@ -104,9 +123,11 @@ public sealed class IconFileMover
             }
             catch (Exception ex)
             {
+                success = false;
                 AppLogger.Info($"移入桌面图标 {name} 失败：{ex.Message}");
             }
         }
+        return success;
     }
 
     /// <summary>崩溃恢复：把分组目录中的图标移回真实桌面（幂等：不覆盖已有文件）。</summary>
@@ -128,6 +149,7 @@ public sealed class IconFileMover
         {
             try
             {
+                if (!IconSyncMath.IsSafeIconFileName(name)) continue;
                 var stored = Path.Combine(folder, name);
                 var target = Path.Combine(realDesktop, name);
                 if (File.Exists(stored) && !File.Exists(target))
