@@ -18,8 +18,8 @@ public static class MotionHelper
 
     public const int MicroMs = 120;
     public const int PanelMs = 140;
-    public const int ToastInMs = 200;
-    public const int ToastOutMs = 140;
+    public const int ToastInMs = 160;
+    public const int ToastOutMs = 120;
     public const int HoverZoomMs = 160;
     public const int PressMs = 100;
 
@@ -92,14 +92,14 @@ public static class MotionHelper
         visual.StartAnimation("Opacity", anim);
     }
 
-    /// <summary>同级页面 / 面板切换：轻量纵深淡入（无横向滑动）。</summary>
-    public static void AnimatePeerEnter(UIElement target)
+    /// <summary>按导航顺序从右或左轻滑入场，重访时打断上一次动画。</summary>
+    public static void AnimatePeerEnter(UIElement target, bool forward)
     {
         var visual = PrepareVisual(target);
+        visual.StopAnimation("Opacity");
+        visual.StopAnimation("Translation");
         if (!AnimationsEnabled)
         {
-            visual.StopAnimation("Opacity");
-            visual.StopAnimation("Translation");
             visual.Opacity = 1f;
             visual.Properties.InsertVector3("Translation", Vector3.Zero);
             return;
@@ -115,7 +115,7 @@ public static class MotionHelper
         opacityAnim.Duration = duration;
 
         var slideAnim = compositor.CreateVector3KeyFrameAnimation();
-        slideAnim.InsertKeyFrame(0f, new Vector3(0f, 6f, 0f));
+        slideAnim.InsertKeyFrame(0f, new Vector3(forward ? 8f : -8f, 0f, 0f));
         slideAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
         slideAnim.Duration = duration;
 
@@ -142,90 +142,69 @@ public static class MotionHelper
         visual.StartAnimation("Opacity", anim);
     }
 
-    /// <summary>底部悬浮 Toast 进入：scale(0.95) + translateY(8) + opacity(0) 强 ease-out 滑入。</summary>
+    /// <summary>首次显示轻微上移并淡入，打断淡出时沿用当前透明度与位置。</summary>
     public static void AnimateToastIn(FrameworkElement target)
     {
+        var fromHidden = target.Visibility == Visibility.Collapsed;
         target.Visibility = Visibility.Visible;
         var visual = PrepareVisual(target);
-        UpdateCenterPoint(target);
 
         if (!AnimationsEnabled)
         {
             visual.StopAnimation("Opacity");
             visual.StopAnimation("Translation");
-            visual.StopAnimation("Scale");
             visual.Opacity = 1f;
-            visual.Scale = Vector3.One;
             visual.Properties.InsertVector3("Translation", Vector3.Zero);
             return;
         }
 
         var compositor = visual.Compositor;
         var ease = CreateEaseOut(compositor);
-        var duration = TimeSpan.FromMilliseconds(ToastInMs);
+        var duration = TimeSpan.FromMilliseconds(fromHidden ? ToastInMs : MicroMs);
 
         var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-        opacityAnim.InsertKeyFrame(0f, 0f);
+        var slideAnim = compositor.CreateVector3KeyFrameAnimation();
+        if (fromHidden)
+        {
+            opacityAnim.InsertKeyFrame(0f, 0f);
+            slideAnim.InsertKeyFrame(0f, new Vector3(0f, 4f, 0f));
+        }
         opacityAnim.InsertKeyFrame(1f, 1f, ease);
         opacityAnim.Duration = duration;
-
-        var slideAnim = compositor.CreateVector3KeyFrameAnimation();
-        slideAnim.InsertKeyFrame(0f, new Vector3(0f, 8f, 0f));
         slideAnim.InsertKeyFrame(1f, Vector3.Zero, ease);
         slideAnim.Duration = duration;
 
-        var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
-        scaleAnim.InsertKeyFrame(0f, new Vector3(0.95f, 0.95f, 1f));
-        scaleAnim.InsertKeyFrame(1f, Vector3.One, ease);
-        scaleAnim.Duration = duration;
-
         visual.StartAnimation("Opacity", opacityAnim);
         visual.StartAnimation("Translation", slideAnim);
-        visual.StartAnimation("Scale", scaleAnim);
     }
 
-    /// <summary>底部悬浮 Toast 退出：140ms 快速退出（快于进入），结束后回调隐藏。</summary>
+    /// <summary>底部提示条原地淡出，结束后由调用方检查消息是否仍然有效。</summary>
     public static void AnimateToastOut(FrameworkElement target, Action onCompleted)
     {
         var visual = PrepareVisual(target);
-        UpdateCenterPoint(target);
 
         if (!AnimationsEnabled)
         {
             visual.StopAnimation("Opacity");
+            visual.StopAnimation("Translation");
             visual.Opacity = 0f;
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
             onCompleted();
             return;
         }
 
         var compositor = visual.Compositor;
-        var ease = CreateEaseOut(compositor);
-        var duration = TimeSpan.FromMilliseconds(ToastOutMs);
-
         var batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-
-        var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
-        opacityAnim.InsertKeyFrame(1f, 0f, ease);
-        opacityAnim.Duration = duration;
-
-        var slideAnim = compositor.CreateVector3KeyFrameAnimation();
-        slideAnim.InsertKeyFrame(1f, new Vector3(0f, 4f, 0f), ease);
-        slideAnim.Duration = duration;
-
-        var scaleAnim = compositor.CreateVector3KeyFrameAnimation();
-        scaleAnim.InsertKeyFrame(1f, new Vector3(0.97f, 0.97f, 1f), ease);
-        scaleAnim.Duration = duration;
-
-        visual.StartAnimation("Opacity", opacityAnim);
-        visual.StartAnimation("Translation", slideAnim);
-        visual.StartAnimation("Scale", scaleAnim);
-
-        batch.End();
         batch.Completed += (_, _) =>
         {
             batch.Dispose();
             onCompleted();
         };
+        var opacityAnim = compositor.CreateScalarKeyFrameAnimation();
+        opacityAnim.InsertKeyFrame(1f, 0f, CreateEaseOut(compositor));
+        opacityAnim.Duration = TimeSpan.FromMilliseconds(ToastOutMs);
+        visual.StartAnimation("Opacity", opacityAnim);
+        batch.End();
     }
 
     /// <summary>缩放微交互（用于壁纸缩略图内图悬停放大或按钮按压反馈）。</summary>
@@ -234,8 +213,9 @@ public static class MotionHelper
         var visual = ElementCompositionPreview.GetElementVisual(target);
         UpdateCenterPoint(target);
 
-        var targetScale = new Vector3(scale, scale, 1f);
-        if (!AnimationsEnabled || durationMs <= 0)
+        var enabled = AnimationsEnabled;
+        var targetScale = enabled ? new Vector3(scale, scale, 1f) : Vector3.One;
+        if (!enabled || durationMs <= 0)
         {
             visual.StopAnimation("Scale");
             visual.Scale = targetScale;

@@ -94,6 +94,20 @@ public sealed class UiStateMathTests
     }
 
     [Fact]
+    public void MatchesDesktopList_RejectsClosedReplacedOrReorderedDesktop()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var target = UiStateMath.BuildDesktopSummaries(new[] { first, second }, first.ToString("N"), _ => 0)[1];
+        Assert.True(target.MatchesDesktopList(new[] { first, second }));
+        Assert.False(target.MatchesDesktopList(new[] { first }));
+        Assert.False(target.MatchesDesktopList(new[] { first, Guid.NewGuid() }));
+        Assert.False(target.MatchesDesktopList(new[] { second, first }));
+        Assert.False(target.MatchesDesktopList(Array.Empty<Guid>()));
+        Assert.False((target with { Index = 0 }).MatchesDesktopList(new[] { first, second }));
+    }
+
+    [Fact]
     public void BuildDesktopSummaries_ProducesOneBasedIndexCurrentFlagAndCounts()
     {
         var d1 = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -114,6 +128,8 @@ public sealed class UiStateMathTests
         Assert.Equal(3, items.Count);
         Assert.Equal(1, items[0].Index);
         Assert.Equal("桌面 1", items[0].Name);
+        Assert.Equal("桌面 1", items[0].ComboDisplayName);
+        Assert.Equal("桌面 2 · 当前", items[1].ComboDisplayName);
         Assert.Equal(12, items[0].IconCount);
         Assert.False(items[0].IsCurrent);
         Assert.Equal("12 项", items[0].CountLabel);

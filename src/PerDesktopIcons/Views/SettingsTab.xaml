@@ -9,12 +9,54 @@
     mc:Ignorable="d">
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="18" Padding="0,0,6,18" MaxWidth="920" HorizontalAlignment="Stretch">
+        <StackPanel Spacing="18" Padding="0,0,6,18" HorizontalAlignment="Stretch">
 
             <!-- 页面标题 -->
             <TextBlock Text="设置与关于" Style="{StaticResource PageTitleTextStyle}" />
 
-            <!-- 1. 常规与外观（Apple 分组卡片：单卡连续分隔，告别零散方块堆叠） -->
+            <!-- 运行状态：把最需要确认的虚拟桌面接口状态提前展示 -->
+            <StackPanel Spacing="8">
+                <TextBlock Text="运行状态" Style="{StaticResource SectionTitleTextStyle}" />
+
+                <Border Style="{StaticResource FluentCardStyle}" Padding="16">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Width="42" Height="42" CornerRadius="10"
+                                Background="{ThemeResource GeekAccentSubtleBrush}"
+                                BorderBrush="{ThemeResource GeekAccentBorderBrush}"
+                                BorderThickness="1">
+                            <FontIcon Glyph="&#xE7F4;" FontSize="20"
+                                      Foreground="{ThemeResource GeekAccentBrush}" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="虚拟桌面接口" FontSize="15" FontWeight="SemiBold" />
+                                <Border x:Name="SupportOkPill" CornerRadius="12" Padding="8,2"
+                                        Background="{ThemeResource GeekSuccessSubtleBrush}">
+                                    <TextBlock Text="接口正常" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource GeekSuccessDotBrush}" />
+                                </Border>
+                                <Border x:Name="SupportErrorPill" CornerRadius="12" Padding="8,2"
+                                        Visibility="Collapsed"
+                                        Background="{ThemeResource GeekDangerSubtleBrush}">
+                                    <TextBlock Text="接口受限" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{ThemeResource GeekDangerBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock x:Name="SystemSupportText" Text="正在检测虚拟桌面支持状态…"
+                                       Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- 1. 常规与外观（启动与主题放在同一组，减少来回寻找） -->
             <StackPanel Spacing="8">
                 <TextBlock Text="常规与外观" Style="{StaticResource SectionTitleTextStyle}" />
 
@@ -133,7 +175,7 @@
 
                 <Border Style="{StaticResource FluentCardStyle}" Padding="16,12">
                     <StackPanel Spacing="10">
-                        <TextBlock Text="可在 config.json 的 Hotkeys 字段自定义虚拟键码（重启程序生效）。若热键被其他软件占用，右侧将标记冲突。"
+                        <TextBlock Text="在 config.json 的 Hotkeys 中修改快捷键，重启应用后生效。冲突的快捷键会标注“已被占用”。"
                                    Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
                         <ItemsControl x:Name="HotkeysList">
                             <ItemsControl.ItemTemplate>
@@ -293,19 +335,8 @@
                                         <TextBlock x:Name="VersionBadgeText" Text="v-" FontSize="11" FontWeight="SemiBold"
                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                                     </Border>
-                                    <Border x:Name="SupportOkPill" CornerRadius="12" Padding="8,2"
-                                            Background="{ThemeResource GeekSuccessSubtleBrush}">
-                                        <TextBlock Text="接口正常" FontSize="11" FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource GeekSuccessDotBrush}" />
-                                    </Border>
-                                    <Border x:Name="SupportErrorPill" CornerRadius="12" Padding="8,2"
-                                            Visibility="Collapsed"
-                                            Background="{ThemeResource GeekDangerSubtleBrush}">
-                                        <TextBlock Text="接口受限" FontSize="11" FontWeight="SemiBold"
-                                                   Foreground="{ThemeResource GeekDangerBrush}" />
-                                    </Border>
                                 </StackPanel>
-                                <TextBlock x:Name="SystemSupportText" Text="正在检测虚拟桌面支持状态…"
+                                <TextBlock Text="查看当前版本并检查更新"
                                            Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
 

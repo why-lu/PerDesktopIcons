@@ -16,6 +16,8 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     private string _sourcePath = string.Empty;
     private string _originLabel = string.Empty;
     private string _desktopsLabel = string.Empty;
+    private string _unknownDesktopDetails = string.Empty;
+    private bool _isOnCurrentDesktop;
     private ImageSource? _icon;
 
     public string Name
@@ -68,9 +70,15 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     public string ShortOriginLabel => _isPublic ? "公共" : "用户";
 
     /// <summary>完整文件名与路径提示，供 Tooltip 查看原始信息。</summary>
-    public string TooltipText => string.IsNullOrWhiteSpace(_sourcePath)
-        ? _name
-        : $"{(string.IsNullOrWhiteSpace(_fileName) ? _name : _fileName)} · {_originLabel}\n{_sourcePath}";
+    public string TooltipText
+    {
+        get
+        {
+            var name = string.IsNullOrWhiteSpace(_fileName) ? _name : _fileName;
+            var details = string.IsNullOrEmpty(_unknownDesktopDetails) ? "" : $"\n其他桌面编号：{_unknownDesktopDetails}";
+            return $"{name} · {_originLabel}\n所在桌面：{_desktopsLabel}{details}\n{_sourcePath}".TrimEnd();
+        }
+    }
 
     /// <summary>可用于拖放的真实文件路径。</summary>
     public string SourcePath
@@ -102,8 +110,34 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     public string DesktopsLabel
     {
         get => _desktopsLabel;
-        set => SetField(ref _desktopsLabel, value);
+        set
+        {
+            if (SetField(ref _desktopsLabel, value)) OnPropertyChanged(nameof(TooltipText));
+        }
     }
+
+    public IReadOnlyList<string> DesktopKeys { get; set; } = Array.Empty<string>();
+    public bool IsOnDesktop(string key) => DesktopKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+
+    public string UnknownDesktopDetails
+    {
+        get => _unknownDesktopDetails;
+        set
+        {
+            if (SetField(ref _unknownDesktopDetails, value)) OnPropertyChanged(nameof(TooltipText));
+        }
+    }
+
+    public bool IsOnCurrentDesktop
+    {
+        get => _isOnCurrentDesktop;
+        set
+        {
+            if (SetField(ref _isOnCurrentDesktop, value)) OnPropertyChanged(nameof(CanQuickAdd));
+        }
+    }
+
+    public bool CanQuickAdd => !_isOnCurrentDesktop;
 
     /// <summary>文件的真实图标预览（异步预加载，加载完通知 UI 刷新）。</summary>
     public ImageSource? Icon
@@ -129,6 +163,9 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
         SourcePath = source.SourcePath;
         OriginLabel = source.OriginLabel;
         DesktopsLabel = source.DesktopsLabel;
+        DesktopKeys = source.DesktopKeys;
+        UnknownDesktopDetails = source.UnknownDesktopDetails;
+        IsOnCurrentDesktop = source.IsOnCurrentDesktop;
         if (pathChanged)
         {
             Icon = source.Icon;

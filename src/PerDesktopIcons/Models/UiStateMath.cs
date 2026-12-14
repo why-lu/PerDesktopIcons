@@ -29,7 +29,12 @@ public sealed record DesktopSummaryItem(
 {
     public string IndexText => Index.ToString();
     public bool IsNotCurrent => !IsCurrent;
-    public string ComboDisplayName => IsCurrent ? $"{Name}（当前）" : Name;
+    public string ComboDisplayName => IsCurrent ? $"{Name} · 当前" : Name;
+
+    // 桌面被关闭或调整顺序后，原先显示的编号可能已经指向另一个桌面。
+    public bool MatchesDesktopList(IReadOnlyList<Guid> ids) =>
+        Index > 0 && Index <= ids.Count &&
+        string.Equals(ids[Index - 1].ToString("N"), Key, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>设置页快捷键速查表的数据项。</summary>

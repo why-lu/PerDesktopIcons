@@ -63,63 +63,33 @@ public static class IconSyncMath
     }
 
     /// <summary>物理扫描得到的一个图标候选位置。</summary>
-    public sealed record IconCandidate(string Name, bool IsPublic, string DesktopLabel, string SourcePath);
+    public sealed record IconCandidate(string Name, bool IsPublic, string DesktopLabel, string SourcePath, string DesktopKey = "");
 
-    /// <summary>合并后的图标库条目：同一图标在多个桌面出现时合并桌面标签。</summary>
-    public sealed record MergedIcon(string Name, bool IsPublic, string DesktopLabel, string SourcePath);
+    /// <summary>桌面名称只用于显示，判断归属始终使用完整的桌面编号。</summary>
+    public sealed record MergedIcon(string Name, bool IsPublic, string DesktopLabel, string SourcePath,
+        IReadOnlyList<string> DesktopKeys, string UnknownDesktopDetails);
 
-    /// <summary>
-    /// 把来自真实桌面与各桌面分组文件夹的图标候选，按"来源+文件名"去重合并。
-    /// 桌面标签按出现顺序用"、"连接；路径取第一个非空值（真实桌面优先扫描，故优先指向它）。
-    /// </summary>
+    /// <summary>按来源和文件名合并，保留扫描顺序和首个可用路径。不同的未知桌面不丢失。</summary>
     public static IReadOnlyList<MergedIcon> MergePhysicalIcons(IEnumerable<IconCandidate> candidates)
     {
         var result = new List<MergedIcon>();
-        var indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in candidates)
+        var groups = candidates.Where(c => !string.IsNullOrWhiteSpace(c.Name))
+            .GroupBy(c => IconLayoutMath.DedupeKey(c.IsPublic, c.Name), StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
         {
-            if (string.IsNullOrWhiteSpace(c.Name))
-            {
-                continue;
-            }
-            var key = IconLayoutMath.DedupeKey(c.IsPublic, c.Name);
-            if (!indexByKey.TryGetValue(key, out var idx))
-            {
-                indexByKey[key] = result.Count;
-                result.Add(new MergedIcon(c.Name, c.IsPublic, c.DesktopLabel, c.SourcePath));
-                continue;
-            }
-            var existing = result[idx];
-            var labels = existing.DesktopLabel;
-            if (!string.IsNullOrWhiteSpace(c.DesktopLabel) && !ContainsLabel(labels, c.DesktopLabel))
-            {
-                labels = string.IsNullOrEmpty(labels) ? c.DesktopLabel : labels + "、" + c.DesktopLabel;
-            }
-            var path = string.IsNullOrEmpty(existing.SourcePath) ? c.SourcePath : existing.SourcePath;
-            result[idx] = existing with { DesktopLabel = labels, SourcePath = path };
+            var first = group.First();
+            var keys = group.Select(c => c.DesktopKey).Where(k => !string.IsNullOrWhiteSpace(k))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var unknown = group.Where(c => c.DesktopLabel == "其他桌面" && !string.IsNullOrWhiteSpace(c.DesktopKey))
+                .Select(c => c.DesktopKey).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var labels = group.Select(c => c.DesktopLabel).Where(l => !string.IsNullOrWhiteSpace(l))
+                .Distinct(StringComparer.Ordinal)
+                .Select(l => l == "其他桌面" && unknown.Length > 1 ? $"其他桌面（{unknown.Length} 个）" : l);
+            var path = group.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.SourcePath))?.SourcePath ?? string.Empty;
+            result.Add(new MergedIcon(first.Name, first.IsPublic, string.Join("、", labels), path,
+                keys, string.Join("、", unknown)));
         }
         return result;
-    }
-
-    /// <summary>
-    /// 判断已连接的标签串里是否已含某个桌面标签。
-    /// 必须按分隔符 "、" 拆开后精确匹配：若用子串判断，≥10 个虚拟桌面时
-    /// "桌面 11".Contains("桌面 1") 为真，会导致 "桌面 1" 被误判为已存在而漏标。
-    /// </summary>
-    private static bool ContainsLabel(string joinedLabels, string label)
-    {
-        if (string.IsNullOrEmpty(joinedLabels))
-        {
-            return false;
-        }
-        foreach (var part in joinedLabels.Split('、'))
-        {
-            if (string.Equals(part, label, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     /// <summary>

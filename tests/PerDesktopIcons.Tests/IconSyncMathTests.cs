@@ -91,6 +91,71 @@ public sealed class IconSyncMathTests
     }
 
     [Fact]
+    public void MergePhysicalIcons_TwoUnknownDesktops_ShowsCountAndKeepsFullKeysInDetails()
+    {
+        const string first = "aabbccdd-1234-4321-8888-111111111111";
+        const string second = "aabbccdd-1234-4321-8888-222222222222";
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"D:\Store1\a.lnk", first),
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"D:\Store2\a.lnk", second),
+        };
+
+        var icon = Assert.Single(IconSyncMath.MergePhysicalIcons(candidates));
+
+        Assert.Equal("其他桌面（2 个）", icon.DesktopLabel);
+        Assert.Equal($"{first}、{second}", icon.UnknownDesktopDetails);
+        Assert.Equal(new[] { first, second }, icon.DesktopKeys);
+        Assert.Equal(@"D:\Store1\a.lnk", icon.SourcePath);
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_UnknownKeyCaseVariants_DeduplicatesWithinEachSource()
+    {
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"C:\Desktop\a.lnk", "key-A"),
+            new IconSyncMath.IconCandidate("a.lnk", true, "其他桌面", @"C:\Public\a.lnk", "KEY-A"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"D:\Store\a.lnk", "KEY-A"),
+            new IconSyncMath.IconCandidate("a.lnk", true, "其他桌面", @"D:\Public\a.lnk", "key-B"),
+        };
+
+        var icons = IconSyncMath.MergePhysicalIcons(candidates);
+
+        Assert.Equal(2, icons.Count);
+        var user = icons.Single(i => !i.IsPublic);
+        Assert.Equal("其他桌面", user.DesktopLabel);
+        Assert.Equal("key-A", user.UnknownDesktopDetails);
+        Assert.Equal(new[] { "key-A" }, user.DesktopKeys);
+        Assert.Equal(@"C:\Desktop\a.lnk", user.SourcePath);
+
+        var shared = icons.Single(i => i.IsPublic);
+        Assert.Equal("其他桌面（2 个）", shared.DesktopLabel);
+        Assert.Equal("KEY-A、key-B", shared.UnknownDesktopDetails);
+        Assert.Equal(new[] { "KEY-A", "key-B" }, shared.DesktopKeys);
+        Assert.Equal(@"C:\Public\a.lnk", shared.SourcePath);
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_KnownAndUnknownDesktops_KeepsScanOrderAndFirstUsablePath()
+    {
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 2", " ", "known-2"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"D:\Store1\a.lnk", "unknown-B"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "桌面 1", @"D:\Store2\a.lnk", "known-1"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "其他桌面", @"D:\Store3\a.lnk", "unknown-A"),
+        };
+
+        var icon = Assert.Single(IconSyncMath.MergePhysicalIcons(candidates));
+
+        Assert.Equal("桌面 2、其他桌面（2 个）、桌面 1", icon.DesktopLabel);
+        Assert.Equal("unknown-B、unknown-A", icon.UnknownDesktopDetails);
+        Assert.Equal(new[] { "known-2", "unknown-B", "known-1", "unknown-A" }, icon.DesktopKeys);
+        Assert.Equal(@"D:\Store1\a.lnk", icon.SourcePath);
+    }
+
+    [Fact]
     public void MergePhysicalIcons_SameNameDifferentSource_KeptSeparate()
     {
         // 用户桌面与公共桌面同名文件必须分成两项（桌面不允许同一目录重名，但来源不同）

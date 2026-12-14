@@ -1085,16 +1085,11 @@ public sealed class DesktopIconSyncService : IDisposable
 
     // ---------------------------------------------------------------- 图标库与增删改移
 
-    public IReadOnlyList<ManagedIconInfo> GetManagedIcons()
+    public IReadOnlyList<ManagedIconInfo> GetManagedIcons(IReadOnlyList<DesktopSummaryItem> desktops)
     {
-        var idToLabel = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var ids = _desktops.GetDesktopIds();
-        for (var i = 0; i < ids.Count; i++)
-        {
-            idToLabel[ids[i].ToString("N")] = $"桌面 {i + 1}";
-        }
+        var idToLabel = desktops.ToDictionary(d => d.Key, d => d.Name, StringComparer.OrdinalIgnoreCase);
         string LabelFor(string key) =>
-            idToLabel.TryGetValue(key, out var l) ? l : IconSyncMath.ShortKey(key);
+            idToLabel.TryGetValue(key, out var l) ? l : "其他桌面";
 
         var candidates = new List<IconSyncMath.IconCandidate>();
         string currentKey;
@@ -1102,16 +1097,16 @@ public sealed class DesktopIconSyncService : IDisposable
         lock (_sync)
         {
             currentKey = _currentKey;
-            keysSnapshot = AllKeys().ToList();
+            keysSnapshot = AllKeys().Where(IconSyncMath.IsValidDesktopKey).ToList();
         }
         var currentLabel = LabelFor(currentKey);
         foreach (var name in IconFileMover.ScanDesktop(UserDesktop))
         {
-            candidates.Add(new IconSyncMath.IconCandidate(name, false, currentLabel, Path.Combine(UserDesktop, name)));
+            candidates.Add(new IconSyncMath.IconCandidate(name, false, currentLabel, Path.Combine(UserDesktop, name), currentKey));
         }
         foreach (var name in IconFileMover.ScanDesktop(PublicDesktop))
         {
-            candidates.Add(new IconSyncMath.IconCandidate(name, true, currentLabel, Path.Combine(PublicDesktop, name)));
+            candidates.Add(new IconSyncMath.IconCandidate(name, true, currentLabel, Path.Combine(PublicDesktop, name), currentKey));
         }
 
         foreach (var key in keysSnapshot)
@@ -1127,7 +1122,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
                 foreach (var name in IconFileMover.ScanDesktop(folder))
                 {
-                    candidates.Add(new IconSyncMath.IconCandidate(name, isPublic, label, Path.Combine(folder, name)));
+                    candidates.Add(new IconSyncMath.IconCandidate(name, isPublic, label, Path.Combine(folder, name), key));
                 }
             }
         }
@@ -1140,6 +1135,9 @@ public sealed class DesktopIconSyncService : IDisposable
                 IsPublic = m.IsPublic,
                 OriginLabel = m.IsPublic ? "公共桌面" : "用户桌面",
                 DesktopsLabel = m.DesktopLabel,
+                DesktopKeys = m.DesktopKeys,
+                UnknownDesktopDetails = m.UnknownDesktopDetails,
+                IsOnCurrentDesktop = m.DesktopKeys.Contains(currentKey, StringComparer.OrdinalIgnoreCase),
                 SourcePath = m.SourcePath,
             })
             .ToList();
@@ -1275,34 +1273,31 @@ public sealed class DesktopIconSyncService : IDisposable
         return true;
     }
 
-    public void RemoveIcon(string displayedName) => RemoveIcons(new[] { displayedName });
-
-    public void RemoveIcons(IEnumerable<string> displayedNames)
+    public int RemoveIcons(IEnumerable<string> displayedNames, string expectedKey)
     {
         var batchId = Guid.NewGuid().ToString("N");
+        var removed = 0;
         lock (_sync)
         {
             foreach (var displayedName in displayedNames)
             {
-                RemoveOne(displayedName, batchId);
+                if (!CanEditDesktop(expectedKey)) break;
+                if (RemoveOne(displayedName, batchId)) removed++;
             }
         }
+        return removed;
     }
 
-    private void RemoveOne(string displayedName, string batchId)
+    private bool RemoveOne(string displayedName, string batchId)
     {
-        if (!IconSyncMath.IsValidDesktopKey(_currentKey))
-        {
-            return;
-        }
         var isPublic = displayedName.EndsWith(PublicSuffix, StringComparison.Ordinal);
         var name = isPublic ? displayedName[..^PublicSuffix.Length] : displayedName;
         var source = isPublic ? DesktopSource.Public : DesktopSource.User;
         var names = SetFor(_currentKey, source);
         var matchIndex = names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-        if (matchIndex < 0)
+        if (matchIndex < 0 || _blockedByLock.ContainsKey(name))
         {
-            return;
+            return false;
         }
         var actualName = names[matchIndex];
         names.RemoveAt(matchIndex);
@@ -1345,6 +1340,7 @@ public sealed class DesktopIconSyncService : IDisposable
             _undo.Push(entry);
             DesktopIconLayout.Refresh();
             _config.Save();
+            return true;
         }
         catch (Exception ex)
         {
@@ -1353,6 +1349,7 @@ public sealed class DesktopIconSyncService : IDisposable
             // 否则一次失败就会把该图标挪到清单末尾，表现为图标库/桌面顺序莫名变化。
             var restoreIndex = Math.Min(matchIndex, names.Count);
             names.Insert(restoreIndex, actualName);
+            return false;
         }
     }
 
@@ -1446,114 +1443,126 @@ public sealed class DesktopIconSyncService : IDisposable
         }
     }
 
-    public bool MoveIconToDesktop(string fileName, bool isPublic, string targetKey)
+    // 两个页面共用同一个入口，捕获点击当时的桌面，逐项核对系统状态。
+    private bool CanEditDesktop(string expectedKey) =>
+        !_disposed && !_switchQueue.IsSwitching && !_movingFiles &&
+        IconSyncMath.IsValidDesktopKey(expectedKey) &&
+        string.Equals(_currentKey, expectedKey, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(_desktops.CurrentKey, expectedKey, StringComparison.OrdinalIgnoreCase);
+
+    internal IconDesktopResult ApplyIconToDesktop(string fileName, bool isPublic, string expectedKey,
+        DesktopSummaryItem target, bool keepOnly)
     {
-        if (_disposed || _switchQueue.IsSwitching || _movingFiles ||
-            string.IsNullOrWhiteSpace(fileName) || !IconSyncMath.IsValidDesktopKey(targetKey))
+        var targetKey = target.Key;
+        if (!IconSyncMath.IsSafeIconFileName(fileName) || !IconSyncMath.IsValidDesktopKey(targetKey))
         {
-            return false;
+            return IconDesktopResult.Failed;
         }
-        var source = isPublic ? DesktopSource.Public : DesktopSource.User;
-        var onDesktop = Path.Combine(_mover.RealDesktopFor(source), fileName);
 
         lock (_sync)
         {
-            var isTargetCurrent = string.Equals(targetKey, _currentKey, StringComparison.OrdinalIgnoreCase);
+            bool TargetStillValid() => !_disposed && !_switchQueue.IsSwitching &&
+                string.Equals(_desktops.CurrentKey, expectedKey, StringComparison.OrdinalIgnoreCase) &&
+                target.MatchesDesktopList(_desktops.GetDesktopIds());
+
+            if (!CanEditDesktop(expectedKey) || !target.MatchesDesktopList(_desktops.GetDesktopIds()))
+            {
+                return IconDesktopResult.DesktopChanged;
+            }
+            if (_blockedByLock.ContainsKey(fileName)) return IconDesktopResult.Conflict;
+
+            var current = string.Equals(targetKey, _currentKey, StringComparison.OrdinalIgnoreCase);
+            var source = isPublic ? DesktopSource.Public : DesktopSource.User;
+            var other = isPublic ? DesktopSource.User : DesktopSource.Public;
+            var sets = isPublic ? _config.Current.PublicDesktopIconSets : _config.Current.DesktopIconSets;
+            var otherSets = isPublic ? _config.Current.DesktopIconSets : _config.Current.PublicDesktopIconSets;
+            bool OtherSourceHasName(string key) =>
+                (otherSets.TryGetValue(key, out var names) && names.Contains(fileName, StringComparer.OrdinalIgnoreCase)) ||
+                File.Exists(Path.Combine(_mover.FolderFor(key, other), fileName)) ||
+                (string.Equals(key, _currentKey, StringComparison.OrdinalIgnoreCase) &&
+                 File.Exists(Path.Combine(_mover.RealDesktopFor(other), fileName)));
+
             try
             {
-                var allKeys = AllKeys().ToList();
-                var fromPath = _mover.ResolveSourcePath(fileName, source, targetKey, allKeys);
-                if (string.IsNullOrEmpty(fromPath) || !File.Exists(fromPath))
-                {
-                    AppLogger.Info($"移动图标失败：找不到文件 {fileName}");
-                    return false;
-                }
-
-                var holders = allKeys
-                    .Where(key => SetFor(key, source)
-                        .Any(n => n.Equals(fileName, StringComparison.OrdinalIgnoreCase)))
-                    .ToList();
-
+                var onDesktop = Path.Combine(_mover.RealDesktopFor(source), fileName);
                 var stored = Path.Combine(_mover.FolderFor(targetKey, source), fileName);
-                var destination = isTargetCurrent && IsVisible ? onDesktop : stored;
-                var candidateLocations = new List<string> { fromPath, onDesktop, stored };
-                candidateLocations.AddRange(holders.Select(key => Path.Combine(_mover.FolderFor(key, source), fileName)));
-                // 仅把磁盘上真实存在的路径传入 ComputeMovePlan，避免非当前桌面移动时误把不存在的 onDesktop 当作复制源抛 FileNotFoundException
-                var existingLocations = candidateLocations.Where(File.Exists).ToList();
+                var destination = current && IsVisible ? onDesktop : stored;
+                if (!keepOnly && (File.Exists(stored) || (current && File.Exists(onDesktop))))
+                {
+                    return IconDesktopResult.AlreadyPresent;
+                }
+                // 两种来源共用文件名定位坐标，禁止在目标桌面制造冲突。
+                if (OtherSourceHasName(targetKey)) return IconDesktopResult.Conflict;
 
-                // 先完成物理文件移动，再更新内存配置；当前桌面可见时只保留真实桌面副本，不留分组目录僵尸副本。
+                // 与图标库使用同一范围，包括配置中没有登记文件名的实际副本。
+                var keys = AllKeys().Where(IconSyncMath.IsValidDesktopKey).ToList();
+                var candidates = new[] { onDesktop, stored }.Concat(keys.Select(key =>
+                    Path.Combine(_mover.FolderFor(key, source), fileName)));
+                var copies = IconCopyGuard.ExistingCopies(candidates);
+                if (copies.Length == 0) return IconDesktopResult.Failed;
+
                 _movingFiles = true;
                 try
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                    var plan = IconSyncMath.ComputeMovePlan(existingLocations, destination);
-                    if (plan.NeedsCopy)
-                    {
-                        File.Copy(plan.SourcePath, destination, overwrite: true);
-                    }
-                    foreach (var old in plan.PathsToDelete)
-                    {
-                        if (File.Exists(old)) File.Delete(old);
-                    }
+                    var result = keepOnly
+                        ? IconCopyGuard.KeepOnly(copies, destination, TargetStillValid)
+                        : IconCopyGuard.AddCopy(copies, destination, TargetStillValid);
+                    if (result != IconDesktopResult.Completed) return result;
                 }
                 finally
                 {
                     _movingFiles = false;
                 }
 
-                var slotsTarget = SlotsFor(targetKey);
-                var positionsTarget = PositionsFor(targetKey);
-                var keepSlot = slotsTarget.TryGetValue(fileName, out var oldSlot) ? (int?)oldSlot : null;
-                var keepPos = positionsTarget.TryGetValue(fileName, out var oldPos)
-                    ? new IconPosition { X = oldPos.X, Y = oldPos.Y }
-                    : null;
-
-                foreach (var key in holders)
+                if (keepOnly)
                 {
-                    SetFor(key, source).RemoveAll(n => n.Equals(fileName, StringComparison.OrdinalIgnoreCase));
-                    SlotsFor(key).Remove(fileName);
-                    PositionsFor(key).Remove(fileName);
+                    foreach (var key in keys)
+                    {
+                        if (string.Equals(key, targetKey, StringComparison.OrdinalIgnoreCase) ||
+                            !sets.TryGetValue(key, out var holders)) continue;
+                        var removed = holders.RemoveAll(n => n.Equals(fileName, StringComparison.OrdinalIgnoreCase));
+                        if (removed > 0 && !OtherSourceHasName(key))
+                        {
+                            SlotsFor(key).Remove(fileName);
+                            PositionsFor(key).Remove(fileName);
+                        }
+                    }
                 }
 
                 var targetNames = SetFor(targetKey, source);
-                if (!targetNames.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+                if (!targetNames.Contains(fileName, StringComparer.OrdinalIgnoreCase)) targetNames.Add(fileName);
+                var slots = SlotsFor(targetKey);
+                if (!slots.TryGetValue(fileName, out var slot))
                 {
-                    targetNames.Add(fileName);
+                    slot = NextSlot(slots);
+                    slots[fileName] = slot;
                 }
-                var slot = keepSlot ?? NextSlot(slotsTarget);
-                slotsTarget[fileName] = slot;
-                var (x, y) = keepPos is not null ? (keepPos.X, keepPos.Y) : IconLayoutMath.GridFor(slot);
-                positionsTarget[fileName] = new IconPosition { X = x, Y = y };
-
-                // 关键：清除占用暂留登记。该文件若此前因被占用而暂留真实桌面、归属别的桌面，
-                // 残留的 _blockedByLock 条目会让下一轮 ReleaseBlockedFiles 把它从真实桌面搬回
-                // 原归属目录；随后 PruneDeletedIcons 判定"两处都不存在"而从清单删除 → 图标彻底脱管。
-                // 本方法已把它重新归属到 targetKey，故暂留登记必须一并失效。
-                if (_blockedByLock.Remove(fileName))
+                var positions = PositionsFor(targetKey);
+                if (!positions.ContainsKey(fileName))
                 {
-                    AppLogger.Info($"移动图标后清除占用暂留登记：{fileName}");
+                    var (x, y) = IconLayoutMath.GridFor(slot);
+                    positions[fileName] = new IconPosition { X = x, Y = y };
                 }
 
                 _config.Save();
-                DesktopIconLayout.Refresh();
-                AppLogger.Info($"移动图标：{fileName} -> {IconSyncMath.ShortKey(targetKey)}（{(isPublic ? "公共桌面" : "用户桌面")}）");
-                return true;
+                if (IsVisible && (current || keepOnly)) DesktopIconLayout.Refresh();
+                return IconDesktopResult.Completed;
             }
             catch (Exception ex)
             {
-                AppLogger.Info($"移动图标失败：{ex.Message}");
-                return false;
+                AppLogger.Warn($"整理图标 {fileName} 到 {target.Name} 失败：{ex.Message}");
+                return IconDesktopResult.Failed;
             }
         }
     }
 
-    public void MoveIcon(int oldIndex, int newIndex)
+    public void MoveIcon(int oldIndex, int newIndex, string expectedKey)
     {
         string desktopKey;
         CancellationToken ct;
         lock (_sync)
         {
-            if (_disposed || !IconSyncMath.IsValidDesktopKey(_currentKey))
+            if (!CanEditDesktop(expectedKey))
             {
                 return;
             }

@@ -21,10 +21,14 @@ public sealed partial class DesktopIconsTab : UserControl
     private bool _loading = true;
     private bool _isGridMode;
     private bool _isSyncing;
+    private bool _applying;
+    private bool _adding;
+    private string _currentKey = string.Empty;
     private string _syncMessage = string.Empty;
     private bool _syncingSelection;
     private bool _closed;
 
+    internal event Action<IconDesktopRequest>? DesktopActionRequested;
     public event Action? StateRefreshRequested;
     public event Action<string>? StatusMessage;
     public event Action? UndoRequested;
@@ -44,12 +48,19 @@ public sealed partial class DesktopIconsTab : UserControl
     }
 
     /// <summary>在虚拟桌面切换等待搬移期间显示顶部流光进度条与同步提示。</summary>
-    public void SetSyncing(bool syncing, string? message = null)
+    public void SetBusy(bool syncing, bool applying, string? message = null)
     {
         _isSyncing = syncing;
+        _applying = applying;
+        var enabled = !syncing && !applying;
+        IconsList.IsEnabled = IconsGrid.IsEnabled = OverlayToggle.IsEnabled = enabled;
+        AddButton.IsEnabled = enabled && !_adding;
+        DesktopList.IsEnabled = !applying;
+        UndoButton.IsEnabled = enabled && _host.Icons?.CanUndo == true;
         _syncMessage = syncing ? (message ?? "正在同步当前桌面图标…") : string.Empty;
         SyncProgressBar.Visibility = syncing ? Visibility.Visible : Visibility.Collapsed;
         UpdateIdleHintText();
+        UpdateSelectionBar();
     }
 
     /// <summary>同步标题栏快切弹层修改后的“显示当前桌面图标”开关状态。</summary>
@@ -64,6 +75,12 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         _loading = true;
         _desktops = desktops.ToList();
+        if (!string.Equals(_currentKey, currentKey, StringComparison.OrdinalIgnoreCase))
+        {
+            IconsList.SelectedItems.Clear();
+            IconsGrid.SelectedItems.Clear();
+            _currentKey = currentKey;
+        }
 
         var currentInfos = _host.Icons?.GetCurrentIconInfos() ?? Array.Empty<ManagedIconInfo>();
         UiStateMath.SyncCollection(
@@ -76,7 +93,7 @@ public sealed partial class DesktopIconsTab : UserControl
         _ = LoadPreviewsAsync(_icons.ToList());
 
         DesktopList.ItemsSource = _desktops;
-        DesktopCountBadge.Text = $"{_desktops.Count} 个";
+        DesktopCountBadge.Text = $"共 {_desktops.Count} 个";
         var currentItem = _desktops.FirstOrDefault(d => d.IsCurrent);
         CurrentDesktopTitleText.Text = currentItem?.Name ?? "虚拟桌面";
         DesktopList.SelectedItem = currentItem;
@@ -91,7 +108,7 @@ public sealed partial class DesktopIconsTab : UserControl
             ?? _desktops.FirstOrDefault();
 
         OverlayToggle.IsOn = _host.Icons?.IsVisible ?? true;
-        UndoButton.IsEnabled = _host.Icons?.CanUndo ?? false;
+        UpdateUndoEnabled(_host.Icons?.CanUndo ?? false);
         UpdateSelectionBar();
 
         _loading = false;
@@ -101,7 +118,7 @@ public sealed partial class DesktopIconsTab : UserControl
         a.IsPublic == b.IsPublic &&
         string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
 
-    public void UpdateUndoEnabled(bool canUndo) => UndoButton.IsEnabled = canUndo;
+    public void UpdateUndoEnabled(bool canUndo) => UndoButton.IsEnabled = canUndo && !_applying && !_isSyncing;
 
     private void IconSearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -159,6 +176,7 @@ public sealed partial class DesktopIconsTab : UserControl
             CurrentDesktopCountUnit.Text = $"/ {_icons.Count} 个图标";
         }
 
+        DesktopIdleHint.Visibility = _isSyncing ? Visibility.Collapsed : Visibility.Visible;
         if (_isSyncing && !string.IsNullOrEmpty(_syncMessage))
         {
             SyncStatusText.Text = _syncMessage;
@@ -273,23 +291,28 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         var count = ActiveSelector.SelectedItems.Count;
         var hasSelection = count > 0;
-        var wasSelectionVisible = SelectionActionBarCard.Visibility == Visibility.Visible;
-
-        SelectionActionBarCard.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
-
-        if (hasSelection && !wasSelectionVisible && !_loading)
+        var changed = hasSelection != (SelectionActionBar.Visibility == Visibility.Visible);
+        DesktopIdleBar.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
+        SelectionActionBar.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllDesktopButton.IsEnabled = _iconsView.Count > 0 && !_isSyncing && !_applying;
+        if (changed && !_loading)
         {
-            MotionHelper.AnimateFadeIn(SelectionActionBarCard, MotionHelper.MicroMs);
+            MotionHelper.AnimateFadeIn(hasSelection ? SelectionActionBar : DesktopIdleBar, MotionHelper.MicroMs);
         }
 
-        if (hasSelection)
-        {
-            SelectedCountText.Text = $"已选 {count} 项";
-            UpButton.IsEnabled = count == 1;
-            DownButton.IsEnabled = count == 1;
-            MoveToDesktopButton.IsEnabled = MoveTargetCombo.SelectedItem is DesktopSummaryItem;
-        }
+        var enabled = !_isSyncing && !_applying;
+        SelectedCountText.Text = _applying ? "正在整理…" : $"已选 {count} 项";
+        var index = count == 1 && ActiveSelector.SelectedItem is ManagedIconInfo info
+            ? _iconsView.IndexOf(info) : -1;
+        UpButton.IsEnabled = enabled && index > 0;
+        DownButton.IsEnabled = enabled && index >= 0 && index < _iconsView.Count - 1;
+        MoveTargetCombo.IsEnabled = enabled;
+        RemoveButton.IsEnabled = enabled;
+        AddToDesktopButton.IsEnabled = enabled && MoveTargetCombo.SelectedItem is DesktopSummaryItem { IsCurrent: false };
+        MoveToDesktopButton.IsEnabled = enabled && MoveTargetCombo.SelectedItem is DesktopSummaryItem;
     }
+
+    private void SelectAllDesktopButton_Click(object sender, RoutedEventArgs e) => ActiveSelector.SelectAll();
 
     private void IconItem_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
@@ -330,6 +353,7 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void RowDeleteButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_closed || _applying || _isSyncing) return;
         if (sender is Button btn)
         {
             btn.IsHitTestVisible = false;
@@ -339,9 +363,7 @@ public sealed partial class DesktopIconsTab : UserControl
         {
             return;
         }
-        _host.Icons?.RemoveIcons(new[] { info.Name });
-        StateRefreshRequested?.Invoke();
-        StatusMessage?.Invoke($"已删除「{info.DisplayName}」（Ctrl+Z 可撤销）");
+        RemoveFromCurrent(new[] { info });
     }
 
     private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
@@ -363,7 +385,7 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void IconsSurface_DragOver(object sender, DragEventArgs e)
     {
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (_closed || _isSyncing || _applying || !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.None;
             DropOverlay.Visibility = Visibility.Collapsed;
@@ -387,16 +409,18 @@ public sealed partial class DesktopIconsTab : UserControl
     private async void IconsSurface_Drop(object sender, DragEventArgs e)
     {
         DropOverlay.Visibility = Visibility.Collapsed;
-        if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (_closed || _isSyncing || _applying || !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             return;
         }
         try
         {
+            var desktopKey = _currentKey;
             var items = await e.DataView.GetStorageItemsAsync();
             var count = 0;
             foreach (var item in items.OfType<StorageFile>())
             {
+                if (_closed || _isSyncing || _applying || desktopKey != _currentKey) break;
                 if (await _host.AddIconAsyncFromFile(item.Path))
                 {
                     count++;
@@ -417,6 +441,7 @@ public sealed partial class DesktopIconsTab : UserControl
     private async void AddButton_Click(object sender, RoutedEventArgs e)
     {
         if (!AddButton.IsEnabled) return;
+        _adding = true;
         AddButton.IsEnabled = false;
         try
         {
@@ -430,20 +455,23 @@ public sealed partial class DesktopIconsTab : UserControl
         {
             if (!_closed)
             {
-                AddButton.IsEnabled = true;
+                _adding = false;
+                AddButton.IsEnabled = !_isSyncing && !_applying;
             }
         }
     }
 
-    private void RemoveButton_Click(object sender, RoutedEventArgs e)
+    private void RemoveButton_Click(object sender, RoutedEventArgs e) =>
+        RemoveFromCurrent(ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList());
+
+    private void RemoveFromCurrent(IReadOnlyList<ManagedIconInfo> selected)
     {
-        var selected = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
-        if (selected.Count > 0)
-        {
-            _host.Icons?.RemoveIcons(selected.Select(i => i.Name));
-            StateRefreshRequested?.Invoke();
-            StatusMessage?.Invoke($"已删除 {selected.Count} 个图标（Ctrl+Z 可撤销）");
-        }
+        if (_closed || _applying || _isSyncing || selected.Count == 0) return;
+        var removed = _host.Icons?.RemoveIcons(selected.Select(i => i.Name), _currentKey) ?? 0;
+        StateRefreshRequested?.Invoke();
+        var detail = selected.Count == 1 ? $"「{selected[0].DisplayName}」" : $"{removed} 个图标";
+        StatusMessage?.Invoke(removed == selected.Count ? $"已删除{detail}（Ctrl+Z 可撤销）"
+            : $"已删除 {removed} 项，{selected.Count - removed} 项未删除，请核对当前桌面和文件状态");
     }
 
     private void UndoButton_Click(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();
@@ -461,7 +489,7 @@ public sealed partial class DesktopIconsTab : UserControl
         {
             return;
         }
-        _host.Icons?.MoveIcon(index, target);
+        _host.Icons?.MoveIcon(index, target, _currentKey);
         StateRefreshRequested?.Invoke();
         var reselected = _iconsView.FirstOrDefault(i =>
             string.Equals(i.Name, selectedName, StringComparison.OrdinalIgnoreCase));
@@ -475,32 +503,18 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void DownButton_Click(object sender, RoutedEventArgs e) => MoveSelected(1);
 
-    private void MoveToDesktopButton_Click(object sender, RoutedEventArgs e)
+    private void AddToDesktopButton_Click(object sender, RoutedEventArgs e) => RequestSelection(false);
+
+    private void MoveToDesktopButton_Click(object sender, RoutedEventArgs e) => RequestSelection(true);
+
+    private void RequestSelection(bool keepOnly)
     {
-        var selected = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
-        if (selected.Count == 0 || MoveTargetCombo.SelectedItem is not DesktopSummaryItem target || _host.Icons is null)
+        if (_closed || _applying || _isSyncing || MoveTargetCombo.SelectedItem is not DesktopSummaryItem target)
         {
             return;
         }
-        var moved = 0;
-        foreach (var info in selected)
-        {
-            if (string.IsNullOrWhiteSpace(info.FileName))
-            {
-                AppLogger.Info($"移动到桌面失败：图标缺少文件名（{info.Name}）");
-                continue;
-            }
-            if (_host.Icons.MoveIconToDesktop(info.FileName, info.IsPublic, target.Key))
-            {
-                moved++;
-            }
-        }
-        if (moved > 0)
-        {
-            AppLogger.Info($"批量移动 {moved} 个图标到 {target.Name}");
-            StateRefreshRequested?.Invoke();
-            StatusMessage?.Invoke($"已移动 {moved} 个图标到 {target.Name}");
-        }
+        var selected = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        if (selected.Count > 0) DesktopActionRequested?.Invoke(new(selected, target, _currentKey, keepOnly));
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => StateRefreshRequested?.Invoke();

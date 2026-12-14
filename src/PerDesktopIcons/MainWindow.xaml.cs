@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
 using PerDesktopIcons.Services;
+using PerDesktopIcons.Views;
 using Windows.UI;
 using WinRT.Interop;
 
@@ -29,9 +30,11 @@ public sealed partial class MainWindow : Window
     private int _toastVersion;
     private bool _suppressQuickSwitch;
     private bool _navInitialized;
-    private string _activeNavTag = "desktop";
+    private int _activeNavIndex;
     private bool _closed;
     private bool _undoing;
+    private bool _applyingIcons;
+    private bool _syncingDesktop;
 
     public MainWindow()
     {
@@ -65,8 +68,8 @@ public sealed partial class MainWindow : Window
         DesktopIconsView.UndoRequested += () => _ = UndoRemoveAsync();
         DesktopIconsView.DesktopSwitchRequested += index => _ = SwitchDesktopAsync(index);
 
-        IconLibraryView.StateRefreshRequested += LoadState;
-        IconLibraryView.StatusMessage += ShowStatus;
+        DesktopIconsView.DesktopActionRequested += ApplyIconAction;
+        IconLibraryView.DesktopActionRequested += ApplyIconAction;
 
         WallpaperView.StatusMessage += ShowStatus;
 
@@ -271,7 +274,7 @@ public sealed partial class MainWindow : Window
     /// <summary>统一协调虚拟桌面切换、主窗口跟随与两段式延迟刷新（供标题栏快切胶囊与桌面列表共用）。</summary>
     private async Task SwitchDesktopAsync(int index)
     {
-        if (_closed || index < 0 || index >= _desktopSummaries.Count)
+        if (_closed || _applyingIcons || index < 0 || index >= _desktopSummaries.Count)
         {
             return;
         }
@@ -282,7 +285,7 @@ public sealed partial class MainWindow : Window
         _switchRefreshCts = cts;
         var token = cts.Token;
 
-        DesktopIconsView.SetSyncing(true, $"正在切换到桌面 {index + 1} 并同步图标…");
+        SetDesktopSyncing(true, $"正在切换到桌面 {index + 1} 并同步图标…");
         _host.Desktops.SwitchTo(index);
         // 立刻用目标桌面 GUID 移动窗口，不依赖系统切换动画是否已结束
         BringMainWindowToDesktop(targetDesktopId);
@@ -310,7 +313,7 @@ public sealed partial class MainWindow : Window
                 LoadState();
                 if (ReferenceEquals(_switchRefreshCts, cts))
                 {
-                    DesktopIconsView.SetSyncing(false);
+                    SetDesktopSyncing(false);
                 }
             }
             await Task.Delay(3500, token);
@@ -327,10 +330,44 @@ public sealed partial class MainWindow : Window
                 _switchRefreshCts = null;
                 if (!_closed)
                 {
-                    DesktopIconsView.SetSyncing(false);
+                    SetDesktopSyncing(false);
                 }
             }
             cts.Dispose();
+        }
+    }
+
+    private void SetDesktopSyncing(bool syncing, string? message = null)
+    {
+        _syncingDesktop = syncing;
+        DesktopIconsView.SetBusy(syncing, _applyingIcons, message);
+        IconLibraryView.SetBusy(syncing, _applyingIcons);
+        DesktopQuickSwitchButton.IsEnabled = !_applyingIcons;
+    }
+
+    private async void ApplyIconAction(IconDesktopRequest request)
+    {
+        if (_closed || _applyingIcons || _syncingDesktop || _undoing) return;
+        _applyingIcons = true;
+        try
+        {
+            SetDesktopSyncing(false);
+            var result = await IconDesktopActions.ApplyAsync(RootGrid, _host, request, () => _closed);
+            if (!_closed && result is not null)
+            {
+                LoadState();
+                ShowStatus(result);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"整理图标异常：{ex.Message}");
+            ShowStatus("整理中断，请刷新后核对图标");
+        }
+        finally
+        {
+            _applyingIcons = false;
+            if (!_closed) SetDesktopSyncing(false);
         }
     }
 
@@ -352,24 +389,25 @@ public sealed partial class MainWindow : Window
     private void NavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         var tag = (args.SelectedItem as NavigationViewItem)?.Tag as string ?? "desktop";
-        var changed = !string.Equals(tag, _activeNavTag, StringComparison.Ordinal);
-        _activeNavTag = tag;
+        // 顺序与侧栏一致，底部的“设置与关于”排在最后。
+        (int Index, UIElement View) destination = tag switch
+        {
+            "library" => (1, IconLibraryView),
+            "wallpaper" => (2, WallpaperView),
+            "settings" => (3, SettingsView),
+            _ => (0, DesktopIconsView),
+        };
+        var previousIndex = _activeNavIndex;
+        _activeNavIndex = destination.Index;
 
         DesktopIconsView.Visibility = tag == "desktop" ? Visibility.Visible : Visibility.Collapsed;
         IconLibraryView.Visibility = tag == "library" ? Visibility.Visible : Visibility.Collapsed;
         WallpaperView.Visibility = tag == "wallpaper" ? Visibility.Visible : Visibility.Collapsed;
         SettingsView.Visibility = tag == "settings" ? Visibility.Visible : Visibility.Collapsed;
 
-        if (_navInitialized && changed)
+        if (_navInitialized && destination.Index != previousIndex)
         {
-            UIElement targetView = tag switch
-            {
-                "library" => IconLibraryView,
-                "wallpaper" => WallpaperView,
-                "settings" => SettingsView,
-                _ => DesktopIconsView,
-            };
-            MotionHelper.AnimatePeerEnter(targetView);
+            MotionHelper.AnimatePeerEnter(destination.View, forward: destination.Index > previousIndex);
         }
     }
 
@@ -469,7 +507,11 @@ public sealed partial class MainWindow : Window
         }
         Interlocked.Increment(ref _toastVersion);
         ActionStatusText.Text = message;
-        MotionHelper.AnimateToastIn(StatusToastBorder);
+        // 倒计时期间只替换文字。若已开始淡出，则从当前画面恢复。
+        if (!_statusTimer.IsRunning)
+        {
+            MotionHelper.AnimateToastIn(StatusToastBorder);
+        }
         _statusTimer.Stop();
         _statusTimer.Start();
     }
@@ -489,7 +531,7 @@ public sealed partial class MainWindow : Window
 
     private async Task UndoRemoveAsync()
     {
-        if (_closed || _undoing)
+        if (_closed || _undoing || _syncingDesktop || _applyingIcons)
         {
             return;
         }

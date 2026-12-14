@@ -302,6 +302,12 @@
         <Setter Property="CornerRadius" Value="6" />
     </Style>
 
+    <Style x:Key="IconRowItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="MinHeight" Value="46" />
+    </Style>
+
     <!-- 虚拟桌面快切列表项容器：去掉原生冗余内边距，避免卡片内容拥挤裁切 -->
     <Style x:Key="DesktopSwitchListItemStyle" TargetType="ListViewItem">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />

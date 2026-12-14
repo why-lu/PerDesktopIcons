@@ -224,7 +224,7 @@
                     </InfoBar>
                 </StackPanel>
 
-                <!-- 四个页面容器（保留输入与滚动状态，切换时走轻柔纵深渐显） -->
+                <!-- 保留输入与滚动状态，按侧栏顺序轻滑切换。 -->
                 <Grid Grid.Row="1">
                     <views:DesktopIconsTab x:Name="DesktopIconsView" Visibility="Visible" />
                     <views:IconLibraryTab x:Name="IconLibraryView" Visibility="Collapsed" />
@@ -239,13 +239,18 @@
                         Background="{ThemeResource GeekTransientAcrylicBrush}"
                         BorderBrush="{ThemeResource GeekCardRimBrush}"
                         BorderThickness="1" IsHitTestVisible="False">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE73E;" FontSize="13"
-                                  Foreground="{ThemeResource GeekSuccessDotBrush}"
+                    <Grid ColumnSpacing="8" MaxWidth="520">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE946;" FontSize="13"
+                                  Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                   VerticalAlignment="Center" />
-                        <TextBlock x:Name="ActionStatusText" Text="" FontSize="12" FontWeight="SemiBold"
+                        <TextBlock x:Name="ActionStatusText" Grid.Column="1" TextWrapping="Wrap"
+                                   Text="" FontSize="12" FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
-                    </StackPanel>
+                    </Grid>
                 </Border>
             </Grid>
         </NavigationView>
