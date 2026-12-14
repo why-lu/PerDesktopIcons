@@ -1,5 +1,5 @@
 #define MyAppName "PerDesktopIcons"
-#define MyAppVersion "2.4.6"
+#define MyAppVersion "2.4.7"
 #define MyAppPublisher "PerDesktopIcons"
 #define MyAppExeName "PerDesktopIcons.exe"
 
@@ -31,4 +31,4 @@ Name: "{autodesktop}\PerDesktopIcons"; Filename: "{app}\{#MyAppExeName}"; Tasks:
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式"
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent runascurrentuser
