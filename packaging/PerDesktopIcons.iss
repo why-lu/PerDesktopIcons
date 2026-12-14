@@ -10,18 +10,18 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\PerDesktopIcons
 DefaultGroupName={#MyAppName}
-OutputDir=dist\release
+OutputDir=..\dist\release
 OutputBaseFilename=PerDesktopIcons-Setup
 Compression=lzma2
 SolidCompression=yes
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 WizardStyle=modern
-SetupIconFile=assets\app-icon.ico
+SetupIconFile=..\assets\app-icon.ico
 UninstallDisplayIcon={app}\app-icon.ico
 
 [Files]
-Source: "dist\PerDesktopIcons\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\dist\PerDesktopIcons\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 Name: "{group}\PerDesktopIcons"; Filename: "{app}\{#MyAppExeName}"
