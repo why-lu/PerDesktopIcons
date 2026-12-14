@@ -30,8 +30,9 @@
 **界面、可靠性与更新**
 - **Win11 原生极简界面**：基于 Mica 与 Acrylic 材质，支持「跟随系统 / 浅色 / 深色」三段式即时切换；开机自启采用无电源限制的任务计划程序，登录静默驻留托盘。
 - **自动冷备份与容灾**：首次接管前自动备份原始桌面（单文件限 50 MB）并支持在「设置与关于」手动快照；配置与撤销栈采用原子写入，Explorer 重启、异常退出或文件被占用时自动防护与自愈归位。
+- **更新目录隔离（v2.5.1）** 安装目录与默认更新目录重叠时，改用同盘的 `PerDesktopIcons.Update` 目录。备份自动跳过旧更新目录、桌面图标数据和壁纸缓存。
 - **免限流在线更新**：在「设置与关于 → 检查更新」（或标题栏更新徽章）一键升级，内置 SHA-256 校验、自动备份与失败回滚，全链路无控制台黑框。
-- **自动化验证**：内置 **221 个单元测试**与 GitHub Actions CI / Release 流水线。
+- **自动化验证**：内置 **231 个单元测试**与 GitHub Actions CI / Release 流水线。
 
 ## 下载（推荐）
 
@@ -108,7 +109,7 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 - **桌面图标分组缓存**：默认放在与用户桌面**同盘符**的 `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons`（若用户把桌面移到了其它盘，则落在该盘 `PerDesktopIcons\DesktopIcons`），确保切换桌面时始终走同卷 NTFS 原子重命名（零拷贝）；从旧版升级时会自动平滑迁移原 `exe 所在盘\PerDesktopIcons\DesktopIcons` 中的文件。
 - **原始桌面备份 / 撤销备份 / 更新暂存 / Bing 壁纸缓存**：放在 **exe 所在盘**的 `PerDesktopIcons` 文件夹下（`Backups`、`Undo`、`Update`、`Wallpapers\Bing`），大体积文件不挤占系统盘。
 
-设置窗口的「设置与关于」页可检查并安装更新（发现新版本时标题栏也会显示快捷更新徽章）：点击"下载并安装"后，新版下载到上述数据目录的 `Update` 子目录，程序退出后由外部脚本**先备份整个程序目录**再替换；任何一步失败都会自动从备份回滚并重启旧版，更新日志在 `<数据目录>\Update\update.log`。检测依赖 GitHub API，网络不通时静默跳过，不影响主程序。
+打开「设置与关于 → 检查更新」，点击「下载并安装」。程序退出后先备份程序文件，再用新版覆盖，覆盖失败时尝试回滚。日志默认在 `<数据目录>\Update\update.log`，如安装在 `D:\PerDesktopIcons`，则改用 `D:\PerDesktopIcons.Update\update.log`。
 
 ## 工作原理
 
@@ -119,6 +120,8 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
 
 ## 已知限制
+
+- **旧版升级提示** 如果 v2.5.0 或更早版本直接装在盘符根目录下的 `PerDesktopIcons` 文件夹，请先退出程序，用 v2.5.1 安装包覆盖原目录，避免旧更新器循环备份。程序直接放在盘符根目录、路径含目录链接或百分号时请手动更新。
 
 - 「添加到该桌面」会复制文件或快捷方式，各副本独立。「仅保留在该桌面」确认后会移除其他桌面的对应副本，无法通过 Ctrl+Z 撤销。同名内容冲突或文件被占用时请检查文件后再试。
 

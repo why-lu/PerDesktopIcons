@@ -12,6 +12,21 @@ public sealed record UpdateInfo(
 /// <summary>版本比较、校验和解析与更新脚本生成等纯逻辑，便于单测；不依赖网络与 WinUI。</summary>
 public static class UpdateMath
 {
+    internal static bool Overlaps(string left, string right)
+    {
+        var a = Path.GetFullPath(left).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        var b = Path.GetFullPath(right).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+        return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) ||
+               b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static void EnsureSeparate(string appDir, params string[] workDirs)
+    {
+        if (!Path.IsPathFullyQualified(appDir) || appDir.Contains('%') ||
+            workDirs.Any(dir => !Path.IsPathFullyQualified(dir) || dir.Contains('%') || Overlaps(appDir, dir)))
+            throw new InvalidOperationException("安装目录与更新目录必须独立，请使用安装包手动升级。");
+    }
+
     /// <summary>去掉 tag 的 v/V 前缀，得到可比较的版本字符串。</summary>
     public static string NormalizeVersion(string tag)
     {
@@ -147,6 +162,7 @@ public static class UpdateMath
         string exeName,
         int pid)
     {
+        EnsureSeparate(appDir, stagingDir, downloadDir, backupDir, Path.GetDirectoryName(logPath)!);
         var cleanAppDir = appDir.TrimEnd('\\', '/');
         var cleanStaging = stagingDir.TrimEnd('\\', '/');
         var cleanDownload = downloadDir.TrimEnd('\\', '/');
@@ -154,7 +170,7 @@ public static class UpdateMath
 
         return $@"@echo off
 chcp 65001 >NUL
-setlocal
+setlocal DisableDelayedExpansion
 set ""APPDIR={cleanAppDir}""
 set ""STAGING={cleanStaging}""
 set ""DOWNLOAD={cleanDownload}""
@@ -189,8 +205,8 @@ if not exist ""%APPDIR%"" (
   goto fail
 )
 
-rem Backup whole app dir (robocopy /E copies subdirs too)
-robocopy ""%APPDIR%"" ""%BACKUP%"" /E /NFL /NDL /NJH /NJS /NP >NUL
+rem Exclude legacy update artifacts and user data when installed in the data root.
+robocopy ""%APPDIR%"" ""%BACKUP%"" /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD ""%APPDIR%\Update"" ""%APPDIR%\Backups"" ""%APPDIR%\DesktopIcons"" ""%APPDIR%\Undo"" ""%APPDIR%\Wallpapers"" >>""%LOG%"" 2>&1
 if errorlevel 8 (
   call :log ""Error: backup failed, abort (app unchanged)""
   goto fail
@@ -198,7 +214,7 @@ if errorlevel 8 (
 call :log ""Backed up to %BACKUP%""
 
 rem Overwrite app dir with new version (/IS same name, /IT different timestamp)
-robocopy ""%STAGING%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
+robocopy ""%STAGING%"" ""%APPDIR%"" /E /XJ /R:1 /W:1 /IS /IT /NFL /NDL /NJH /NJS /NP >>""%LOG%"" 2>&1
 if errorlevel 8 (
   call :log ""Error: overwrite failed, trying rollback""
   goto rollback
@@ -222,7 +238,11 @@ exit
 
 :rollback
 call :log ""Rolling back from backup""
-robocopy ""%BACKUP%"" ""%APPDIR%"" /E /IS /IT /NFL /NDL /NJH /NJS /NP >NUL
+robocopy ""%BACKUP%"" ""%APPDIR%"" /E /XJ /R:1 /W:1 /IS /IT /NFL /NDL /NJH /NJS /NP >>""%LOG%"" 2>&1
+if errorlevel 8 (
+  call :log ""Error: rollback failed, backup retained""
+  exit /b 1
+)
 explorer.exe ""%APPDIR%\%EXE%"" >NUL 2>&1
 call :log ""Rolled back and restarted""
 endlocal

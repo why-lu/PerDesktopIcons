@@ -34,7 +34,15 @@ public static class AppPaths
     public static string Backups => Path.Combine(_root, "Backups");
 
     /// <summary>更新包下载与暂存。</summary>
-    public static string Update => Path.Combine(_root, "Update");
+    public static string Update => ResolveUpdateRoot(AppContext.BaseDirectory, _root);
+
+    internal static string ResolveUpdateRoot(string appDir, string dataRoot)
+    {
+        var preferred = Path.Combine(dataRoot, "Update");
+        return Models.UpdateMath.Overlaps(appDir, preferred)
+            ? Path.GetFullPath(dataRoot).TrimEnd('\\', '/') + ".Update"
+            : preferred;
+    }
 
     /// <summary>Bing 壁纸缓存。</summary>
     public static string BingWallpapers => Path.Combine(_root, "Wallpapers", "Bing");

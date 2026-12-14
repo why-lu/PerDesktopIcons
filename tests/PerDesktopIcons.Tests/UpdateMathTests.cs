@@ -1,4 +1,5 @@
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Services;
 using Xunit;
 
 namespace PerDesktopIcons.Tests;
@@ -6,6 +7,51 @@ namespace PerDesktopIcons.Tests;
 /// <summary>版本比较的回归测试：确保带 v 前缀的 tag 能正确判断是否比当前版本新。</summary>
 public sealed class UpdateMathTests
 {
+    [Theory]
+    [InlineData(@"D:\PerDesktopIcons\", @"D:\PerDesktopIcons.Update")]
+    [InlineData(@"D:\PERDESKTOPICONS\Update\App", @"D:\PerDesktopIcons.Update")]
+    [InlineData(@"D:\Apps\PerDesktopIcons", @"D:\PerDesktopIcons\Update")]
+    [InlineData(@"D:\PerDesktopIcons\App", @"D:\PerDesktopIcons\Update")]
+    public void UpdateRoot_IsOutsideInstallation(string app, string expected)
+    {
+        var root = AppPaths.ResolveUpdateRoot(app, @"D:\PerDesktopIcons");
+        Assert.Equal(expected, root);
+        UpdateMath.EnsureSeparate(app, root);
+    }
+
+    [Theory]
+    [InlineData(@"D:\PerDesktopIcons\Update\backup\old")]
+    [InlineData(@"D:\PERDESKTOPICONS\")]
+    [InlineData(@"D:\Other\..\PerDesktopIcons\backup")]
+    [InlineData(@"D:\")]
+    public void Script_RejectsOverlappingBackup(string backup)
+    {
+        Assert.Throws<InvalidOperationException>(() => UpdateMath.BuildUpdateScript(
+            @"D:\PerDesktopIcons", @"D:\Temp\stage", @"D:\Temp\download",
+            backup, @"D:\Temp\log", "PerDesktopIcons.exe", 123));
+    }
+
+    [Fact]
+    public void UpdateRoot_RefusesDriveRootInstallationBeforeStaging()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            UpdateMath.EnsureSeparate(@"D:", @"D:\PerDesktopIcons.Update"));
+        Assert.Throws<InvalidOperationException>(() =>
+            UpdateMath.EnsureSeparate(@"D:\", @"D:\PerDesktopIcons.Update"));
+    }
+
+    [Fact]
+    public void Backup_SkipsOldUpdateAndDataFoldersAndLimitsRetries()
+    {
+        var script = UpdateMath.BuildUpdateScript(@"D:\PerDesktopIcons", @"D:\Temp\stage",
+            @"D:\Temp\download", @"D:\Temp\backup", @"D:\Temp\log", "PerDesktopIcons.exe", 123);
+        var commands = script.Split('\n').Where(s => s.StartsWith("robocopy ")).ToArray();
+        Assert.Equal(3, commands.Length);
+        Assert.All(commands, cmd => Assert.Contains("/XJ /R:1 /W:1", cmd));
+        foreach (var folder in new[] { "Update", "Backups", "DesktopIcons", "Undo", "Wallpapers" })
+            Assert.Contains($"\"%APPDIR%\\{folder}\"", commands[0]);
+    }
+
     [Theory]
     [InlineData("v1.0.2", "1.0.1", true)]   // 新版本
     [InlineData("v1.0.1", "1.0.1", false)]  // 相同

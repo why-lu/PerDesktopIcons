@@ -209,6 +209,7 @@ public sealed class UpdateService : IDisposable
     {
         try
         {
+            ValidateUpdatePaths();
             Directory.CreateDirectory(DownloadDir);
             if (Directory.Exists(StagingDir))
             {
@@ -338,6 +339,19 @@ public sealed class UpdateService : IDisposable
         return true;
     }
 
+    private static void ValidateUpdatePaths()
+    {
+        UpdateMath.EnsureSeparate(AppDirectory, UpdateRoot);
+        foreach (var path in new[] { AppDirectory, DownloadDir, StagingDir, Path.Combine(UpdateRoot, "backup") })
+        {
+            for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
+            {
+                if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("安装或更新路径含目录链接，请使用安装包手动升级。");
+            }
+        }
+    }
+
     /// <summary>
     /// 生成更新脚本并启动它，然后由调用方退出程序。
     /// 脚本流程：等进程退出 -> 备份当前目录 -> 用 staging 覆盖 -> 成功删备份与临时目录、失败回滚 -> 重启程序。
@@ -350,7 +364,8 @@ public sealed class UpdateService : IDisposable
             throw new InvalidOperationException("更新尚未准备好，无法启动安装。");
         }
         var pid = Process.GetCurrentProcess().Id;
-        var backupDir = Path.Combine(UpdateRoot, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        ValidateUpdatePaths();
+        var backupDir = Path.Combine(UpdateRoot, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + pid);
         var script = UpdateMath.BuildUpdateScript(
             appDir, StagingDir, DownloadDir, backupDir, LogPath, ExeName, pid);
         // 脚本内容全为 ASCII：CMD 用系统代码页解析，显式指定 UTF-8 无 BOM + CRLF 换行。
