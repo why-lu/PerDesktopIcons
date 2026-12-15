@@ -20,15 +20,17 @@ internal static class IconDesktopActions
         var files = selection.Select(i => (i.FileName, i.IsPublic)).ToArray();
         if (keepOnly)
         {
-            var subject = files.Length == 1 ? $"「{files[0].FileName}」" : $"这 {files.Length} 个图标";
+            var subject = files.Length == 1
+                ? LocalizationService.Format("Actions.SubjectSingle", files[0].FileName)
+                : LocalizationService.Format("Actions.SubjectMultiple", files.Length);
             var dialog = new ContentDialog
             {
                 XamlRoot = owner.XamlRoot,
                 RequestedTheme = owner.ActualTheme,
-                Title = $"仅保留在“{target.Name}”？",
-                Content = $"{subject}将只保留在“{target.Name}”。其他桌面上对应的文件或快捷方式副本也会被移除，无法用 Ctrl+Z 撤销。\n\n想保留原来的副本，请取消后选择“添加到该桌面”。",
-                PrimaryButtonText = "仅保留",
-                CloseButtonText = "取消",
+                Title = LocalizationService.Format("Actions.KeepOnlyTitle", target.Name),
+                Content = LocalizationService.Format("Actions.KeepOnlyContent", subject, target.Name),
+                PrimaryButtonText = LocalizationService.T("Actions.KeepOnlyConfirm"),
+                CloseButtonText = LocalizationService.T("Common.Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || isClosed()) return null;
@@ -52,7 +54,7 @@ internal static class IconDesktopActions
                     present++;
                     break;
                 case IconDesktopResult.DesktopChanged:
-                    return $"桌面已变化，已停止整理。已完成 {completed} 项，请重新选择桌面";
+                    return LocalizationService.Format("Actions.DesktopChanged", completed);
                 case IconDesktopResult.Conflict:
                     conflicts++;
                     break;
@@ -66,12 +68,12 @@ internal static class IconDesktopActions
         if (completed > 0)
         {
             summary.Add(keepOnly
-                ? $"已将 {completed} 个图标仅保留在“{target.Name}”"
-                : $"已添加 {completed} 个图标到“{target.Name}”");
+                ? LocalizationService.Format("Actions.KeptOnlyResult", completed, target.Name)
+                : LocalizationService.Format("Actions.AddedResult", completed, target.Name));
         }
-        if (present > 0) summary.Add($"目标已有 {present} 项，已跳过");
-        if (conflicts > 0) summary.Add($"{conflicts} 项同名冲突、被占用或无法读取，已保留原文件");
-        if (failed > 0) summary.Add($"{failed} 项未完成，请检查文件和权限");
-        return string.Join("。", summary);
+        if (present > 0) summary.Add(LocalizationService.Format("Actions.SkippedExisting", present));
+        if (conflicts > 0) summary.Add(LocalizationService.Format("Actions.ConflictsSkipped", conflicts));
+        if (failed > 0) summary.Add(LocalizationService.Format("Actions.FailedItems", failed));
+        return string.Join(LocalizationService.IsEnglish ? ". " : "。", summary);
     }
 }

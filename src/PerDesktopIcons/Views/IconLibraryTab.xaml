@@ -41,16 +41,16 @@
                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center"
                             VerticalAlignment="Center" Visibility="{x:Bind IsOnCurrentDesktop, Mode=OneWay}">
                     <FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                    <TextBlock Text="已有" Style="{StaticResource CaptionMutedTextStyle}" />
+                    <TextBlock Text="{x:Bind AlreadyAddedLabel}" Style="{StaticResource CaptionMutedTextStyle}" />
                 </StackPanel>
                 <Button x:Name="RowQuickAddButton" Grid.Column="3" HorizontalAlignment="Center"
                         Style="{StaticResource SubtleIconButtonStyle}" Visibility="{x:Bind CanQuickAdd, Mode=OneWay}"
                         Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                        AutomationProperties.Name="添加到当前桌面" ToolTipService.ToolTip="添加到当前桌面，保留其他桌面的图标"
+                        AutomationProperties.Name="{x:Bind QuickAddName}" ToolTipService.ToolTip="{x:Bind QuickAddTooltip}"
                         Click="RowQuickAddButton_Click">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                         <FontIcon Glyph="&#xE710;" FontSize="12" />
-                        <TextBlock Text="添加" FontSize="12" />
+                        <TextBlock Text="{x:Bind QuickAddLabel}" FontSize="12" />
                     </StackPanel>
                 </Button>
             </Grid>
@@ -83,15 +83,15 @@
                             Background="{ThemeResource GeekAccentSubtleBrush}"
                             Visibility="{x:Bind CanQuickAdd, Mode=OneWay}"
                             Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                            AutomationProperties.Name="添加到当前桌面"
-                            ToolTipService.ToolTip="添加到当前桌面"
+                            AutomationProperties.Name="{x:Bind QuickAddName}"
+                            ToolTipService.ToolTip="{x:Bind QuickAddName}"
                             Click="RowQuickAddButton_Click">
                         <FontIcon Glyph="&#xE710;" FontSize="12" />
                     </Button>
 
                     <FontIcon Glyph="&#xE73E;" FontSize="13" HorizontalAlignment="Left" VerticalAlignment="Top"
                               Margin="5,5,0,0" Visibility="{x:Bind IsOnCurrentDesktop, Mode=OneWay}"
-                              ToolTipService.ToolTip="当前桌面已有" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                              ToolTipService.ToolTip="{x:Bind AlreadyOnCurrentTooltip}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
 
                     <TextBlock Grid.Row="1" Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="12" FontWeight="SemiBold"
                                TextAlignment="Center" TextWrapping="Wrap" MaxLines="2"
@@ -123,7 +123,7 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <TextBlock Text="图标库" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
+                <TextBlock x:Name="LibraryPageTitle" Text="图标库" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
                 <Border Style="{StaticResource TagPillBorderStyle}" VerticalAlignment="Center" MaxWidth="120">
                     <TextBlock x:Name="LibraryCountText" Text="共 0 项" Style="{StaticResource SmallBadgeTextStyle}"
                                TextTrimming="CharacterEllipsis" />
@@ -224,10 +224,10 @@
                         <ColumnDefinition Width="64" />
                         <ColumnDefinition Width="100" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="图标名称" Style="{StaticResource CaptionMutedTextStyle}" />
-                    <TextBlock Grid.Column="1" Text="所在桌面" Style="{StaticResource CaptionMutedTextStyle}" />
-                    <TextBlock Grid.Column="2" Text="来源" Style="{StaticResource CaptionMutedTextStyle}" />
-                    <TextBlock Grid.Column="3" Text="当前桌面" HorizontalAlignment="Center"
+                    <TextBlock x:Name="LibraryColNameText" Text="图标名称" Style="{StaticResource CaptionMutedTextStyle}" />
+                    <TextBlock x:Name="LibraryColDesktopsText" Grid.Column="1" Text="所在桌面" Style="{StaticResource CaptionMutedTextStyle}" />
+                    <TextBlock x:Name="LibraryColOriginText" Grid.Column="2" Text="来源" Style="{StaticResource CaptionMutedTextStyle}" />
+                    <TextBlock x:Name="LibraryColCurrentText" Grid.Column="3" Text="当前桌面" HorizontalAlignment="Center"
                                Style="{StaticResource CaptionMutedTextStyle}" />
                 </Grid>
                 <ListView x:Name="LibraryList" Grid.Row="1" SelectionMode="Extended"

@@ -33,7 +33,7 @@
                 <Border Grid.Column="2" Visibility="{x:Bind IsPublic, Mode=OneWay}"
                         Background="{ThemeResource GeekAccentSubtleBrush}"
                         CornerRadius="4" Padding="6,2" VerticalAlignment="Center" Margin="4,0,0,0">
-                    <TextBlock Text="公共" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{x:Bind PublicBadgeLabel}" FontSize="11" FontWeight="SemiBold"
                                Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 </Border>
 
@@ -42,8 +42,8 @@
                         Background="{ThemeResource GeekDangerSubtleBrush}"
                         Opacity="0" IsHitTestVisible="False"
                         Foreground="{ThemeResource GeekDangerBrush}"
-                        AutomationProperties.Name="从当前桌面删除"
-                        ToolTipService.ToolTip="从当前桌面删除"
+                        AutomationProperties.Name="{x:Bind DeleteFromDesktopTooltip}"
+                        ToolTipService.ToolTip="{x:Bind DeleteFromDesktopTooltip}"
                         Click="RowDeleteButton_Click">
                     <FontIcon Glyph="&#xE74D;" FontSize="13" />
                 </Button>
@@ -79,8 +79,8 @@
                             Background="{ThemeResource GeekDangerSubtleBrush}"
                             Opacity="0" IsHitTestVisible="False"
                             Foreground="{ThemeResource GeekDangerBrush}"
-                            AutomationProperties.Name="从当前桌面删除"
-                            ToolTipService.ToolTip="从当前桌面删除"
+                            AutomationProperties.Name="{x:Bind DeleteFromDesktopTooltip}"
+                            ToolTipService.ToolTip="{x:Bind DeleteFromDesktopTooltip}"
                             Click="RowDeleteButton_Click">
                         <FontIcon Glyph="&#xE74D;" FontSize="12" />
                     </Button>
@@ -92,7 +92,7 @@
                     <Border Grid.Row="2" Visibility="{x:Bind IsPublic, Mode=OneWay}"
                             Background="{ThemeResource GeekAccentSubtleBrush}"
                             CornerRadius="4" Padding="6,1" HorizontalAlignment="Center">
-                        <TextBlock Text="公共" FontSize="10.5" FontWeight="SemiBold"
+                        <TextBlock Text="{x:Bind PublicBadgeLabel}" FontSize="10.5" FontWeight="SemiBold"
                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </Border>
                 </Grid>
@@ -115,7 +115,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <TextBlock Text="桌面管理" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
+            <TextBlock x:Name="DesktopPageTitle" Text="桌面管理" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
 
             <AutoSuggestBox x:Name="IconSearchBox" Grid.Column="1"
                             MinWidth="128" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center"
@@ -172,7 +172,7 @@
                 <Button x:Name="AddButton" Style="{StaticResource PrimaryCtaButtonStyle}" Click="AddButton_Click">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon Glyph="&#xE710;" FontSize="12" />
-                        <TextBlock Text="添加图标" FontWeight="SemiBold" />
+                        <TextBlock x:Name="AddButtonText" Text="添加图标" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
             </StackPanel>
@@ -303,7 +303,7 @@
                                     BorderBrush="{ThemeResource GeekAccentBorderBrush}" BorderThickness="1">
                                 <FontIcon Glyph="&#xE896;" FontSize="22" Foreground="{ThemeResource GeekAccentBrush}" />
                             </Border>
-                            <TextBlock Text="松开鼠标将文件添加到当前桌面" FontSize="14" FontWeight="SemiBold"
+                            <TextBlock x:Name="DropOverlayText" Text="松开鼠标将文件添加到当前桌面" FontSize="14" FontWeight="SemiBold"
                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                         </StackPanel>
                     </Border>
@@ -347,7 +347,7 @@
                         </Grid.RowDefinitions>
 
                         <Grid Grid.Row="0">
-                            <TextBlock Text="切换桌面" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SwitchDesktopHeaderText" Text="切换桌面" Style="{StaticResource SectionTitleTextStyle}" VerticalAlignment="Center" />
                             <TextBlock x:Name="DesktopCountBadge" Text="0 个桌面" Style="{StaticResource CaptionMutedTextStyle}"
                                        HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
@@ -408,8 +408,8 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Text="显示当前桌面图标" FontWeight="SemiBold" FontSize="13" />
-                            <TextBlock Text="隐藏后可随时恢复" Style="{StaticResource SmallBadgeTextStyle}" />
+                            <TextBlock x:Name="ShowIconsTitleText" Text="显示当前桌面图标" FontWeight="SemiBold" FontSize="13" />
+                            <TextBlock x:Name="ShowIconsHintText" Text="隐藏后可随时恢复" Style="{StaticResource SmallBadgeTextStyle}" />
                         </StackPanel>
                         <ToggleSwitch x:Name="OverlayToggle" Grid.Column="1"
                                       OnContent="" OffContent="" MinWidth="0"
@@ -423,7 +423,7 @@
                     <!-- 底部固定区：拆分键帽快捷键速查 -->
                     <StackPanel Grid.Row="4" Padding="14,12,14,14" Spacing="9">
                         <Grid>
-                            <TextBlock Text="切换桌面" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ShortcutSwitchLabel" Text="切换桌面" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
                                     <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />
@@ -439,7 +439,7 @@
                             </StackPanel>
                         </Grid>
                         <Grid>
-                            <TextBlock Text="显隐图标" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ShortcutToggleLabel" Text="显隐图标" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
                             <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
                                 <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
                                     <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />

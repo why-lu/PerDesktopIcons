@@ -30,12 +30,51 @@ public sealed partial class IconLibraryTab : UserControl
         InitializeComponent();
         LibraryList.ItemsSource = _libraryView;
         LibraryGrid.ItemsSource = _libraryView;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        ApplyLocalization();
     }
 
     public void OnHostClosed()
     {
         _closed = true;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         Interlocked.Increment(ref _loadVersion);
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_closed) return;
+        ApplyLocalization();
+        ApplyLibraryFilter();
+    }
+
+    public void ApplyLocalization()
+    {
+        LibraryPageTitle.Text = LocalizationService.T("Library.Title");
+        LibrarySearchBox.PlaceholderText = LocalizationService.T("Library.SearchPlaceholder");
+        FilterAllChip.Content = LocalizationService.T("Library.FilterAll");
+        FilterUserChip.Content = LocalizationService.T("Library.FilterUser");
+        FilterPublicChip.Content = LocalizationService.T("Library.FilterPublic");
+
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibraryListModeButton, LocalizationService.T("Desktop.ViewList"));
+        ToolTipService.SetToolTip(LibraryListModeButton, LocalizationService.T("Desktop.ViewList"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibraryGridModeButton, LocalizationService.T("Desktop.ViewGrid"));
+        ToolTipService.SetToolTip(LibraryGridModeButton, LocalizationService.T("Desktop.ViewGrid"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibraryMultiSelectButton, LocalizationService.T("Desktop.MultiSelectName"));
+        ToolTipService.SetToolTip(LibraryMultiSelectButton, LocalizationService.T("Library.MultiSelectTooltip"));
+
+        LibraryMoveTargetCombo.PlaceholderText = LocalizationService.T("Library.ChooseDesktopPlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibraryMoveTargetCombo, LocalizationService.T("Desktop.TargetDesktopPlaceholder"));
+        AddFromLibraryButton.Content = LocalizationService.T("Desktop.AddToDesktop");
+        ToolTipService.SetToolTip(AddFromLibraryButton, LocalizationService.T("Library.AddFromLibraryTooltip"));
+        LibraryMoveToDesktopButton.Content = LocalizationService.T("Desktop.KeepOnlyHere");
+        ToolTipService.SetToolTip(LibraryMoveToDesktopButton, LocalizationService.T("Desktop.KeepOnlyHereTooltip"));
+
+        LibraryColNameText.Text = LocalizationService.T("Library.ColName");
+        LibraryColDesktopsText.Text = LocalizationService.T("Library.ColDesktops");
+        LibraryColOriginText.Text = LocalizationService.T("Library.ColOrigin");
+        LibraryColCurrentText.Text = LocalizationService.T("Library.ColCurrentDesktop");
+        ClearLibrarySearchButton.Content = LocalizationService.T("Library.ClearFilters");
     }
 
     private ListViewBase ActiveSelector => _isGridMode ? LibraryGrid : LibraryList;
@@ -215,10 +254,8 @@ public sealed partial class IconLibraryTab : UserControl
         {
             var hasFilter = !string.IsNullOrWhiteSpace(query) || _originFilter != UiStateMath.IconOriginFilter.All;
             LibraryEmptyIcon.Glyph = hasFilter ? "\uE721" : "\uE8F1";
-            LibraryEmptyTitle.Text = hasFilter ? "没有匹配的图标" : "还没有可用图标";
-            LibraryEmptySubtitle.Text = hasFilter
-                ? "尝试更换关键词或切换回“全部”来源筛选"
-                : "在“桌面管理”添加图标或直接拖入文件后会在此汇总";
+            LibraryEmptyTitle.Text = LocalizationService.T(hasFilter ? "Desktop.NoMatchTitle" : "Library.EmptyTitle");
+            LibraryEmptySubtitle.Text = LocalizationService.T(hasFilter ? "Library.NoMatchSubtitle" : "Library.EmptySubtitle");
             ClearLibrarySearchButton.Visibility = hasFilter ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -246,13 +283,17 @@ public sealed partial class IconLibraryTab : UserControl
             (existing < count || selected.Any(i => i.DesktopKeys.Count > 1));
         LibraryMoveTargetCombo.IsEnabled = enabled && _desktops.Count > 0;
         SelectAllLibraryButton.IsEnabled = enabled && _libraryView.Count > 0;
-        SelectAllLibraryButton.Content = count == _libraryView.Count && count > 0 ? "取消全选" : "全选";
+        SelectAllLibraryButton.Content = LocalizationService.T(
+            count == _libraryView.Count && count > 0 ? "Common.DeselectAll" : "Common.SelectAll");
         LibraryCountText.Text = _libraryView.Count == _library.Count
-            ? $"共 {_library.Count} 项" : $"{_libraryView.Count} / {_library.Count} 项";
-        LibrarySelectionText.Text = _isSyncing ? "正在同步…"
-            : _applying ? "正在整理…"
-            : count == 0 ? "选择图标批量整理"
-            : existing > 0 ? $"已选 {count} · 已有 {existing}" : $"已选 {count} 项";
+            ? LocalizationService.Format("Library.CountTotal", _library.Count)
+            : LocalizationService.Format("Library.CountFiltered", _libraryView.Count, _library.Count);
+        LibrarySelectionText.Text = _isSyncing ? LocalizationService.T("Library.SelectionSyncing")
+            : _applying ? LocalizationService.T("Desktop.Organizing")
+            : count == 0 ? LocalizationService.T("Library.SelectionHint")
+            : existing > 0
+                ? LocalizationService.Format("Library.SelectionWithExisting", count, existing)
+                : LocalizationService.Format("Desktop.SelectedCount", count);
         ToolTipService.SetToolTip(LibrarySelectionText, LibrarySelectionText.Text);
     }
 

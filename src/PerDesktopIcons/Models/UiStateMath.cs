@@ -1,3 +1,5 @@
+using PerDesktopIcons.Services;
+
 namespace PerDesktopIcons.Models;
 
 /// <summary>桌面壁纸英雄预览卡的当前来源类型。</summary>
@@ -29,7 +31,9 @@ public sealed record DesktopSummaryItem(
 {
     public string IndexText => Index.ToString();
     public bool IsNotCurrent => !IsCurrent;
-    public string ComboDisplayName => IsCurrent ? $"{Name} · 当前" : Name;
+    public string ComboDisplayName => IsCurrent
+        ? LocalizationService.Format("Common.DesktopCurrentSuffix", Name)
+        : Name;
 
     // 桌面被关闭或调整顺序后，原先显示的编号可能已经指向另一个桌面。
     public bool MatchesDesktopList(IReadOnlyList<Guid> ids) =>
@@ -42,7 +46,10 @@ public sealed record HotkeyDisplayItem(
     string ActionKey,
     string Description,
     string ShortcutLabel,
-    bool IsConflicted);
+    bool IsConflicted)
+{
+    public string ConflictedLabel => LocalizationService.T("Settings.HotkeyConflicted");
+}
 
 /// <summary>
 /// 纯 C# UI 状态推导逻辑（无 WinUI 依赖，便于独立单元测试）：
@@ -50,15 +57,15 @@ public sealed record HotkeyDisplayItem(
 /// </summary>
 public static class UiStateMath
 {
-    private static readonly (string ActionKey, string Description, string DefaultLabel)[] DefaultHotkeys =
+    private static readonly (string ActionKey, string DescKey, string DefaultLabel)[] DefaultHotkeys =
     {
-        ("desktop1", "切换到桌面 1", "Ctrl+Alt+1"),
-        ("desktop2", "切换到桌面 2", "Ctrl+Alt+2"),
-        ("desktop3", "切换到桌面 3", "Ctrl+Alt+3"),
-        ("desktop4", "切换到桌面 4", "Ctrl+Alt+4"),
-        ("prev",     "切换到上一个桌面", "Ctrl+Alt+Left"),
-        ("next",     "切换到下一个桌面", "Ctrl+Alt+Right"),
-        ("toggle",   "显示 / 隐藏桌面图标", "Ctrl+Alt+S"),
+        ("desktop1", "Settings.Hotkey.Desktop1", "Ctrl+Alt+1"),
+        ("desktop2", "Settings.Hotkey.Desktop2", "Ctrl+Alt+2"),
+        ("desktop3", "Settings.Hotkey.Desktop3", "Ctrl+Alt+3"),
+        ("desktop4", "Settings.Hotkey.Desktop4", "Ctrl+Alt+4"),
+        ("prev",     "Settings.Hotkey.Prev",     "Ctrl+Alt+Left"),
+        ("next",     "Settings.Hotkey.Next",     "Ctrl+Alt+Right"),
+        ("toggle",   "Settings.Hotkey.Toggle",   "Ctrl+Alt+S"),
     };
 
     /// <summary>将配置中的主题字符串归一化为 "System" / "Light" / "Dark"。</summary>
@@ -131,7 +138,7 @@ public static class UiStateMath
             var isBing = IsPathInsideDirectory(path, bingCacheDir);
             return new ActiveWallpaperHero(
                 isBing ? WallpaperHeroSource.BingDaily : WallpaperHeroSource.StaticImage,
-                isBing ? "Bing 壁纸" : "静态壁纸",
+                isBing ? LocalizationService.T("Wallpaper.HeroBadge.Bing") : LocalizationService.T("Wallpaper.HeroBadge.Static"),
                 Path.GetFileName(path),
                 path,
                 path);
@@ -139,8 +146,8 @@ public static class UiStateMath
 
         return new ActiveWallpaperHero(
             WallpaperHeroSource.None,
-            "系统默认",
-            "未设置独立壁纸",
+            LocalizationService.T("Wallpaper.HeroDefaultBadge"),
+            LocalizationService.T("Wallpaper.HeroDefaultTitle"),
             string.Empty,
             string.Empty);
     }
@@ -161,10 +168,10 @@ public static class UiStateMath
             result.Add(new DesktopSummaryItem(
                 Index: i + 1,
                 Key: key,
-                Name: $"桌面 {i + 1}",
+                Name: LocalizationService.Format("Common.DesktopIndex", i + 1),
                 IconCount: count,
                 IsCurrent: isCurrent,
-                CountLabel: $"{count} 项"));
+                CountLabel: LocalizationService.Format("Common.CountItems", count)));
         }
         return result;
     }
@@ -179,7 +186,7 @@ public static class UiStateMath
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var result = new List<HotkeyDisplayItem>(DefaultHotkeys.Length);
-        foreach (var (actionKey, description, defaultLabel) in DefaultHotkeys)
+        foreach (var (actionKey, descKey, defaultLabel) in DefaultHotkeys)
         {
             var label = defaultLabel;
             if (customHotkeys is not null &&
@@ -190,7 +197,7 @@ public static class UiStateMath
             }
             result.Add(new HotkeyDisplayItem(
                 ActionKey: actionKey,
-                Description: description,
+                Description: LocalizationService.T(descKey),
                 ShortcutLabel: label,
                 IsConflicted: failedSet.Contains(label)));
         }
@@ -265,7 +272,7 @@ public static class UiStateMath
 
     /// <summary>区分“系统默认未配置”与“已配置但无缩略图预览”时的英雄卡占位提示文案。</summary>
     public static string ResolveHeroPlaceholderText(WallpaperHeroSource source) =>
-        source == WallpaperHeroSource.None ? "使用系统默认壁纸" : "暂无缩略图预览";
+        LocalizationService.T(source == WallpaperHeroSource.None ? "Wallpaper.HeroPlaceholder" : "Wallpaper.HeroNoPreview");
 
     /// <summary>
     /// 将 AppWindow.TitleBar.RightInset（物理像素）按当前窗口 DPI 换算为安全留白 DIP；
@@ -284,16 +291,18 @@ public static class UiStateMath
     /// <summary>生成英雄预览卡顶部桌面状态标题，当静态/Bing 同步开关关闭时明确标注。</summary>
     public static string FormatHeroDesktopLabel(string desktopDisplayName, WallpaperHeroSource source, bool enableStatic)
     {
-        var name = string.IsNullOrWhiteSpace(desktopDisplayName) ? "当前桌面" : desktopDisplayName.Trim();
+        var name = string.IsNullOrWhiteSpace(desktopDisplayName)
+            ? LocalizationService.T("Desktop.CurrentDesktop")
+            : desktopDisplayName.Trim();
         if (source == WallpaperHeroSource.None)
         {
-            return $"{name} · 当前壁纸";
+            return LocalizationService.Format("Wallpaper.HeroLabelNone", name);
         }
         if ((source == WallpaperHeroSource.StaticImage || source == WallpaperHeroSource.BingDaily) && !enableStatic)
         {
-            return $"{name} · 已选静态壁纸（同步已关闭）";
+            return LocalizationService.Format("Wallpaper.HeroLabelStaticDisabled", name);
         }
-        return $"{name} · 当前生效壁纸";
+        return LocalizationService.Format("Wallpaper.HeroDesktopLabel", name);
     }
 
     /// <summary>

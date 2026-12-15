@@ -87,15 +87,19 @@ public sealed partial class MainWindow : Window
             _host.Icons.IconsChanged += OnIconsChanged;
         }
         _host.UpdateStateChanged += OnUpdateStateChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
         Closed += OnWindowClosed;
 
+        ApplyLocalization();
         if (_host.Icons?.IsOneDriveDesktop == true)
         {
             OneDriveWarningBar.IsOpen = true;
         }
         if (_host.Tray is { FailedHotkeys.Count: > 0 })
         {
-            HotkeyWarningBar.Message = $"注册失败的热键：{string.Join("、", _host.Tray.FailedHotkeys)}";
+            HotkeyWarningBar.Message = LocalizationService.Format(
+                "Main.HotkeyWarning.Message",
+                string.Join(LocalizationService.IsEnglish ? ", " : "、", _host.Tray.FailedHotkeys));
             HotkeyWarningBar.IsOpen = true;
         }
 
@@ -232,6 +236,7 @@ public sealed partial class MainWindow : Window
             _host.Icons.IconsChanged -= OnIconsChanged;
         }
         _host.UpdateStateChanged -= OnUpdateStateChanged;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
 
         DesktopIconsView.OnHostClosed();
         IconLibraryView.OnHostClosed();
@@ -285,7 +290,7 @@ public sealed partial class MainWindow : Window
         _switchRefreshCts = cts;
         var token = cts.Token;
 
-        SetDesktopSyncing(true, $"正在切换到桌面 {index + 1} 并同步图标…");
+        SetDesktopSyncing(true, LocalizationService.Format("Main.SwitchingDesktop", index + 1));
         _host.Desktops.SwitchTo(index);
         // 立刻用目标桌面 GUID 移动窗口，不依赖系统切换动画是否已结束
         BringMainWindowToDesktop(targetDesktopId);
@@ -362,7 +367,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             AppLogger.Warn($"整理图标异常：{ex.Message}");
-            ShowStatus("整理中断，请刷新后核对图标");
+            ShowStatus(LocalizationService.T("Main.OrganizeInterrupted"));
         }
         finally
         {
@@ -446,7 +451,46 @@ public sealed partial class MainWindow : Window
         if (_suppressQuickSwitch || _closed) return;
         _host.Icons?.SetVisible(QuickOverlayToggle.IsOn);
         DesktopIconsView.SyncOverlayToggleFromShell(QuickOverlayToggle.IsOn);
-        ShowStatus(QuickOverlayToggle.IsOn ? "已显示当前桌面图标" : "已隐藏当前桌面图标");
+        ShowStatus(LocalizationService.T(QuickOverlayToggle.IsOn ? "Main.Status.IconsShown" : "Main.Status.IconsHidden"));
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_closed) return;
+        ApplyLocalization();
+        LoadState();
+        SyncUpdateUi();
+    }
+
+    private void ApplyLocalization()
+    {
+        DesktopNavItem.Content = LocalizationService.T("Main.Nav.Desktop");
+        LibraryNavItem.Content = LocalizationService.T("Main.Nav.Library");
+        WallpaperNavItem.Content = LocalizationService.T("Main.Nav.Wallpaper");
+        SettingsNavItem.Content = LocalizationService.T("Main.Nav.Settings");
+
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+            DesktopQuickSwitchButton, LocalizationService.T("Main.QuickSwitch.AutoName"));
+        ToolTipService.SetToolTip(DesktopQuickSwitchButton, LocalizationService.T("Main.QuickSwitch.Tooltip"));
+        FlyoutSwitchHeaderText.Text = LocalizationService.T("Main.QuickSwitch.Header");
+        FlyoutShowIconsTitle.Text = LocalizationService.T("Main.QuickSwitch.ShowIcons");
+        FlyoutShowIconsHint.Text = LocalizationService.T("Main.QuickSwitch.ShowIconsHint");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+            QuickOverlayToggle, LocalizationService.T("Main.QuickSwitch.ShowIcons"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+            TitleUpdateButton, LocalizationService.T("Main.TitleUpdate.AutoName"));
+
+        SupportErrorBar.Title = LocalizationService.T("Main.SupportError.Title");
+        OneDriveWarningBar.Title = LocalizationService.T("Main.OneDrive.Title");
+        OneDriveWarningBar.Message = LocalizationService.T("Main.OneDrive.Message");
+        HotkeyWarningBar.Title = LocalizationService.T("Main.HotkeyWarning.Title");
+        ViewHotkeysButton.Content = LocalizationService.T("Main.HotkeyWarning.Action");
+        if (_host.Tray is { FailedHotkeys.Count: > 0 })
+        {
+            HotkeyWarningBar.Message = LocalizationService.Format(
+                "Main.HotkeyWarning.Message",
+                string.Join(LocalizationService.IsEnglish ? ", " : "、", _host.Tray.FailedHotkeys));
+        }
     }
 
     private void LoadState()
@@ -472,13 +516,13 @@ public sealed partial class MainWindow : Window
         _desktopSummaries = desktopSummaries.ToList();
 
         var currentDesktop = _desktopSummaries.FirstOrDefault(d => d.IsCurrent);
-        var desktopLabel = currentDesktop?.Name ?? "未知桌面";
+        var desktopLabel = currentDesktop?.Name ?? LocalizationService.T("Common.UnknownDesktop");
         var displaySig = _host.Icons?.CurrentDisplaySignature ?? "default";
 
         TitleDesktopStatusText.Text = probe.Available
             ? desktopLabel
-            : $"{desktopLabel} · 受限";
-        FlyoutDisplaySigText.Text = $"显示配置：{displaySig}";
+            : LocalizationService.Format("Main.QuickSwitch.StatusRestricted", desktopLabel);
+        FlyoutDisplaySigText.Text = LocalizationService.Format("Main.QuickSwitch.DisplayProfile", displaySig);
 
         DesktopStatusOkDot.Visibility = probe.Available ? Visibility.Visible : Visibility.Collapsed;
         DesktopStatusErrorDot.Visibility = probe.Available ? Visibility.Collapsed : Visibility.Visible;
@@ -489,7 +533,7 @@ public sealed partial class MainWindow : Window
         }
         else
         {
-            SupportErrorBar.Message = $"系统：{versionLabel}（Build {build}）| {probe.Error}。当前系统版本下分桌面功能受限。";
+            SupportErrorBar.Message = LocalizationService.Format("Main.SupportError.Message", versionLabel, build, probe.Error);
             SupportErrorBar.IsOpen = true;
         }
 
@@ -544,7 +588,7 @@ public sealed partial class MainWindow : Window
             LoadState();
             if (ok)
             {
-                ShowStatus("已撤销上一次删除");
+                ShowStatus(LocalizationService.T("Main.Status.UndoSuccess"));
             }
             else
             {
@@ -571,8 +615,8 @@ public sealed partial class MainWindow : Window
         if (hasUpdate)
         {
             TitleUpdateButtonText.Text = _host.IsInstallingUpdate
-                ? $"正在更新 {_host.UpdateProgress}%"
-                : $"新版本 v{available!.Version}";
+                ? LocalizationService.Format("Main.TitleUpdate.Updating", _host.UpdateProgress)
+                : LocalizationService.Format("Main.TitleUpdate.NewVersion", available!.Version);
         }
         SettingsView.ApplyUpdateState(
             available,

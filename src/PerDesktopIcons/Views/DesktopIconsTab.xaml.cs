@@ -39,12 +39,66 @@ public sealed partial class DesktopIconsTab : UserControl
         InitializeComponent();
         IconsList.ItemsSource = _iconsView;
         IconsGrid.ItemsSource = _iconsView;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        ApplyLocalization();
     }
 
     public void OnHostClosed()
     {
         _closed = true;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         Interlocked.Increment(ref _previewVersion);
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_closed) return;
+        ApplyLocalization();
+        ApplyIconFilter();
+        UpdateSelectionBar();
+    }
+
+    public void ApplyLocalization()
+    {
+        DesktopPageTitle.Text = LocalizationService.T("Desktop.Title");
+        IconSearchBox.PlaceholderText = LocalizationService.T("Desktop.SearchPlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListModeButton, LocalizationService.T("Desktop.ViewList"));
+        ToolTipService.SetToolTip(ListModeButton, LocalizationService.T("Desktop.ViewList"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(GridModeButton, LocalizationService.T("Desktop.ViewGrid"));
+        ToolTipService.SetToolTip(GridModeButton, LocalizationService.T("Desktop.ViewGrid"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MultiSelectModeButton, LocalizationService.T("Desktop.MultiSelectName"));
+        ToolTipService.SetToolTip(MultiSelectModeButton, LocalizationService.T("Desktop.MultiSelectTooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UndoButton, LocalizationService.T("Desktop.UndoName"));
+        ToolTipService.SetToolTip(UndoButton, LocalizationService.T("Desktop.UndoTooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton, LocalizationService.T("Desktop.RefreshName"));
+        ToolTipService.SetToolTip(RefreshButton, LocalizationService.T("Desktop.RefreshTooltip"));
+        AddButtonText.Text = LocalizationService.T("Desktop.AddIcon");
+
+        DesktopIdleHint.Text = LocalizationService.T("Desktop.IdleHint");
+        SelectAllDesktopButton.Content = LocalizationService.T("Common.SelectAll");
+        MoveTargetCombo.PlaceholderText = LocalizationService.T("Desktop.TargetDesktopPlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MoveTargetCombo, LocalizationService.T("Desktop.TargetDesktopPlaceholder"));
+        AddToDesktopButton.Content = LocalizationService.T("Desktop.AddToDesktop");
+        ToolTipService.SetToolTip(AddToDesktopButton, LocalizationService.T("Desktop.AddToDesktopTooltip"));
+        MoveToDesktopButton.Content = LocalizationService.T("Desktop.KeepOnlyHere");
+        ToolTipService.SetToolTip(MoveToDesktopButton, LocalizationService.T("Desktop.KeepOnlyHereTooltip"));
+
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UpButton, LocalizationService.T("Desktop.MoveUpName"));
+        ToolTipService.SetToolTip(UpButton, LocalizationService.T("Desktop.MoveUpTooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(DownButton, LocalizationService.T("Desktop.MoveDownName"));
+        ToolTipService.SetToolTip(DownButton, LocalizationService.T("Desktop.MoveDownTooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RemoveButton, LocalizationService.T("Desktop.DeleteName"));
+        ToolTipService.SetToolTip(RemoveButton, LocalizationService.T("Desktop.DeleteTooltip"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ClearSelectionButton, LocalizationService.T("Desktop.ClearSelectionTooltip"));
+        ToolTipService.SetToolTip(ClearSelectionButton, LocalizationService.T("Desktop.ClearSelectionTooltip"));
+
+        DropOverlayText.Text = LocalizationService.T("Desktop.DropOverlay");
+        SwitchDesktopHeaderText.Text = LocalizationService.T("Desktop.SwitchDesktopTitle");
+        ShowIconsTitleText.Text = LocalizationService.T("Desktop.ShowCurrentIcons");
+        ShowIconsHintText.Text = LocalizationService.T("Desktop.ShowCurrentIconsHint");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayToggle, LocalizationService.T("Desktop.ShowCurrentIcons"));
+        ShortcutSwitchLabel.Text = LocalizationService.T("Desktop.ShortcutSwitch");
+        ShortcutToggleLabel.Text = LocalizationService.T("Desktop.ShortcutToggle");
     }
 
     /// <summary>在虚拟桌面切换等待搬移期间显示顶部流光进度条与同步提示。</summary>
@@ -57,7 +111,7 @@ public sealed partial class DesktopIconsTab : UserControl
         AddButton.IsEnabled = enabled && !_adding;
         DesktopList.IsEnabled = !applying;
         UndoButton.IsEnabled = enabled && _host.Icons?.CanUndo == true;
-        _syncMessage = syncing ? (message ?? "正在同步当前桌面图标…") : string.Empty;
+        _syncMessage = syncing ? (message ?? LocalizationService.T("Desktop.SyncingDefault")) : string.Empty;
         SyncProgressBar.Visibility = syncing ? Visibility.Visible : Visibility.Collapsed;
         UpdateIdleHintText();
         UpdateSelectionBar();
@@ -93,9 +147,9 @@ public sealed partial class DesktopIconsTab : UserControl
         _ = LoadPreviewsAsync(_icons.ToList());
 
         DesktopList.ItemsSource = _desktops;
-        DesktopCountBadge.Text = $"共 {_desktops.Count} 个";
+        DesktopCountBadge.Text = LocalizationService.Format("Desktop.DesktopCountBadge", _desktops.Count);
         var currentItem = _desktops.FirstOrDefault(d => d.IsCurrent);
-        CurrentDesktopTitleText.Text = currentItem?.Name ?? "虚拟桌面";
+        CurrentDesktopTitleText.Text = currentItem?.Name ?? LocalizationService.T("Desktop.VirtualDesktop");
         DesktopList.SelectedItem = currentItem;
 
         var previousTargetKey = (MoveTargetCombo.SelectedItem as DesktopSummaryItem)?.Key;
@@ -145,16 +199,16 @@ public sealed partial class DesktopIconsTab : UserControl
             if (string.IsNullOrWhiteSpace(query))
             {
                 EmptyStateIcon.Glyph = "\uE8A9";
-                EmptyStateTitle.Text = "当前桌面还没有图标";
-                EmptyStateSubtitle.Text = "点击上方“添加图标”或直接把文件拖到这里";
-                EmptyActionButton.Content = "添加图标";
+                EmptyStateTitle.Text = LocalizationService.T("Desktop.EmptyTitle");
+                EmptyStateSubtitle.Text = LocalizationService.T("Desktop.EmptySubtitle");
+                EmptyActionButton.Content = LocalizationService.T("Desktop.AddIcon");
             }
             else
             {
                 EmptyStateIcon.Glyph = "\uE721";
-                EmptyStateTitle.Text = "没有匹配的图标";
-                EmptyStateSubtitle.Text = $"未找到包含“{query}”的图标";
-                EmptyActionButton.Content = "清除搜索";
+                EmptyStateTitle.Text = LocalizationService.T("Desktop.NoMatchTitle");
+                EmptyStateSubtitle.Text = LocalizationService.Format("Desktop.NoMatchSubtitle", query);
+                EmptyActionButton.Content = LocalizationService.T("Desktop.ClearSearch");
             }
         }
 
@@ -168,12 +222,12 @@ public sealed partial class DesktopIconsTab : UserControl
         if (string.IsNullOrWhiteSpace(query))
         {
             CurrentDesktopCountNumber.Text = _icons.Count.ToString();
-            CurrentDesktopCountUnit.Text = "个图标";
+            CurrentDesktopCountUnit.Text = LocalizationService.T("Desktop.CountUnit");
         }
         else
         {
             CurrentDesktopCountNumber.Text = _iconsView.Count.ToString();
-            CurrentDesktopCountUnit.Text = $"/ {_icons.Count} 个图标";
+            CurrentDesktopCountUnit.Text = LocalizationService.Format("Desktop.CountUnitFiltered", _icons.Count);
         }
 
         DesktopIdleHint.Visibility = _isSyncing ? Visibility.Collapsed : Visibility.Visible;
@@ -301,7 +355,9 @@ public sealed partial class DesktopIconsTab : UserControl
         }
 
         var enabled = !_isSyncing && !_applying;
-        SelectedCountText.Text = _applying ? "正在整理…" : $"已选 {count} 项";
+        SelectedCountText.Text = _applying
+            ? LocalizationService.T("Desktop.Organizing")
+            : LocalizationService.Format("Desktop.SelectedCount", count);
         var index = count == 1 && ActiveSelector.SelectedItem is ManagedIconInfo info
             ? _iconsView.IndexOf(info) : -1;
         UpButton.IsEnabled = enabled && index > 0;
@@ -392,7 +448,7 @@ public sealed partial class DesktopIconsTab : UserControl
             return;
         }
         e.AcceptedOperation = DataPackageOperation.Copy;
-        e.DragUIOverride.Caption = "加入当前桌面";
+        e.DragUIOverride.Caption = LocalizationService.T("Desktop.DragCaption");
         e.DragUIOverride.IsCaptionVisible = true;
         if (DropOverlay.Visibility != Visibility.Visible)
         {
@@ -429,7 +485,7 @@ public sealed partial class DesktopIconsTab : UserControl
             if (!_closed && count > 0)
             {
                 StateRefreshRequested?.Invoke();
-                StatusMessage?.Invoke($"已添加 {count} 个图标到当前桌面");
+                StatusMessage?.Invoke(LocalizationService.Format("Desktop.Status.AddedMultiple", count));
             }
         }
         catch (Exception ex)
@@ -448,7 +504,7 @@ public sealed partial class DesktopIconsTab : UserControl
             if (await _host.AddIconAsync() && !_closed)
             {
                 StateRefreshRequested?.Invoke();
-                StatusMessage?.Invoke("已添加图标到当前桌面");
+                StatusMessage?.Invoke(LocalizationService.T("Desktop.Status.AddedSingle"));
             }
         }
         finally
@@ -469,9 +525,12 @@ public sealed partial class DesktopIconsTab : UserControl
         if (_closed || _applying || _isSyncing || selected.Count == 0) return;
         var removed = _host.Icons?.RemoveIcons(selected.Select(i => i.Name), _currentKey) ?? 0;
         StateRefreshRequested?.Invoke();
-        var detail = selected.Count == 1 ? $"「{selected[0].DisplayName}」" : $"{removed} 个图标";
-        StatusMessage?.Invoke(removed == selected.Count ? $"已删除{detail}（Ctrl+Z 可撤销）"
-            : $"已删除 {removed} 项，{selected.Count - removed} 项未删除，请核对当前桌面和文件状态");
+        var detail = selected.Count == 1
+            ? LocalizationService.Format("Actions.SubjectSingle", selected[0].DisplayName)
+            : $"{removed} {LocalizationService.T("Desktop.CountUnit")}";
+        StatusMessage?.Invoke(removed == selected.Count
+            ? LocalizationService.Format("Desktop.Status.RemovedAll", detail)
+            : LocalizationService.Format("Desktop.Status.RemovedPartial", removed, selected.Count - removed));
     }
 
     private void UndoButton_Click(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();

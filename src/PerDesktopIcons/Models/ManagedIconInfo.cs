@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Media;
+using PerDesktopIcons.Services;
 
 namespace PerDesktopIcons.Models;
 
@@ -67,7 +68,15 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     public string DisplayName => UiStateMath.FormatCleanIconDisplayName(_name, _fileName);
 
     /// <summary>精简来源词（公共 / 用户），降低满屏胶囊视觉噪音。</summary>
-    public string ShortOriginLabel => _isPublic ? "公共" : "用户";
+    public string ShortOriginLabel => LocalizationService.T(_isPublic ? "Common.Public" : "Common.User");
+
+    public string PublicBadgeLabel => LocalizationService.T("Common.Public");
+    public string DeleteFromDesktopTooltip => LocalizationService.T("Desktop.DeleteName");
+    public string AlreadyAddedLabel => LocalizationService.T("Library.AlreadyAdded");
+    public string QuickAddLabel => LocalizationService.T("Library.Add");
+    public string QuickAddName => LocalizationService.T("Library.QuickAddName");
+    public string QuickAddTooltip => LocalizationService.T("Library.QuickAddTooltip");
+    public string AlreadyOnCurrentTooltip => LocalizationService.T("Library.AlreadyOnCurrentTooltip");
 
     /// <summary>完整文件名与路径提示，供 Tooltip 查看原始信息。</summary>
     public string TooltipText
@@ -75,8 +84,10 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
         get
         {
             var name = string.IsNullOrWhiteSpace(_fileName) ? _name : _fileName;
-            var details = string.IsNullOrEmpty(_unknownDesktopDetails) ? "" : $"\n其他桌面编号：{_unknownDesktopDetails}";
-            return $"{name} · {_originLabel}\n所在桌面：{_desktopsLabel}{details}\n{_sourcePath}".TrimEnd();
+            var details = string.IsNullOrEmpty(_unknownDesktopDetails)
+                ? ""
+                : LocalizationService.Format("Library.TooltipOtherDesktopIds", _unknownDesktopDetails);
+            return LocalizationService.Format("Library.TooltipDetails", name, _originLabel, _desktopsLabel, details, _sourcePath).TrimEnd();
         }
     }
 

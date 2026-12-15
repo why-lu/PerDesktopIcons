@@ -80,7 +80,7 @@
                             <StackPanel Spacing="8">
                                 <Grid Padding="4,2,4,0">
                                     <StackPanel Spacing="1">
-                                        <TextBlock Text="切换虚拟桌面" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="FlyoutSwitchHeaderText" Text="切换虚拟桌面" FontSize="12" FontWeight="SemiBold" />
                                         <TextBlock x:Name="FlyoutDisplaySigText" Text=""
                                                    Style="{StaticResource SmallBadgeTextStyle}" />
                                     </StackPanel>
@@ -139,8 +139,8 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
-                                        <TextBlock Text="显示当前桌面图标" FontSize="12" FontWeight="SemiBold" />
-                                        <TextBlock Text="快捷键 Ctrl+Alt+S" Style="{StaticResource SmallBadgeTextStyle}" />
+                                        <TextBlock x:Name="FlyoutShowIconsTitle" Text="显示当前桌面图标" FontSize="12" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="FlyoutShowIconsHint" Text="快捷键 Ctrl+Alt+S" Style="{StaticResource SmallBadgeTextStyle}" />
                                     </StackPanel>
                                     <ToggleSwitch x:Name="QuickOverlayToggle" Grid.Column="1"
                                                   OnContent="" OffContent="" MinWidth="0"
@@ -219,7 +219,7 @@
                     <InfoBar x:Name="HotkeyWarningBar" Severity="Informational" IsOpen="False" IsClosable="True"
                              Title="部分全局热键已被其它程序占用">
                         <InfoBar.ActionButton>
-                            <Button Content="查看热键" Click="OpenHotkeySettingsButton_Click" />
+                            <Button x:Name="ViewHotkeysButton" Content="查看热键" Click="OpenHotkeySettingsButton_Click" />
                         </InfoBar.ActionButton>
                     </InfoBar>
                 </StackPanel>

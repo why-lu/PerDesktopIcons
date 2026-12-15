@@ -1164,7 +1164,7 @@ public sealed class DesktopIconSyncService : IDisposable
     {
         var idToLabel = desktops.ToDictionary(d => d.Key, d => d.Name, StringComparer.OrdinalIgnoreCase);
         string LabelFor(string key) =>
-            idToLabel.TryGetValue(key, out var l) ? l : "其他桌面";
+            idToLabel.TryGetValue(key, out var l) ? l : LocalizationService.T("Common.OtherDesktop");
 
         var candidates = new List<IconSyncMath.IconCandidate>();
         string currentKey;
@@ -1208,7 +1208,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 Name = m.Name,
                 FileName = m.Name,
                 IsPublic = m.IsPublic,
-                OriginLabel = m.IsPublic ? "公共桌面" : "用户桌面",
+                OriginLabel = LocalizationService.T(m.IsPublic ? "Common.PublicDesktop" : "Common.UserDesktop"),
                 DesktopsLabel = m.DesktopLabel,
                 DesktopKeys = m.DesktopKeys,
                 UnknownDesktopDetails = m.UnknownDesktopDetails,
@@ -1261,8 +1261,8 @@ public sealed class DesktopIconSyncService : IDisposable
                     FileName = name,
                     IsPublic = isPublic,
                     SourcePath = _mover.ResolveSourcePath(name, source, _currentKey, allKeys),
-                    OriginLabel = isPublic ? "公共桌面" : "用户桌面",
-                    DesktopsLabel = "当前桌面",
+                    OriginLabel = LocalizationService.T(isPublic ? "Common.PublicDesktop" : "Common.UserDesktop"),
+                    DesktopsLabel = LocalizationService.T("Desktop.CurrentDesktop"),
                 });
             }
             return result.AsReadOnly();

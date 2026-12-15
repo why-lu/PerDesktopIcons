@@ -141,7 +141,7 @@ public sealed class TrayHost : IDisposable
                 hIcon = _customIcon != IntPtr.Zero
                     ? _customIcon
                     : NativeMethods.LoadIconW(IntPtr.Zero, new IntPtr(IDI_APPLICATION)),
-                szTip = "PerDesktopIcons - 分桌面图标",
+                szTip = LocalizationService.T("Tray.Tooltip"),
             };
             var added = NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_ADD, ref data);
             if (added && _trayRetryTimer is not null)
@@ -275,8 +275,8 @@ public sealed class TrayHost : IDisposable
         {
             return;
         }
-        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), "设置…");
-        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), "显示/隐藏桌面图标");
+        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), LocalizationService.T("Tray.Settings"));
+        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), LocalizationService.T("Tray.ToggleIcons"));
 
         // “切换桌面”子菜单：列出当前所有虚拟桌面
         var desktopMenu = NativeMethods.CreatePopupMenu();
@@ -291,14 +291,14 @@ public sealed class TrayHost : IDisposable
                         ? NativeMethods.MF_CHECKED
                         : 0);
                 NativeMethods.AppendMenuW(desktopMenu, flags,
-                    new UIntPtr((uint)(100 + i)), $"桌面 {i + 1}");
+                    new UIntPtr((uint)(100 + i)), LocalizationService.Format("Common.DesktopIndex", i + 1));
             }
             NativeMethods.AppendMenuW(menu, NativeMethods.MF_POPUP,
-                new UIntPtr((ulong)desktopMenu), "切换桌面");
+                new UIntPtr((ulong)desktopMenu), LocalizationService.T("Tray.SwitchDesktop"));
         }
 
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
-        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(3), "退出");
+        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(3), LocalizationService.T("Tray.Exit"));
 
         NativeMethods.GetCursorPos(out var point);
         NativeMethods.SetForegroundWindow(_hwnd);

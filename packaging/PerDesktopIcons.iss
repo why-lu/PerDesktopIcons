@@ -1,5 +1,5 @@
 #define MyAppName "PerDesktopIcons"
-#define MyAppVersion "2.5.1"
+#define MyAppVersion "2.6.0"
 #define MyAppPublisher "PerDesktopIcons"
 #define MyAppExeName "PerDesktopIcons.exe"
 
@@ -19,6 +19,20 @@ PrivilegesRequired=admin
 WizardStyle=modern
 SetupIconFile=..\assets\app-icon.ico
 UninstallDisplayIcon={app}\app-icon.ico
+ShowLanguageDialog=yes
+LanguageDetectionMethod=uilanguage
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[CustomMessages]
+english.DesktopIconTask=Create a desktop shortcut
+english.AdditionalShortcutsGroup=Additional shortcuts:
+english.LaunchApp=Launch {#MyAppName}
+chinesesimplified.DesktopIconTask=创建桌面快捷方式
+chinesesimplified.AdditionalShortcutsGroup=附加快捷方式：
+chinesesimplified.LaunchApp=启动 {#MyAppName}
 
 [Files]
 Source: "..\dist\PerDesktopIcons\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -28,7 +42,25 @@ Name: "{group}\PerDesktopIcons"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\PerDesktopIcons"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加快捷方式"
+Name: "desktopicon"; Description: "{cm:DesktopIconTask}"; GroupDescription: "{cm:AdditionalShortcutsGroup}"
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent runascurrentuser
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent runascurrentuser
+
+[UninstallDelete]
+Type: files; Name: "{app}\default-language.txt"
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  LangCode: string;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    if ActiveLanguage = 'chinesesimplified' then
+      LangCode := 'zh-CN'
+    else
+      LangCode := 'en-US';
+    SaveStringToFile(ExpandConstant('{app}\default-language.txt'), LangCode, False);
+  end;
+end;

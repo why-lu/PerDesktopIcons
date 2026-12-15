@@ -72,15 +72,15 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                <TextBlock Text="桌面壁纸" Style="{StaticResource PageTitleTextStyle}" />
-                <TextBlock Text="为每个桌面选择静态或动态壁纸"
+                <TextBlock x:Name="WallpaperPageTitle" Text="桌面壁纸" Style="{StaticResource PageTitleTextStyle}" />
+                <TextBlock x:Name="WallpaperPageSubtitle" Text="为每个桌面选择静态或动态壁纸"
                            Style="{StaticResource CaptionMutedTextStyle}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
             <Border Grid.Column="1" Style="{StaticResource FluentSubtleCardStyle}" Padding="12,5"
                     VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="静态与 Bing 随桌面切换" Style="{StaticResource SmallBadgeTextStyle}"
+                    <TextBlock x:Name="WallpaperSwitchLabel" Text="静态与 Bing 随桌面切换" Style="{StaticResource SmallBadgeTextStyle}"
                                VerticalAlignment="Center" />
                     <ToggleSwitch x:Name="WallpaperToggle" OnContent="" OffContent="" MinWidth="0"
                                   AutomationProperties.Name="静态和 Bing 壁纸随桌面切换"
@@ -164,7 +164,7 @@
                                     Click="PickWallpaperButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE8B9;" FontSize="12" />
-                                    <TextBlock Text="选择本地图片…" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="PickWallpaperText" Text="选择本地图片…" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
                             <Button x:Name="ClearWallpaperButton" Content="清除当前壁纸"
@@ -213,7 +213,7 @@
                         <FontIcon Glyph="&#xE73E;" FontSize="12"
                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                   VerticalAlignment="Center" />
-                        <TextBlock Text="点击任意壁纸，立即应用到当前虚拟桌面"
+                        <TextBlock x:Name="SystemHintText" Text="点击任意壁纸，立即应用到当前虚拟桌面"
                                    Style="{StaticResource CaptionMutedTextStyle}" />
                     </StackPanel>
                     <GridView x:Name="SystemWallpaperGrid" Grid.Row="1"
@@ -223,13 +223,13 @@
                     <StackPanel x:Name="SystemLoadingPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                         <ProgressRing IsActive="True" Width="26" Height="26" />
-                        <TextBlock Text="正在扫描系统壁纸…" Style="{StaticResource CaptionMutedTextStyle}" />
+                        <TextBlock x:Name="SystemScanningText" Text="正在扫描系统壁纸…" Style="{StaticResource CaptionMutedTextStyle}" />
                     </StackPanel>
                     <StackPanel x:Name="SystemEmptyPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
                         <FontIcon Glyph="&#xEB9F;" FontSize="28" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Text="未扫描到系统壁纸" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="可点击上方“选择本地图片…”手动指定当前桌面壁纸"
+                        <TextBlock x:Name="SystemEmptyTitleText" Text="未扫描到系统壁纸" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="SystemEmptySubtitleText" Text="可点击上方“选择本地图片…”手动指定当前桌面壁纸"
                                    Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center" />
                     </StackPanel>
                 </Grid>
@@ -251,7 +251,7 @@
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <FontIcon Glyph="&#xE714;" FontSize="13"
                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock x:Name="WeSyncTitleText" Text="Wallpaper Engine 同步" FontWeight="SemiBold" FontSize="13" />
                                 </StackPanel>
                                 <TextBlock x:Name="WeStatusText" Text="正在检测安装…" Style="{StaticResource SmallBadgeTextStyle}"
                                            TextTrimming="CharacterEllipsis" />
@@ -273,7 +273,7 @@
                     <StackPanel x:Name="WeLoadingPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                         <ProgressRing IsActive="True" Width="26" Height="26" />
-                        <TextBlock Text="正在扫描 Wallpaper Engine 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
+                        <TextBlock x:Name="WeScanningText" Text="正在扫描 Wallpaper Engine 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
                     </StackPanel>
 
                     <StackPanel x:Name="WeEmptyPanel" Grid.Row="1" Visibility="Collapsed"
@@ -302,7 +302,7 @@
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <FontIcon Glyph="&#xE7F4;" FontSize="13"
                                               Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                                    <TextBlock Text="Lively Wallpaper 同步" FontWeight="SemiBold" FontSize="13" />
+                                    <TextBlock x:Name="LivelySyncTitleText" Text="Lively Wallpaper 同步" FontWeight="SemiBold" FontSize="13" />
                                 </StackPanel>
                                 <TextBlock x:Name="LivelyStatusText" Text="正在检测安装…" Style="{StaticResource SmallBadgeTextStyle}"
                                            TextTrimming="CharacterEllipsis" />
@@ -324,7 +324,7 @@
                     <StackPanel x:Name="LivelyLoadingPanel" Grid.Row="1" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
                         <ProgressRing IsActive="True" Width="26" Height="26" />
-                        <TextBlock Text="正在扫描 Lively Wallpaper 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
+                        <TextBlock x:Name="LivelyScanningText" Text="正在扫描 Lively Wallpaper 壁纸库…" Style="{StaticResource CaptionMutedTextStyle}" />
                     </StackPanel>
 
                     <StackPanel x:Name="LivelyEmptyPanel" Grid.Row="1" Visibility="Collapsed"
@@ -356,7 +356,7 @@
                                     Click="BingRefreshButton_Click">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE896;" FontSize="12" />
-                                    <TextBlock Text="拉取最新壁纸" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="BingFetchButtonText" Text="拉取最新壁纸" FontWeight="SemiBold" />
                                 </StackPanel>
                             </Button>
 
@@ -379,7 +379,7 @@
                              Severity="Error" IsOpen="False" IsClosable="True"
                              Title="拉取 Bing 壁纸失败">
                         <InfoBar.ActionButton>
-                            <Button Content="重试" Click="BingRefreshButton_Click" />
+                            <Button x:Name="BingRetryButton" Content="重试" Click="BingRefreshButton_Click" />
                         </InfoBar.ActionButton>
                     </InfoBar>
 
@@ -391,8 +391,8 @@
                     <StackPanel x:Name="BingEmptyPanel" Grid.Row="2" Visibility="Collapsed"
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Padding="20">
                         <FontIcon Glyph="&#xE774;" FontSize="30" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                        <TextBlock Text="本地还没有 Bing 壁纸缓存" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock Text="点击上方“拉取最新壁纸”下载最近两周的高清每日壁纸"
+                        <TextBlock x:Name="BingEmptyTitleText" Text="本地还没有 Bing 壁纸缓存" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="BingEmptySubtitleText" Text="点击上方“拉取最新壁纸”下载最近两周的高清每日壁纸"
                                    Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center" />
                     </StackPanel>
                 </Grid>

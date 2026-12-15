@@ -36,6 +36,13 @@ public sealed class AppHost
         _onExited = onExited;
         _uiDispatcher = DispatcherQueue.GetForCurrentThread();
         Config.Load();
+        var installerLang = LocalizationService.ReadInstallerDefaultLanguage(AppContext.BaseDirectory);
+        if (string.IsNullOrWhiteSpace(Config.Current.AppLanguage) && !string.IsNullOrWhiteSpace(installerLang))
+        {
+            Config.Current.AppLanguage = installerLang;
+            Config.Save();
+        }
+        LocalizationService.SetLanguage(Config.Current.AppLanguage, installerLang);
         AppLogger.Initialize(Config.ConfigDirectory, Config.Current.EnableLog);
         if (!Config.Current.NativeIconMode)
         {
@@ -159,7 +166,7 @@ public sealed class AppHost
         IsCheckingUpdate = true;
         if (!silent)
         {
-            UpdateStatusText = "正在检查更新…";
+            UpdateStatusText = LocalizationService.T("Update.Checking");
         }
         UpdateStateChanged?.Invoke();
 
@@ -169,18 +176,18 @@ public sealed class AppHost
             if (info is null)
             {
                 AvailableUpdate = null;
-                UpdateStatusText = silent ? string.Empty : "检查失败或已是最新，请稍后重试";
+                UpdateStatusText = silent ? string.Empty : LocalizationService.T("Update.CheckFailedOrLatest");
                 return;
             }
             if (UpdateMath.IsNewer(info.Version, UpdateService.CurrentVersion))
             {
                 AvailableUpdate = info;
-                UpdateStatusText = $"发现新版本 v{info.Version}，可立即下载并安装";
+                UpdateStatusText = LocalizationService.Format("Update.Available", info.Version);
             }
             else
             {
                 AvailableUpdate = null;
-                UpdateStatusText = silent ? string.Empty : "当前已是最新版本";
+                UpdateStatusText = silent ? string.Empty : LocalizationService.T("Update.UpToDate");
             }
         }
         catch (Exception ex)
@@ -188,7 +195,7 @@ public sealed class AppHost
             AppLogger.Info($"检查更新异常：{ex.Message}");
             if (!silent)
             {
-                UpdateStatusText = "检查失败，请稍后重试";
+                UpdateStatusText = LocalizationService.T("Update.CheckFailed");
             }
         }
         finally
@@ -207,7 +214,7 @@ public sealed class AppHost
         var target = AvailableUpdate;
         IsInstallingUpdate = true;
         UpdateProgress = 0;
-        UpdateStatusText = "正在下载更新包…";
+        UpdateStatusText = LocalizationService.T("Update.Downloading");
         UpdateStateChanged?.Invoke();
 
         var launchedUpdater = false;
@@ -221,7 +228,7 @@ public sealed class AppHost
         {
             if (!await Update.PrepareAsync(target, progress))
             {
-                UpdateStatusText = "下载或校验失败，请稍后重试";
+                UpdateStatusText = LocalizationService.T("Update.DownloadFailed");
                 return;
             }
             if (Volatile.Read(ref _exiting) != 0)
@@ -230,7 +237,7 @@ public sealed class AppHost
             }
             launchedUpdater = true;
             UpdateProgress = 100;
-            UpdateStatusText = "下载完成，正在安装并重启…";
+            UpdateStatusText = LocalizationService.T("Update.Installing");
             UpdateStateChanged?.Invoke();
             Update.LaunchUpdater();
             Exit();
@@ -238,7 +245,7 @@ public sealed class AppHost
         catch (Exception ex)
         {
             AppLogger.Info($"安装更新失败：{ex.Message}");
-            UpdateStatusText = "安装失败，请稍后重试";
+            UpdateStatusText = LocalizationService.T("Update.InstallFailed");
         }
         finally
         {
@@ -290,8 +297,8 @@ public sealed class AppHost
         var hwnd = _settingsWindow is not null
             ? WindowNative.GetWindowHandle(_settingsWindow)
             : IntPtr.Zero;
-        const string filter = "快捷方式和程序\0*.lnk;*.exe;*.url\0所有文件\0*.*\0\0";
-        var path = NativeMethods.ShowOpenFileDialog(hwnd, "选择要添加的图标", filter);
+        var filter = LocalizationService.T("AppHost.PickIconFilter");
+        var path = NativeMethods.ShowOpenFileDialog(hwnd, LocalizationService.T("AppHost.PickIconTitle"), filter);
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || Icons is null)
         {
             return false;

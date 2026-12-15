@@ -45,12 +45,14 @@ public sealed partial class WallpaperTab : UserControl
     public WallpaperTab()
     {
         InitializeComponent();
-        BingCacheHintText.Text = $"缓存目录：{AppPaths.BingWallpapers}";
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        ApplyLocalization();
     }
 
     public void OnHostClosed()
     {
         _closed = true;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         Interlocked.Increment(ref _heroVersion);
         Interlocked.Increment(ref _systemVersion);
         Interlocked.Increment(ref _weVersion);
@@ -58,18 +60,72 @@ public sealed partial class WallpaperTab : UserControl
         Interlocked.Increment(ref _bingVersion);
     }
 
+    private void OnLanguageChanged()
+    {
+        if (_closed) return;
+        ApplyLocalization();
+        if (!string.IsNullOrEmpty(_currentKey))
+        {
+            RefreshState(_currentKey, _desktopDisplayName);
+        }
+    }
+
+    public void ApplyLocalization()
+    {
+        WallpaperPageTitle.Text = LocalizationService.T("Wallpaper.Title");
+        WallpaperPageSubtitle.Text = LocalizationService.T("Wallpaper.Subtitle");
+        WallpaperSwitchLabel.Text = LocalizationService.T("Wallpaper.SwitchWithDesktop");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(WallpaperToggle, LocalizationService.T("Wallpaper.SwitchWithDesktopName"));
+
+        PickWallpaperText.Text = LocalizationService.T("Wallpaper.PickLocal");
+        ClearWallpaperButton.Content = LocalizationService.T("Wallpaper.ClearCurrent");
+
+        SystemSourceItem.Text = LocalizationService.T("Wallpaper.SourceSystem");
+        WeSourceItem.Text = LocalizationService.T("Wallpaper.SourceWe");
+        LivelySourceItem.Text = LocalizationService.T("Wallpaper.SourceLively");
+        BingSourceItem.Text = LocalizationService.T("Wallpaper.SourceBing");
+
+        SystemHintText.Text = LocalizationService.T("Wallpaper.SystemHint");
+        SystemScanningText.Text = LocalizationService.T("Wallpaper.SystemScanning");
+        SystemEmptyTitleText.Text = LocalizationService.T("Wallpaper.SystemEmptyTitle");
+        SystemEmptySubtitleText.Text = LocalizationService.T("Wallpaper.SystemEmptySubtitle");
+
+        WeSyncTitleText.Text = LocalizationService.T("Wallpaper.WeSyncTitle");
+        WeClearButton.Content = LocalizationService.T("Wallpaper.WeClear");
+        WeSyncToggle.OnContent = LocalizationService.T("Common.Enabled");
+        WeSyncToggle.OffContent = LocalizationService.T("Common.Disabled");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(WeSyncToggle, LocalizationService.T("Wallpaper.WeSyncName"));
+        WeScanningText.Text = LocalizationService.T("Wallpaper.WeScanning");
+
+        LivelySyncTitleText.Text = LocalizationService.T("Wallpaper.LivelySyncTitle");
+        LivelyClearButton.Content = LocalizationService.T("Wallpaper.LivelyClear");
+        LivelySyncToggle.OnContent = LocalizationService.T("Common.Enabled");
+        LivelySyncToggle.OffContent = LocalizationService.T("Common.Disabled");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LivelySyncToggle, LocalizationService.T("Wallpaper.LivelySyncName"));
+        LivelyScanningText.Text = LocalizationService.T("Wallpaper.LivelyScanning");
+
+        BingFetchButtonText.Text = LocalizationService.T("Wallpaper.BingFetch");
+        BingCacheHintText.Text = LocalizationService.Format("Wallpaper.BingCacheHint", AppPaths.BingWallpapers);
+        BingErrorBar.Title = LocalizationService.T("Wallpaper.BingErrorTitle");
+        BingRetryButton.Content = LocalizationService.T("Common.Retry");
+        BingEmptyTitleText.Text = LocalizationService.T("Wallpaper.BingEmptyTitle");
+        BingEmptySubtitleText.Text = LocalizationService.T("Wallpaper.BingEmptySubtitle");
+    }
+
     public void Initialize(IntPtr ownerHwnd) => _ownerHwnd = ownerHwnd;
 
-    public void RefreshState(string currentKey, string desktopDisplayName = "当前桌面")
+    public void RefreshState(string currentKey, string? desktopDisplayName = null)
     {
         _currentKey = currentKey;
-        _desktopDisplayName = string.IsNullOrWhiteSpace(desktopDisplayName) ? "当前桌面" : desktopDisplayName;
+        _desktopDisplayName = string.IsNullOrWhiteSpace(desktopDisplayName)
+            ? LocalizationService.T("Desktop.CurrentDesktop")
+            : desktopDisplayName;
 
         _suppressStaticToggle = true;
         WallpaperToggle.IsOn = _host.Config.Current.EnableDesktopWallpaper;
         _suppressStaticToggle = false;
 
-        HeroDesktopLabel.Text = $"{_desktopDisplayName} · 当前生效壁纸";
+        HeroDesktopLabel.Text = LocalizationService.Format("Wallpaper.HeroDesktopLabel", _desktopDisplayName);
 
         _ = RefreshHeroAsync();
         _ = LoadSystemWallpapersAsync(currentKey);
@@ -213,7 +269,7 @@ public sealed partial class WallpaperTab : UserControl
         HeroTitleText.Text = hero.DisplayName;
         HeroPlaceholderText.Text = UiStateMath.ResolveHeroPlaceholderText(hero.Source);
         HeroPathText.Text = string.IsNullOrEmpty(hero.FilePath)
-            ? "从下方壁纸库选择，或点击“选择本地图片…”为当前桌面设定壁纸"
+            ? LocalizationService.T("Wallpaper.HeroDefaultPath")
             : hero.FilePath;
         ToolTipService.SetToolTip(HeroPathText, string.IsNullOrEmpty(hero.FilePath) ? null : hero.FilePath);
         ClearWallpaperButton.IsEnabled = hero.Source != WallpaperHeroSource.None;
@@ -276,8 +332,8 @@ public sealed partial class WallpaperTab : UserControl
 
     private void PickWallpaperButton_Click(object sender, RoutedEventArgs e)
     {
-        const string filter = "图片文件\0*.jpg;*.jpeg;*.png;*.bmp;*.webp\0所有文件\0*.*\0\0";
-        var path = NativeMethods.ShowOpenFileDialog(_ownerHwnd, "选择桌面壁纸", filter);
+        var filter = LocalizationService.T("Wallpaper.OpenDialogFilter");
+        var path = NativeMethods.ShowOpenFileDialog(_ownerHwnd, LocalizationService.T("Wallpaper.OpenDialogTitle"), filter);
         if (string.IsNullOrWhiteSpace(path) || !WallpaperService.IsValidImage(path))
         {
             return;
@@ -296,7 +352,7 @@ public sealed partial class WallpaperTab : UserControl
                 WeWallpaperGrid.SelectedItem = null;
                 _suppressWeSelection = false;
                 MarkAppliedItems(_weItems, null);
-                StatusMessage?.Invoke("已清除当前桌面 WE 壁纸");
+                StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.WeCleared"));
                 break;
 
             case WallpaperHeroSource.LivelyWallpaper:
@@ -305,14 +361,14 @@ public sealed partial class WallpaperTab : UserControl
                 LivelyWallpaperGrid.SelectedItem = null;
                 _suppressLivelySelection = false;
                 MarkAppliedItems(_livelyItems, null);
-                StatusMessage?.Invoke("已清除当前桌面 Lively 壁纸");
+                StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.LivelyCleared"));
                 break;
 
             case WallpaperHeroSource.StaticImage:
             case WallpaperHeroSource.BingDaily:
                 _host.Icons?.SetWallpaper(key, null);
                 SyncStaticGridSelections(null);
-                StatusMessage?.Invoke("已清除当前桌面壁纸");
+                StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.StaticCleared"));
                 break;
 
             default:
@@ -341,7 +397,7 @@ public sealed partial class WallpaperTab : UserControl
                 _suppressStaticToggle = false;
             }
             _ = RefreshHeroAsync();
-            StatusMessage?.Invoke($"已将壁纸设到当前桌面：{Path.GetFileName(path)}");
+            StatusMessage?.Invoke(LocalizationService.Format("Wallpaper.Status.StaticSet", Path.GetFileName(path)));
         }
         else if (!wasEnabled)
         {
@@ -475,17 +531,17 @@ public sealed partial class WallpaperTab : UserControl
             if (installed is null)
             {
                 _weItems = new List<WallpaperItem>();
-                WeStatusText.Text = "未检测到安装（Steam AppID 431960）";
+                WeStatusText.Text = LocalizationService.T("Wallpaper.WeNotDetected");
                 WeSyncToggle.IsEnabled = false;
                 WeClearButton.IsEnabled = false;
                 WeWallpaperGrid.Visibility = Visibility.Collapsed;
-                WeEmptyTitle.Text = "未检测到 Wallpaper Engine";
-                WeEmptySubtitle.Text = "安装 Steam 版 Wallpaper Engine（AppID 431960）后可自动扫描并按桌面同步动态壁纸";
+                WeEmptyTitle.Text = LocalizationService.T("Wallpaper.WeEmptyTitle");
+                WeEmptySubtitle.Text = LocalizationService.T("Wallpaper.WeEmptySubtitle");
                 WeEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
 
-            WeStatusText.Text = $"已安装：{installed}";
+            WeStatusText.Text = LocalizationService.Format("Wallpaper.WeInstalled", installed);
             WeSyncToggle.IsEnabled = true;
             WeClearButton.IsEnabled = true;
 
@@ -505,8 +561,8 @@ public sealed partial class WallpaperTab : UserControl
             WeEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
             if (!hasItems)
             {
-                WeEmptyTitle.Text = "已安装但未扫描到壁纸";
-                WeEmptySubtitle.Text = "请确认已在 Steam 创意工坊订阅或下载壁纸后刷新";
+                WeEmptyTitle.Text = LocalizationService.T("Wallpaper.WeNoItemsTitle");
+                WeEmptySubtitle.Text = LocalizationService.T("Wallpaper.WeNoItemsSubtitle");
             }
 
             WeWallpaperGrid.SelectedItem = string.IsNullOrEmpty(selected)
@@ -565,7 +621,7 @@ public sealed partial class WallpaperTab : UserControl
                 _suppressWeToggle = false;
             }
             _ = RefreshHeroAsync();
-            StatusMessage?.Invoke($"WE 壁纸已设到当前桌面：{item.FileName}");
+            StatusMessage?.Invoke(LocalizationService.Format("Wallpaper.Status.WeSet", item.FileName));
         }
         else if (!wasEnabled)
         {
@@ -582,7 +638,7 @@ public sealed partial class WallpaperTab : UserControl
         _suppressWeSelection = false;
         MarkAppliedItems(_weItems, null);
         _ = RefreshHeroAsync();
-        StatusMessage?.Invoke("已清除当前桌面 WE 壁纸");
+        StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.WeCleared"));
     }
 
     // ---------------------------------------------------------------- Lively Wallpaper
@@ -612,17 +668,17 @@ public sealed partial class WallpaperTab : UserControl
             if (installed is null)
             {
                 _livelyItems = new List<WallpaperItem>();
-                LivelyStatusText.Text = "未检测到安装（开源免费：rocksdanister.com/lively）";
+                LivelyStatusText.Text = LocalizationService.T("Wallpaper.LivelyNotDetected");
                 LivelySyncToggle.IsEnabled = false;
                 LivelyClearButton.IsEnabled = false;
                 LivelyWallpaperGrid.Visibility = Visibility.Collapsed;
-                LivelyEmptyTitle.Text = "未检测到 Lively Wallpaper";
-                LivelyEmptySubtitle.Text = "安装开源免费的 Lively Wallpaper 后即可按虚拟桌面自动切换动态壁纸";
+                LivelyEmptyTitle.Text = LocalizationService.T("Wallpaper.LivelyEmptyTitle");
+                LivelyEmptySubtitle.Text = LocalizationService.T("Wallpaper.LivelyEmptySubtitle");
                 LivelyEmptyPanel.Visibility = Visibility.Visible;
                 return;
             }
 
-            LivelyStatusText.Text = $"已安装：{installed}";
+            LivelyStatusText.Text = LocalizationService.Format("Wallpaper.LivelyInstalled", installed);
             LivelySyncToggle.IsEnabled = true;
             LivelyClearButton.IsEnabled = true;
 
@@ -642,8 +698,8 @@ public sealed partial class WallpaperTab : UserControl
             LivelyEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
             if (!hasItems)
             {
-                LivelyEmptyTitle.Text = "已安装但未扫描到壁纸";
-                LivelyEmptySubtitle.Text = "请在 Lively Wallpaper 中添加壁纸后刷新";
+                LivelyEmptyTitle.Text = LocalizationService.T("Wallpaper.LivelyNoItemsTitle");
+                LivelyEmptySubtitle.Text = LocalizationService.T("Wallpaper.LivelyNoItemsSubtitle");
             }
 
             LivelyWallpaperGrid.SelectedItem = string.IsNullOrEmpty(selected)
@@ -702,7 +758,7 @@ public sealed partial class WallpaperTab : UserControl
                 _suppressLivelyToggle = false;
             }
             _ = RefreshHeroAsync();
-            StatusMessage?.Invoke($"Lively 壁纸已设到当前桌面：{item.FileName}");
+            StatusMessage?.Invoke(LocalizationService.Format("Wallpaper.Status.LivelySet", item.FileName));
         }
         else if (!wasEnabled)
         {
@@ -719,7 +775,7 @@ public sealed partial class WallpaperTab : UserControl
         _suppressLivelySelection = false;
         MarkAppliedItems(_livelyItems, null);
         _ = RefreshHeroAsync();
-        StatusMessage?.Invoke("已清除当前桌面 Lively 壁纸");
+        StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.LivelyCleared"));
     }
 
     // ---------------------------------------------------------------- Bing 每日壁纸
@@ -731,7 +787,7 @@ public sealed partial class WallpaperTab : UserControl
         BingErrorBar.IsOpen = false;
         BingLoadingRing.Visibility = Visibility.Visible;
         BingLoadingRing.IsActive = true;
-        BingStatusText.Text = "正在拉取最近 Bing 每日壁纸…";
+        BingStatusText.Text = LocalizationService.T("Wallpaper.BingFetching");
         try
         {
             var protectedPaths = _host.Config.Current.DesktopWallpapers.Values.ToList();
@@ -741,23 +797,23 @@ public sealed partial class WallpaperTab : UserControl
             if (_closed) return;
             if (!string.IsNullOrEmpty(error))
             {
-                BingStatusText.Text = "已展示本地缓存（最近拉取失败）";
-                BingErrorBar.Message = $"{error}。请检查网络连接后点击右侧重试。";
+                BingStatusText.Text = LocalizationService.T("Wallpaper.BingCachedFallback");
+                BingErrorBar.Message = LocalizationService.Format("Wallpaper.BingErrorMessage", error);
                 BingErrorBar.IsOpen = true;
-                StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
+                StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.BingFailed"));
             }
             else
             {
-                StatusMessage?.Invoke($"已拉取 {fresh.Count} 张 Bing 壁纸");
+                StatusMessage?.Invoke(LocalizationService.Format("Wallpaper.Status.BingFetched", fresh.Count));
             }
         }
         catch (Exception ex)
         {
             if (_closed) return;
-            BingStatusText.Text = "拉取失败";
-            BingErrorBar.Message = $"{ex.Message}。请检查网络连接后重试。";
+            BingStatusText.Text = LocalizationService.T("Wallpaper.BingFetchFailed");
+            BingErrorBar.Message = LocalizationService.Format("Wallpaper.BingErrorMessage", ex.Message);
             BingErrorBar.IsOpen = true;
-            StatusMessage?.Invoke("拉取 Bing 壁纸失败，请检查网络");
+            StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.BingFailed"));
         }
         finally
         {
@@ -812,7 +868,9 @@ public sealed partial class WallpaperTab : UserControl
         var hasItems = all.Count > 0;
         BingWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
         BingEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
-        BingStatusText.Text = hasItems ? $"本地已缓存 {all.Count} 张壁纸" : "暂无本地缓存";
+        BingStatusText.Text = hasItems
+            ? LocalizationService.Format("Wallpaper.BingCachedCount", all.Count)
+            : LocalizationService.T("Wallpaper.BingNoCache");
 
         foreach (var item in all)
         {

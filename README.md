@@ -30,12 +30,12 @@ Give every Windows virtual desktop **its own set of native desktop icons**—ico
 - **Live Preview & Safe Restore**: A 16:9 hero preview card at the top shows the active wallpaper and its source in real time, and your original wallpaper is automatically restored when the app exits.
 
 **UI, Reliability & Updates**
-- **Native Windows 11 Minimalist UI**: Built with Mica and Acrylic materials, supporting instant **Follow System / Light / Dark** theme switching. Auto-start uses Task Scheduler without power restrictions and stays silently in the system tray at login.
+- **Native Windows 11 Minimalist UI & Bilingual Support (v2.6.0)**: Built with Mica and Acrylic materials, supporting instant **Follow System / Light / Dark** theme switching and instant **System / 简体中文 / English** language switching in **Settings & About → General & Appearance**, plus language selection during installation. Auto-start uses Task Scheduler without power restrictions and stays silently in the system tray at login.
 - **Automatic Cold Backup & Crash Recovery**: Automatically backs up your original desktop before first takeover (50 MB per-file limit) and supports manual snapshots in **Settings & About**. Config and undo stacks use atomic writes; Explorer restarts, unexpected exits, or locked files are handled with automatic protection and self-healing restoration.
 - **Non-Baseline Desktop Startup Handoff & Cross-Desktop Protection (v2.5.2)**: When starting on a non-baseline desktop after a reboot or desktop switch, baseline desktop icons are returned to their home first before switching into the current desktop—preventing the current desktop from absorbing baseline icons and emptying the original desktop. If the baseline desktop was deleted by the user, exiting automatically promotes a surviving desktop as the new baseline. Partial move failures no longer cause cross-desktop misplacement, and crash recovery properly restores shared same-name icons.
 - **Update Directory Isolation (v2.5.1)**: When the install directory overlaps with the default update directory, uses `PerDesktopIcons.Update` on the same drive instead. Backups automatically skip old update directories, desktop icon data, and wallpaper caches.
 - **Rate-Limit-Free Online Updates**: One-click upgrades via **Settings & About → Check for Updates** (or the title bar update badge), with built-in SHA-256 verification, automatic backup, rollback on failure, and zero console window flashes.
-- **Automated Verification**: Includes **242 unit tests** and GitHub Actions CI / Release pipelines.
+- **Automated Verification**: Includes **263 unit tests** and GitHub Actions CI / Release pipelines.
 
 ## Download (Recommended)
 

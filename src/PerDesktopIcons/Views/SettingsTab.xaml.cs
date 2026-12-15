@@ -23,17 +23,91 @@ public sealed partial class SettingsTab : UserControl
     public event Action? InstallUpdateRequested;
     public event Action<string>? StatusMessage;
 
+    private string _lastDisplaySignature = string.Empty;
+    private bool _lastVirtualDesktopAvailable = true;
+    private string _lastOsVersionLabel = string.Empty;
+    private int _lastOsBuild;
+    private string? _lastProbeError;
+    private bool _hasRefreshed;
+
     public SettingsTab()
     {
         InitializeComponent();
         VersionBadgeText.Text = $"v{UpdateService.CurrentVersion}";
         StoragePathText.Text = AppPaths.DesktopIcons;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
+        ApplyLocalization();
     }
 
     public void OnHostClosed()
     {
         _closed = true;
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
         Interlocked.Increment(ref _autostartQueryVersion);
+    }
+
+    private void OnLanguageChanged()
+    {
+        if (_closed) return;
+        ApplyLocalization();
+        if (_hasRefreshed)
+        {
+            RefreshState(_lastDisplaySignature, _lastVirtualDesktopAvailable, _lastOsVersionLabel, _lastOsBuild, _lastProbeError);
+        }
+    }
+
+    public void ApplyLocalization()
+    {
+        SettingsPageTitle.Text = LocalizationService.T("Settings.Title");
+        StatusSectionTitle.Text = LocalizationService.T("Settings.Section.Status");
+        VdInterfaceTitle.Text = LocalizationService.T("Settings.VdInterface");
+        SupportOkPillText.Text = LocalizationService.T("Settings.VdOkPill");
+        SupportErrorPillText.Text = LocalizationService.T("Settings.VdErrorPill");
+        if (!_hasRefreshed)
+        {
+            SystemSupportText.Text = LocalizationService.T("Settings.VdProbing");
+        }
+
+        GeneralSectionTitle.Text = LocalizationService.T("Settings.Section.General");
+        AutoStartTitleText.Text = LocalizationService.T("Settings.AutoStart");
+        AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartCaption");
+        AutoStartToggle.OnContent = LocalizationService.T("Common.On");
+        AutoStartToggle.OffContent = LocalizationService.T("Common.Off");
+
+        ThemeTitleText.Text = LocalizationService.T("Settings.Theme");
+        ThemeCaptionText.Text = LocalizationService.T("Settings.ThemeCaption");
+        ThemeSystemText.Text = LocalizationService.T("Settings.ThemeSystem");
+        ThemeLightText.Text = LocalizationService.T("Settings.ThemeLight");
+        ThemeDarkText.Text = LocalizationService.T("Settings.ThemeDark");
+
+        LanguageTitleText.Text = LocalizationService.T("Settings.Language");
+        LanguageCaptionText.Text = LocalizationService.T("Settings.LanguageCaption");
+        LanguageSystemText.Text = LocalizationService.T("Settings.LanguageSystem");
+        LanguageZhText.Text = LocalizationService.T("Settings.LanguageZh");
+        LanguageEnText.Text = LocalizationService.T("Settings.LanguageEn");
+
+        HotkeysSectionTitle.Text = LocalizationService.T("Settings.Section.Hotkeys");
+        OpenConfigFolderText.Text = LocalizationService.T("Settings.OpenConfigFolder");
+        HotkeysHintText.Text = LocalizationService.T("Settings.HotkeysHint");
+
+        DiagnosticsSectionTitle.Text = LocalizationService.T("Settings.Section.Diagnostics");
+        LoggingTitleText.Text = LocalizationService.T("Settings.Logging");
+        LoggingCaptionText.Text = LocalizationService.T("Settings.LoggingCaption");
+        OpenLogFolderButton.Content = LocalizationService.T("Settings.OpenLogFolder");
+        LogToggle.OnContent = LocalizationService.T("Common.On");
+        LogToggle.OffContent = LocalizationService.T("Common.Off");
+
+        BackupTitleText.Text = LocalizationService.T("Settings.Backup");
+        BackupNowButton.Content = LocalizationService.T("Settings.BackupNow");
+        OpenBackupFolderButton.Content = LocalizationService.T("Settings.OpenBackupFolder");
+        EnvExpanderTitle.Text = LocalizationService.T("Settings.EnvExpander");
+        DisplayProfileLabel.Text = LocalizationService.T("Settings.DisplayProfile");
+        IconStorageLabel.Text = LocalizationService.T("Settings.IconStorage");
+
+        AboutSectionTitle.Text = LocalizationService.T("Settings.Section.About");
+        AboutCaptionText.Text = LocalizationService.T("Settings.AboutCaption");
+        CheckUpdateButton.Content = LocalizationService.T("Settings.CheckUpdate");
+        InstallUpdateButton.Content = LocalizationService.T("Settings.InstallUpdate");
     }
 
     public void RefreshState(
@@ -44,12 +118,22 @@ public sealed partial class SettingsTab : UserControl
         string? probeError)
     {
         if (_closed) return;
+        _hasRefreshed = true;
+        _lastDisplaySignature = displaySignature;
+        _lastVirtualDesktopAvailable = virtualDesktopAvailable;
+        _lastOsVersionLabel = osVersionLabel;
+        _lastOsBuild = osBuild;
+        _lastProbeError = probeError;
+
         _loading = true;
 
         LogToggle.IsOn = _host.Config.Current.EnableLog;
 
         var normalizedTheme = UiStateMath.NormalizeAppTheme(_host.Config.Current.AppTheme);
         SelectThemeOption(normalizedTheme);
+
+        var normalizedLanguage = LocalizationService.NormalizeAppLanguage(_host.Config.Current.AppLanguage);
+        SelectLanguageOption(normalizedLanguage);
 
         HotkeysList.ItemsSource = UiStateMath.BuildHotkeyDisplayItems(
             _host.Config.Current.Hotkeys,
@@ -62,8 +146,8 @@ public sealed partial class SettingsTab : UserControl
         SupportErrorPill.Visibility = virtualDesktopAvailable ? Visibility.Collapsed : Visibility.Visible;
 
         SystemSupportText.Text = virtualDesktopAvailable
-            ? $"{osVersionLabel}（Build {osBuild}）· 虚拟桌面接口支持正常"
-            : $"{osVersionLabel}（Build {osBuild}）· 虚拟桌面不可用：{probeError}";
+            ? LocalizationService.Format("Settings.VdOkDetail", osVersionLabel, osBuild)
+            : LocalizationService.Format("Settings.VdErrorDetail", osVersionLabel, osBuild, probeError ?? string.Empty);
 
         _loading = false;
 
@@ -114,16 +198,18 @@ public sealed partial class SettingsTab : UserControl
         var (latest, count) = InitialBackupService.GetBackupSummary(AppPaths.Backups);
         if (latest is null)
         {
-            BackupStatusText.Text = "首次运行会自动备份原始桌面（单文件限 50 MB），也可随时点击“立即备份”";
+            BackupStatusText.Text = LocalizationService.T("Settings.BackupDefault");
         }
         else
         {
             var localTime = latest.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
-            var kindLabel = latest.Kind == "Initial" ? "首次自动备份" : "手动备份";
+            var kindLabel = latest.Kind == "Initial"
+                ? LocalizationService.T("Settings.BackupKindInitial")
+                : LocalizationService.T("Settings.BackupKindManual");
             var skippedSuffix = latest.SkippedLargeFiles.Count > 0
-                ? $"，跳过 {latest.SkippedLargeFiles.Count} 个大文件"
+                ? LocalizationService.Format("Settings.BackupSkippedSuffix", latest.SkippedLargeFiles.Count)
                 : string.Empty;
-            BackupStatusText.Text = $"最近备份：{kindLabel}（{localTime}，{latest.CopiedCount} 个文件{skippedSuffix} · 共 {count} 份）";
+            BackupStatusText.Text = LocalizationService.Format("Settings.BackupSummary", kindLabel, localTime, latest.CopiedCount, skippedSuffix, count);
         }
     }
 
@@ -133,7 +219,7 @@ public sealed partial class SettingsTab : UserControl
         AutoStartLoadingRing.Visibility = Visibility.Visible;
         AutoStartLoadingRing.IsActive = true;
         AutoStartToggle.IsEnabled = false;
-        AutoStartCaptionText.Text = "正在查询计划任务自启状态…";
+        AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartQuerying");
 
         try
         {
@@ -145,14 +231,14 @@ public sealed partial class SettingsTab : UserControl
             _loading = true;
             AutoStartToggle.IsOn = enabled;
             _loading = false;
-            AutoStartCaptionText.Text = "登录后静默驻留系统托盘，自动接管分桌面图标与壁纸";
+            AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartCaption");
         }
         catch (Exception ex)
         {
             AppLogger.Info($"查询开机自启状态失败：{ex.Message}");
             if (!_closed && version == _autostartQueryVersion)
             {
-                AutoStartCaptionText.Text = "查询计划任务状态失败，可手动切换重试";
+                AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartQueryFailed");
             }
         }
         finally
@@ -206,6 +292,25 @@ public sealed partial class SettingsTab : UserControl
         ThemeChanged?.Invoke(theme);
     }
 
+    private void SelectLanguageOption(string normalizedLanguage)
+    {
+        LanguageSystemButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageSystem, StringComparison.OrdinalIgnoreCase);
+        LanguageZhButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageZhCn, StringComparison.OrdinalIgnoreCase);
+        LanguageEnButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageEnUs, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void LanguageSegmentButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loading || _closed) return;
+        var tag = (sender as ToggleButton)?.Tag as string;
+        var language = LocalizationService.NormalizeAppLanguage(tag);
+        SelectLanguageOption(language);
+
+        _host.Config.Current.AppLanguage = language;
+        _host.Config.Save();
+        LocalizationService.SetLanguage(language);
+    }
+
     private async void AutoStartToggle_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading || _closed) return;
@@ -227,13 +332,13 @@ public sealed partial class SettingsTab : UserControl
                 _loading = true;
                 AutoStartToggle.IsOn = !desired;
                 _loading = false;
-                StatusMessage?.Invoke("修改开机自启失败，请检查权限");
+                StatusMessage?.Invoke(LocalizationService.T("Settings.AutoStartToggleFailed"));
             }
             else
             {
                 _host.Config.Current.AutoStart = desired;
                 _host.Config.Save();
-                StatusMessage?.Invoke(desired ? "已开启开机自动启动" : "已关闭开机自动启动");
+                StatusMessage?.Invoke(LocalizationService.T(desired ? "Settings.AutoStartEnabled" : "Settings.AutoStartDisabled"));
             }
         }
         finally
@@ -253,7 +358,7 @@ public sealed partial class SettingsTab : UserControl
         _host.Config.Current.EnableLog = LogToggle.IsOn;
         _host.Config.Save();
         AppLogger.SetEnabled(LogToggle.IsOn);
-        StatusMessage?.Invoke(LogToggle.IsOn ? "已开启运行日志" : "已关闭运行日志");
+        StatusMessage?.Invoke(LocalizationService.T(LogToggle.IsOn ? "Settings.LogEnabled" : "Settings.LogDisabled"));
     }
 
     private void OpenConfigFolderButton_Click(object sender, RoutedEventArgs e)
@@ -281,16 +386,16 @@ public sealed partial class SettingsTab : UserControl
             if (_closed) return;
             RefreshBackupSummary();
             var skipped = manifest.SkippedLargeFiles.Count > 0
-                ? $"（跳过 {manifest.SkippedLargeFiles.Count} 个超过 50 MB 的文件）"
+                ? LocalizationService.Format("Settings.BackupSuccessSkipped", manifest.SkippedLargeFiles.Count)
                 : string.Empty;
-            StatusMessage?.Invoke($"已备份当前桌面 {manifest.CopiedCount} 个文件{skipped}");
+            StatusMessage?.Invoke(LocalizationService.Format("Settings.BackupSuccess", manifest.CopiedCount, skipped));
         }
         catch (Exception ex)
         {
             AppLogger.Info($"手动备份桌面失败：{ex.Message}");
             if (!_closed)
             {
-                StatusMessage?.Invoke("备份失败，请查看日志");
+                StatusMessage?.Invoke(LocalizationService.T("Settings.BackupFailed"));
             }
         }
         finally
@@ -330,13 +435,13 @@ public sealed partial class SettingsTab : UserControl
             }
             else
             {
-                StatusMessage?.Invoke($"目录不存在：{path}");
+                StatusMessage?.Invoke(LocalizationService.Format("Settings.DirNotFound", path));
             }
         }
         catch (Exception ex)
         {
             AppLogger.Info($"打开目录失败：{ex.Message}");
-            StatusMessage?.Invoke("打开目录失败");
+            StatusMessage?.Invoke(LocalizationService.T("Settings.OpenDirFailed"));
         }
     }
 

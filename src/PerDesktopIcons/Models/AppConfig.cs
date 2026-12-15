@@ -19,6 +19,9 @@ public sealed class AppConfig
     /// <summary>应用外观主题："System"（跟随系统） / "Light" / "Dark"。</summary>
     public string AppTheme { get; set; } = "System";
 
+    /// <summary>界面语言："" / "System"（跟随系统或安装默认） / "zh-CN" / "en-US"。</summary>
+    public string AppLanguage { get; set; } = string.Empty;
+
     /// <summary>拖动结束时是否对齐到网格。</summary>
     public bool SnapToGrid { get; set; }
 
