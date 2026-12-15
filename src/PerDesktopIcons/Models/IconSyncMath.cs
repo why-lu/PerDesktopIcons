@@ -254,4 +254,52 @@ public static class IconSyncMath
         }
         return fileName;
     }
+
+    /// <summary>
+    /// 正常启动（无崩溃日志）时，判断真实桌面此刻是否还停留在基准桌面（上次 Dispose 归位的结果），
+    /// 需要先把基准桌面图标搬回其分组目录、再把当前所在桌面的图标搬上桌面。
+    /// </summary>
+    public static bool NeedsStartupBaselineHandoff(bool recoveredFromCrash, string? baselineKey, string? initialKey) =>
+        !recoveredFromCrash &&
+        IsValidDesktopKey(baselineKey) &&
+        IsValidDesktopKey(initialKey) &&
+        !string.Equals(baselineKey!.Trim(), initialKey!.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 崩溃恢复时判断崩溃前桌面的某个图标是否应移回其分组目录：
+    /// 不属于当前桌面，或当前桌面在自己的分组目录中已有独立副本时，说明桌面上的是旧桌面的副本，应归位。
+    /// </summary>
+    public static bool ShouldMoveOutStaleCrashIcon(bool isInActiveSet, bool activeStoreHasOwnCopy) =>
+        !isInActiveSet || activeStoreHasOwnCopy;
+
+    /// <summary>
+    /// 判断退出时应还原到哪个桌面：若原基准桌面仍存在于系统当前虚拟桌面列表中（或枚举失败无法确认），
+    /// 仍还原基准桌面；若已确认基准桌面被用户从系统中删除，则改以当前有效桌面为新基准，避免退出后把桌面还原成已删空桌面。
+    /// </summary>
+    public static string ResolveExitBaselineKey(string? baselineKey, string? currentKey, IReadOnlyCollection<string>? liveDesktopKeys)
+    {
+        if (!IsValidDesktopKey(baselineKey))
+        {
+            return IsValidDesktopKey(currentKey) ? currentKey!.Trim() : string.Empty;
+        }
+
+        var normalizedBaseline = baselineKey!.Trim();
+        if (liveDesktopKeys is null || liveDesktopKeys.Count == 0)
+        {
+            return normalizedBaseline;
+        }
+
+        if (liveDesktopKeys.Any(k => string.Equals(k, normalizedBaseline, StringComparison.OrdinalIgnoreCase)))
+        {
+            return normalizedBaseline;
+        }
+
+        if (IsValidDesktopKey(currentKey) &&
+            liveDesktopKeys.Any(k => string.Equals(k, currentKey!.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            return currentKey!.Trim();
+        }
+
+        return liveDesktopKeys.FirstOrDefault(IsValidDesktopKey) ?? normalizedBaseline;
+    }
 }

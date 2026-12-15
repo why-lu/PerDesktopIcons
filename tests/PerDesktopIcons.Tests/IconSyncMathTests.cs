@@ -390,4 +390,43 @@ public sealed class IconSyncMathTests
         // 即使混入污染条目，只要存在一个合法 key 就应视为已初始化，避免重复扫描覆盖用户调整。
         Assert.True(IconSyncMath.HasAnyValidDesktopKey(new[] { "unknown", "11111111222222223333333344444444" }));
     }
+
+    [Theory]
+    [InlineData(false, "desktop-2", "desktop-3", true)]
+    [InlineData(false, "desktop-2", "DESKTOP-2", false)]
+    [InlineData(true, "desktop-2", "desktop-3", false)]
+    [InlineData(false, "", "desktop-3", false)]
+    [InlineData(false, "unknown", "desktop-3", false)]
+    [InlineData(false, "desktop-2", "unknown", false)]
+    public void NeedsStartupBaselineHandoff_DetectsCleanStartOnNonBaselineDesktop(
+        bool recoveredFromCrash, string? baselineKey, string? initialKey, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.NeedsStartupBaselineHandoff(recoveredFromCrash, baselineKey, initialKey));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    public void ShouldMoveOutStaleCrashIcon_PreservesSharedIconOnlyWhenActiveStoreLacksCopy(
+        bool isInActiveSet, bool activeStoreHasOwnCopy, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.ShouldMoveOutStaleCrashIcon(isInActiveSet, activeStoreHasOwnCopy));
+    }
+
+    [Fact]
+    public void ResolveExitBaselineKey_KeepsBaselineWhenLiveOrUnknown_PromotesCurrentWhenDeleted()
+    {
+        var live = new[] { "desktop-1", "desktop-3" };
+
+        // 原基准仍在系统中：保持不变
+        Assert.Equal("desktop-1", IconSyncMath.ResolveExitBaselineKey("desktop-1", "desktop-3", live));
+        // 枚举失败（空列表）：保守保持原基准
+        Assert.Equal("desktop-2", IconSyncMath.ResolveExitBaselineKey("desktop-2", "desktop-3", Array.Empty<string>()));
+        // 原基准 desktop-2 已被用户删除：升级为当前有效桌面 desktop-3
+        Assert.Equal("desktop-3", IconSyncMath.ResolveExitBaselineKey("desktop-2", "desktop-3", live));
+        // 原基准与当前均不在列表时，退回首个存活桌面
+        Assert.Equal("desktop-1", IconSyncMath.ResolveExitBaselineKey("desktop-2", "unknown", live));
+    }
 }

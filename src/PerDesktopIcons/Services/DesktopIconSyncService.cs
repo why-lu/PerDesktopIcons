@@ -91,7 +91,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
         // 崩溃恢复必须在启动 watcher 之前完成，避免恢复过程触发文件监听误判归属。
         // 传入本次启动将接管的桌面 key，避免把非当前桌面的图标也倒回真实桌面导致跨桌面污染。
-        RecoverFromCrashIfNeeded(initialKey);
+        var recoveredFromCrash = RecoverFromCrashIfNeeded(initialKey);
 
         _currentKey = initialKey;
         var isFirstEverRun = string.IsNullOrEmpty(_config.Current.BaselineDesktopKey)
@@ -117,23 +117,51 @@ public sealed class DesktopIconSyncService : IDisposable
         // 搬进 unknown 目录，而 BaselineDesktopKey 从未被写入 → Dispose 的恢复逻辑整段被跳过，桌面永久清空。
         // 此时保持桌面原样，等定时器探测到真实 key 后再由 ExecuteSwitchAsync 正常纳管。
         var hasValidKey = IconSyncMath.IsValidDesktopKey(_currentKey);
+        var baselineKey = _config.Current.BaselineDesktopKey;
+        var needsBaselineHandoff = IconSyncMath.NeedsStartupBaselineHandoff(
+            recoveredFromCrash, baselineKey, _currentKey);
 
-        if (hasValidKey &&
-            !_config.Current.DesktopIconSets.ContainsKey(_currentKey))
+        if (needsBaselineHandoff)
         {
-            _config.Current.DesktopIconSets[_currentKey] = IconFileMover.ScanDesktop(UserDesktop);
-            if (string.IsNullOrEmpty(_config.Current.BaselineDesktopKey))
-            {
-                _config.Current.BaselineDesktopKey = _currentKey;
-            }
-            _config.Save();
-        }
-
-        if (hasValidKey)
-        {
+            // 上次正常退出时 Dispose 已把基准桌面图标还原到真实桌面；若本次启动时 Windows 停留在另一个虚拟桌面
+            // （如重启后恢复到非基准桌面，或退出软件后切桌面再启动），必须先把基准桌面图标归位回其分组目录，
+            // 再把当前桌面的图标移入真实桌面，防止 ScanDesktop / AdoptNewDesktopFiles 把基准桌面图标全部误纳入当前桌面。
+            AppLogger.Info($"启动时位于非基准桌面，先归位基准桌面再切入：{IconSyncMath.ShortKey(baselineKey)} -> {IconSyncMath.ShortKey(_currentKey)}");
             EnsurePublicSets();
+            _journal.Write(baselineKey, _currentKey, SessionJournal.Phase.SwitchingOut);
+            MoveOutCurrent(baselineKey);
+            _journal.Write(baselineKey, _currentKey, SessionJournal.Phase.SwitchingIn);
             _mover.EnsureFolder(_currentKey, DesktopSource.User);
             _mover.EnsureFolder(_currentKey, DesktopSource.Public);
+            lock (_sync)
+            {
+                SetFor(_currentKey, DesktopSource.User);
+                SetFor(_currentKey, DesktopSource.Public);
+            }
+            MoveInTarget(_currentKey);
+            _lastSwitchAt = DateTime.UtcNow;
+            _config.Save();
+            DesktopIconLayout.Refresh();
+        }
+        else
+        {
+            if (hasValidKey &&
+                !_config.Current.DesktopIconSets.ContainsKey(_currentKey))
+            {
+                _config.Current.DesktopIconSets[_currentKey] = IconFileMover.ScanDesktop(UserDesktop);
+                if (string.IsNullOrEmpty(_config.Current.BaselineDesktopKey))
+                {
+                    _config.Current.BaselineDesktopKey = _currentKey;
+                }
+                _config.Save();
+            }
+
+            if (hasValidKey)
+            {
+                EnsurePublicSets();
+                _mover.EnsureFolder(_currentKey, DesktopSource.User);
+                _mover.EnsureFolder(_currentKey, DesktopSource.Public);
+            }
         }
 
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
@@ -148,7 +176,33 @@ public sealed class DesktopIconSyncService : IDisposable
         if (hasValidKey)
         {
             AdoptNewDesktopFiles();
-            CaptureAllPositionsIfChanged(ignoreCooldown: true);
+            if (needsBaselineHandoff)
+            {
+                // 刚把当前桌面图标搬回真实桌面，Explorer 尚在重排，异步还原坐标与壁纸，
+                // 避免立刻 CaptureAllPositionsIfChanged 用过渡坐标覆盖原布局。
+                var startupKey = _currentKey;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(800);
+                        if (!_disposed && IsVisible && !_switchQueue.IsSwitching &&
+                            string.Equals(_currentKey, startupKey, StringComparison.OrdinalIgnoreCase))
+                        {
+                            await ApplyPositionsAsync(startupKey);
+                            _wallpapers.ApplyForDesktop(startupKey);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLogger.Info($"启动切入桌面还原坐标失败：{ex.Message}");
+                    }
+                });
+            }
+            else
+            {
+                CaptureAllPositionsIfChanged(ignoreCooldown: true);
+            }
         }
         else
         {
@@ -158,12 +212,12 @@ public sealed class DesktopIconSyncService : IDisposable
 
     // ---------------------------------------------------------------- 崩溃恢复
 
-    private void RecoverFromCrashIfNeeded(string activeKey)
+    private bool RecoverFromCrashIfNeeded(string activeKey)
     {
         var last = _journal.Read();
         if (last is null)
         {
-            return;
+            return false;
         }
 
         var (currentKey, targetKey, phase, _) = last.Value;
@@ -172,9 +226,11 @@ public sealed class DesktopIconSyncService : IDisposable
         if (IconSyncMath.IsValidDesktopKey(activeKey))
         {
             // 若重启时所在桌面与崩溃前不同（例如在桌面 2 崩溃、重启后落在桌面 1），
-            // 先把崩溃前桌面的独占残留图标归位到各自存储目录，再只恢复当前桌面，防止 AdoptNewDesktopFiles 跨桌面污染。
+            // 先把崩溃前桌面的残留图标归位到各自存储目录，再只恢复当前桌面，防止 AdoptNewDesktopFiles 跨桌面污染。
             var activeUser = new HashSet<string>(_config.Current.DesktopIconSets.GetValueOrDefault(activeKey, new List<string>()), StringComparer.OrdinalIgnoreCase);
             var activePublic = new HashSet<string>(_config.Current.PublicDesktopIconSets.GetValueOrDefault(activeKey, new List<string>()), StringComparer.OrdinalIgnoreCase);
+            var activeUserStore = _mover.FolderFor(activeKey, DesktopSource.User);
+            var activePublicStore = _mover.FolderFor(activeKey, DesktopSource.Public);
 
             var staleKeys = new[] { currentKey, targetKey }
                 .Where(k => IconSyncMath.IsValidDesktopKey(k) && !string.Equals(k, activeKey, StringComparison.OrdinalIgnoreCase))
@@ -184,11 +240,21 @@ public sealed class DesktopIconSyncService : IDisposable
                 var staleIcons = new List<(string Name, DesktopSource Source)>();
                 foreach (var n in _config.Current.DesktopIconSets.GetValueOrDefault(staleKey, new List<string>()))
                 {
-                    if (!activeUser.Contains(n)) staleIcons.Add((n, DesktopSource.User));
+                    if (IconSyncMath.ShouldMoveOutStaleCrashIcon(
+                            activeUser.Contains(n),
+                            File.Exists(Path.Combine(activeUserStore, n))))
+                    {
+                        staleIcons.Add((n, DesktopSource.User));
+                    }
                 }
                 foreach (var n in _config.Current.PublicDesktopIconSets.GetValueOrDefault(staleKey, new List<string>()))
                 {
-                    if (!activePublic.Contains(n)) staleIcons.Add((n, DesktopSource.Public));
+                    if (IconSyncMath.ShouldMoveOutStaleCrashIcon(
+                            activePublic.Contains(n),
+                            File.Exists(Path.Combine(activePublicStore, n))))
+                    {
+                        staleIcons.Add((n, DesktopSource.Public));
+                    }
                 }
                 if (staleIcons.Count > 0)
                 {
@@ -214,6 +280,7 @@ public sealed class DesktopIconSyncService : IDisposable
             }
         }
         _journal.Clear();
+        return true;
     }
 
     // ---------------------------------------------------------------- 实时监听与定时对账
@@ -1003,6 +1070,7 @@ public sealed class DesktopIconSyncService : IDisposable
         {
             return;
         }
+        var previousKey = _currentKey;
         ReleaseBlockedFiles(ignoreSwitching: true);
         AdoptNewDesktopFiles(ignoreSwitching: true);
         _journal.Write(_currentKey, targetKey, SessionJournal.Phase.SwitchingOut);
@@ -1022,8 +1090,10 @@ public sealed class DesktopIconSyncService : IDisposable
             {
                 if (!MoveInTarget(targetKey))
                 {
-                    AppLogger.Warn($"桌面 {IconSyncMath.ShortKey(targetKey)} 存在未能移入的图标，暂不提交切换状态。");
-                    return;
+                    // MoveOutCurrent 已把旧桌面搬出、目标桌面的其余图标也已移入真实桌面；
+                    // 若此处直接 return 不提交 _currentKey，下一次对账/切换会把真实桌面上已移入的目标桌面图标
+                    // 误纳入旧桌面造成跨桌面吞并。未能移入的个别图标仍安全留在目标分组目录中，提交状态更安全。
+                    AppLogger.Warn($"桌面 {IconSyncMath.ShortKey(targetKey)} 存在未能移入的图标（仍保留在其分组目录中），继续提交切换状态以防跨桌面串位。");
                 }
             }
             lock (_sync)
@@ -1039,6 +1109,11 @@ public sealed class DesktopIconSyncService : IDisposable
                     _config.Current.BaselineDesktopKey = targetKey;
                     AppLogger.Info($"首次取得有效桌面 key，已记为基准桌面：{IconSyncMath.ShortKey(targetKey)}");
                 }
+            }
+            if (!IconSyncMath.IsValidDesktopKey(previousKey))
+            {
+                EnsurePublicSets();
+                AdoptNewDesktopFiles(ignoreSwitching: true);
             }
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
@@ -1734,7 +1809,15 @@ public sealed class DesktopIconSyncService : IDisposable
             return;
         }
 
-        var baseline = _config.Current.BaselineDesktopKey;
+        var liveDesktopKeys = _desktops.GetDesktopIds().Select(id => id.ToString("N")).ToList();
+        var configuredBaseline = _config.Current.BaselineDesktopKey;
+        var baseline = IconSyncMath.ResolveExitBaselineKey(configuredBaseline, _currentKey, liveDesktopKeys);
+        if (IconSyncMath.IsValidDesktopKey(baseline) &&
+            !string.Equals(baseline, configuredBaseline, StringComparison.OrdinalIgnoreCase))
+        {
+            _config.Current.BaselineDesktopKey = baseline;
+            AppLogger.Info($"原基准桌面（{IconSyncMath.ShortKey(configuredBaseline)}）已不存在，退出时将基准桌面更新为：{IconSyncMath.ShortKey(baseline)}");
+        }
         if (IconSyncMath.IsValidDesktopKey(baseline))
         {
             // 仅当当前 key 有效时才需要"先搬出再还原"：当前 key 无效说明本次运行从未纳管过桌面，
