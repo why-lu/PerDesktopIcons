@@ -48,7 +48,7 @@ jobs:
               Copy-Item $unofficialIsl $csIsl -Force
             } else {
               New-Item -ItemType Directory -Force -Path (Split-Path $csIsl) | Out-Null
-              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $csIsl
+              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" -OutFile $csIsl
             }
           }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\PerDesktopIcons.iss"
