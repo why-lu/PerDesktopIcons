@@ -1,144 +1,144 @@
 # PerDesktopIcons
 
+English | [简体中文](README.zh-CN.md)
+
 ![PerDesktopIcons](assets/app-icon.png)
 
-让每个 Windows 虚拟桌面拥有**自己的一套原生桌面图标**——切换桌面时图标自动更换，位置与顺序保持不变。类似 Dexpot 的"每桌面不同图标"功能。
+Give every Windows virtual desktop **its own set of native desktop icons**—icons automatically swap when you switch desktops while preserving their positions and order, similar to Dexpot's "different icons per desktop" feature.
 
-- 主体：C# + WinUI 3（Windows App SDK 1.8.x），未打包（unpackaged，即不用 MSIX 安装），**v2.0.0 起为完全自包含版**（运行时随程序携带，两者不冲突）
-- 图标模式：**原生桌面图标**——图标文件按桌面分组存放，切换时在真实桌面与分组文件夹之间移动
-- 位置还原：Shell 官方 `IFolderView::SelectAndPositionItems` 保存/还原坐标，批量提交 + 回读校验
-- 虚拟桌面：基于 MIT 许可的 [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) 封装，带系统版本探测
+- **Stack**: C# + WinUI 3 (Windows App SDK 1.8.x), unpackaged (no MSIX required), **fully self-contained since v2.0.0** (bundles its own runtime with zero system conflicts)
+- **Icon mode**: **Native desktop icons**—icon files are stored in per-desktop groups and moved between the real desktop and group folders on switch
+- **Layout restoration**: Official Shell `IFolderView::SelectAndPositionItems` API to save/restore coordinates, with batch commits + read-back verification
+- **Virtual desktops**: Wrapped around MIT-licensed [Slions/VirtualDesktop](https://github.com/Slion/VirtualDesktop) with OS build detection
 
-> **风险提示**：项目依赖 Windows 未公开的虚拟桌面 COM 接口。系统大版本更新后可能失效，届时需升级依赖库。使用前请阅读下方"备份与回滚"。
+> **Risk Notice**: This project relies on undocumented Windows virtual desktop COM interfaces, which may break after major OS updates until the dependency is updated. Please read [Backup & Rollback](#backup--rollback) below before use.
 
-## 功能
+## Features
 
-**桌面图标**
-- **每桌面独立图标与布局**：每个虚拟桌面拥有独立的图标集合与坐标顺序，支持按多显示器/分辨率档位分别保存与还原位置；同时管理用户桌面与公共桌面，保留「此电脑/回收站」等系统图标原位。
-- **实时纳管与智能过滤**：拖入或新建桌面文件自动归入当前桌面（过滤未完成下载临时文件，OneDrive 同步目录自动提醒）；支持关键词搜索、来源筛选（全部/用户/公共）与「列表/网格」双视图无闪烁切换。
-- **图标库与批量整理（v2.5.0）** 在「图标库」查看所在桌面、用户或公共来源及当前桌面状态。按图标名或桌面搜索，单击「添加」加入当前桌面。多选后可指定目标桌面，已有项自动跳过。无法识别的桌面显示为「其他桌面」，悬停可查看编号。
-- **安全与可靠性修复（v2.4.6）**：拒绝异常桌面 key 和越界文件名，切换失败时保留正确状态，退出与动态壁纸恢复避免并发文件和 CLI 操作。
-- **四页布局与动效（v2.5.0）** 「桌面管理」固定批量操作栏，右侧可切换桌面和控制图标显隐。标题栏保留桌面快切。「桌面壁纸」放大预览并集中展示四种来源。「设置与关于」优先显示运行状态，环境与存储路径可展开查看。切页轻滑，支持关闭系统动画。
-- **安装后启动修复（v2.4.7）**：安装完成后以提升权限启动程序，避免出现 Windows 错误 740。
-- **误删撤销**：支持 `Ctrl+Z` 或「撤销」按钮整批还原误删图标（备份于同盘 `PerDesktopIcons\Undo`，7 天自动清理）。
-- **全局热键**：支持 `Ctrl+Alt+1~4 / ← / →` 切换桌面、`Ctrl+Alt+S` 显隐图标；可在 `config.json` 自定义键码，冲突时顶部提示。
+**Desktop Icons**
+- **Per-Desktop Icons & Layouts**: Each virtual desktop maintains its own independent set of icons and coordinate order, supporting per-monitor / per-resolution layout profiles. Manages both the User Desktop and Public Desktop while keeping system icons (such as This PC and Recycle Bin) in place.
+- **Real-Time Tracking & Smart Filtering**: Newly created or dropped desktop files are automatically assigned to the current desktop (filtering out incomplete download temp files and alerting on OneDrive-synced folders). Supports keyword search, source filtering (All / User / Public), and flicker-free List/Grid view switching.
+- **Icon Library & Batch Organization (v2.5.0)**: View which desktop each icon belongs to, its source (User or Public), and its status on the current desktop in the **Icon Library**. Search by icon name or desktop, click **Add** to include it on the current desktop, or multi-select items to assign them to a target desktop (existing items are skipped automatically). Unrecognized desktops appear as **Other Desktop** with their ID shown on hover.
+- **Safety & Reliability Fixes (v2.4.6)**: Rejects malformed desktop keys and out-of-bounds filenames, preserves accurate state when switching fails, and avoids concurrent file/CLI operations during exit and dynamic wallpaper restoration.
+- **Four-Page Layout & Motion (v2.5.0)**: **Desktop Management** features a pinned batch-action bar and right-side controls for switching desktops and toggling icon visibility, while the title bar keeps a quick desktop switcher. **Desktop Wallpaper** enlarges the preview and centralizes all four wallpaper sources. **Settings & About** prioritizes runtime status with collapsible environment and storage paths. Page transitions slide smoothly and respect the system's reduced-motion setting.
+- **Post-Install Launch Fix (v2.4.7)**: Launches the app with elevated privileges after installation completes to avoid Windows Error 740.
+- **Undo Accidental Deletions**: Supports `Ctrl+Z` or the **Undo** button to restore deleted icons in bulk (backed up to `PerDesktopIcons\Undo` on the same drive, auto-cleaned after 7 days).
+- **Global Hotkeys**: Supports `Ctrl+Alt+1~4 / ← / →` to switch desktops and `Ctrl+Alt+S` to toggle icon visibility. Keycodes can be customized in `config.json`, with a top banner warning on conflicts.
 
-**每桌面壁纸**
-- **多源独立壁纸与智能退让（v2.4.4）**：每个虚拟桌面可绑定不同壁纸，支持本地图片、系统壁纸、**Bing 每日壁纸**（自动缓存至多 40 张，免 Key）、**Wallpaper Engine** 与 **Lively Wallpaper**（官方 CLI 同步）；支持跨桌面混用，切换时自动让非当前动态壁纸引擎退让桌面，互不遮挡抢层。
-- **直观预览与安全还原**：顶部 16:9 英雄预览卡实时展示当前生效壁纸与来源，程序退出自动恢复原壁纸。
+**Per-Desktop Wallpapers**
+- **Multi-Source Wallpapers & Smart Yielding (v2.4.4)**: Bind a different wallpaper to each virtual desktop—supporting local images, system wallpapers, **Bing Daily Wallpaper** (auto-caches up to 40 images, no API key required), **Wallpaper Engine**, and **Lively Wallpaper** (synced via official CLIs). Mix sources across desktops freely; inactive dynamic wallpaper engines automatically yield the desktop on switch without overlapping layers.
+- **Live Preview & Safe Restore**: A 16:9 hero preview card at the top shows the active wallpaper and its source in real time, and your original wallpaper is automatically restored when the app exits.
 
-**界面、可靠性与更新**
-- **Win11 原生极简界面**：基于 Mica 与 Acrylic 材质，支持「跟随系统 / 浅色 / 深色」三段式即时切换；开机自启采用无电源限制的任务计划程序，登录静默驻留托盘。
-- **自动冷备份与容灾**：首次接管前自动备份原始桌面（单文件限 50 MB）并支持在「设置与关于」手动快照；配置与撤销栈采用原子写入，Explorer 重启、异常退出或文件被占用时自动防护与自愈归位。
-- **非基准桌面启动交接与跨桌面防护（v2.5.2）**：重启或切换桌面后在非基准桌面启动时，先将基准桌面图标归位再切入当前桌面，避免当前桌面误吞基准桌面图标并清空原桌面；基准桌面被用户删除时退出自动升级存活桌面为新基准，部分图标移入失败时不再引发跨桌面串位，崩溃恢复亦正确归位同名共享图标。
-- **更新目录隔离（v2.5.1）** 安装目录与默认更新目录重叠时，改用同盘的 `PerDesktopIcons.Update` 目录。备份自动跳过旧更新目录、桌面图标数据和壁纸缓存。
-- **免限流在线更新**：在「设置与关于 → 检查更新」（或标题栏更新徽章）一键升级，内置 SHA-256 校验、自动备份与失败回滚，全链路无控制台黑框。
-- **自动化验证**：内置 **242 个单元测试**与 GitHub Actions CI / Release 流水线。
+**UI, Reliability & Updates**
+- **Native Windows 11 Minimalist UI**: Built with Mica and Acrylic materials, supporting instant **Follow System / Light / Dark** theme switching. Auto-start uses Task Scheduler without power restrictions and stays silently in the system tray at login.
+- **Automatic Cold Backup & Crash Recovery**: Automatically backs up your original desktop before first takeover (50 MB per-file limit) and supports manual snapshots in **Settings & About**. Config and undo stacks use atomic writes; Explorer restarts, unexpected exits, or locked files are handled with automatic protection and self-healing restoration.
+- **Non-Baseline Desktop Startup Handoff & Cross-Desktop Protection (v2.5.2)**: When starting on a non-baseline desktop after a reboot or desktop switch, baseline desktop icons are returned to their home first before switching into the current desktop—preventing the current desktop from absorbing baseline icons and emptying the original desktop. If the baseline desktop was deleted by the user, exiting automatically promotes a surviving desktop as the new baseline. Partial move failures no longer cause cross-desktop misplacement, and crash recovery properly restores shared same-name icons.
+- **Update Directory Isolation (v2.5.1)**: When the install directory overlaps with the default update directory, uses `PerDesktopIcons.Update` on the same drive instead. Backups automatically skip old update directories, desktop icon data, and wallpaper caches.
+- **Rate-Limit-Free Online Updates**: One-click upgrades via **Settings & About → Check for Updates** (or the title bar update badge), with built-in SHA-256 verification, automatic backup, rollback on failure, and zero console window flashes.
+- **Automated Verification**: Includes **242 unit tests** and GitHub Actions CI / Release pipelines.
 
-## 下载（推荐）
+## Download (Recommended)
 
-从 [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest) 下载 `PerDesktopIcons-Setup.exe` 安装，或下载 `PerDesktopIcons-Win11-x64.zip` 解压后运行 `PerDesktopIcons.exe`。
+Download `PerDesktopIcons-Setup.exe` (installer) or `PerDesktopIcons-Win11-x64.zip` (portable archive—extract and run `PerDesktopIcons.exe`) from [GitHub Releases](https://github.com/why-lu/PerDesktopIcons/releases/latest).
 
-**v2.0.0 起为完全自包含版**：包内已包含 .NET 运行时和 WinUI 3 运行时（`Microsoft.UI.Xaml.dll` 等），**无需安装 .NET、无需安装 Windows App Runtime、无需任何开发工具**，可解压到任意盘的任意目录直接运行，也能整个目录拷到别的电脑用。
+**Fully self-contained since v2.0.0**: Both the .NET runtime and WinUI 3 runtime (`Microsoft.UI.Xaml.dll`, etc.) are bundled inside. **No .NET installation, no Windows App Runtime, and no developer tools required**—extract to any folder on any drive and run directly, or copy the entire folder to another PC.
 
-启动时会弹 UAC，请点是（需管理员权限管理公共桌面图标）。
+A UAC prompt will appear on launch—click **Yes** (administrator privileges are required to manage Public Desktop icons).
 
-## 系统支持矩阵
+## OS Compatibility Matrix
 
-| 系统 | Build | 状态 |
+| OS | Build | Status |
 | --- | --- | --- |
-| Windows 11 25H2 | 26200 | ✅ 已实测全部功能（动态探测适配） |
-| Windows 11 24H2 | 26100 | ✅ 库有精确配置（`v_26100`） |
-| Windows 11 23H2 | 22631 | ✅ 库有精确配置（2428/3155 两档） |
-| Windows 11 22H2 | 22621 | ✅ 库有精确配置（2215/3155 两档） |
-| Windows 11 21H2 | 22000 | ⚠️ 库有精确配置，未实机验证 |
-| Windows 10 22H2 | 19045 | ⚠️ 库有精确配置，未实机验证 |
-| Windows 10 20H1~21H2 | 19041~19044 | ⚠️ 库声明支持，无精确配置 |
+| Windows 11 25H2 | 26200 | ✅ All features verified on hardware (dynamic probe adaptation) |
+| Windows 11 24H2 | 26100 | ✅ Exact library profile (`v_26100`) |
+| Windows 11 23H2 | 22631 | ✅ Exact library profiles (2428 / 3155) |
+| Windows 11 22H2 | 22621 | ✅ Exact library profiles (2215 / 3155) |
+| Windows 11 21H2 | 22000 | ⚠️ Exact library profile, not verified on hardware |
+| Windows 10 22H2 | 19045 | ⚠️ Exact library profile, not verified on hardware |
+| Windows 10 20H1–21H2 | 19041–19044 | ⚠️ Declared supported by library, no exact profile |
 
-"库有精确配置"指依赖库源码中为该系统 build 准备了现成的 COM 接口 ID；"动态探测适配"指库在运行时检测实际接口并生成匹配程序集。详见[虚拟桌面接口支持矩阵](docs/虚拟桌面接口支持矩阵.md)。
+"Exact library profile" means the dependency's source includes pre-configured COM interface IDs for that OS build; "dynamic probe adaptation" means the library inspects the actual interfaces at runtime and generates a matching assembly. See [Virtual Desktop Interface Support Matrix](docs/虚拟桌面接口支持矩阵.md) (in Chinese) for details.
 
-**一份二进制覆盖全部 Win11 版本**：项目用 `net8.0-windows10.0.19041.0` 基线编译，`Slions.VirtualDesktop` 在运行时按系统 build 探测虚拟桌面 COM 接口。
+**One binary covers all Windows 11 builds**: The project targets `net8.0-windows10.0.19041.0` as its baseline, and `Slions.VirtualDesktop` probes virtual desktop COM interfaces at runtime based on the OS build.
 
-> ℹ️ 图标位置的保存/还原走的是**微软公开文档接口** `IFolderView`（WinXP 起所有版本都有，IID 固定），与下面说的未公开虚拟桌面接口是两回事，不受 build 变化影响。
+> ℹ️ Saving and restoring icon positions uses Microsoft's **publicly documented** `IFolderView` interface (available since Windows XP with a fixed IID), which is separate from the undocumented virtual desktop interfaces and unaffected by Windows build changes.
 
-> ⚠️ **重要**：虚拟桌面管理依赖 Windows **未公开** COM 接口，其 IID/vtable 随 build 变化。历史上多次出现系统小更新后接口变动导致第三方工具失效的情况。程序启动时会自动探测，若当前 build 不受支持，设置页顶部会明确提示"虚拟桌面不可用"——此时图标/壁纸切换功能无法工作。遇到这种情况请更新 `Slions.VirtualDesktop` 依赖或提 issue。
+> ⚠️ **Important**: Virtual desktop management relies on **undocumented** Windows COM interfaces whose IIDs/vtables change across builds. Historically, minor Windows updates have occasionally changed these interfaces and broken third-party tools. The app probes support at startup; if the current build is unsupported, the top of the Settings page will display "Virtual Desktop Unavailable"—in which case icon/wallpaper switching will not work. Please update `Slions.VirtualDesktop` or open an issue if this happens.
 
-## 安装与运行
+## Build & Run
 
-**运行要求**
-- Windows 11 64 位（全版本，见上表）；Win10 20H1+ 理论上可用但未验证
-- 管理员权限（UAC 弹窗请点"是"）
-- **无需安装任何依赖**（v2.0.0 起）
+**Runtime Requirements**
+- Windows 11 64-bit (all versions, see matrix above); Windows 10 20H1+ should theoretically work but is unverified
+- Administrator privileges (click **Yes** on the UAC prompt)
+- **No external dependencies required** (since v2.0.0)
 
-**构建要求（仅开发时需要）**
-- .NET SDK 8 或更高（项目 TFM 为 net8.0-windows10.0.19041.0）
-- Windows 11 SDK 10.0.19041+（或调整 csproj 的 TargetFramework）
-- Visual Studio 2026/2022（可选，命令行也行）
+**Build Requirements (Development Only)**
+- .NET SDK 8 or later (project TFM is `net8.0-windows10.0.19041.0`)
+- Windows 11 SDK 10.0.19041+ (or adjust `TargetFramework` in `.csproj`)
+- Visual Studio 2026 / 2022 (optional; CLI builds work as well)
 
-**构建**
+**Build**
 
-发布自包含版本（与 Release 包一致）：
+Publish the self-contained build (matches the Release package):
 ```bash
-dotnet publish src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --self-contained true -o <输出目录>
+dotnet publish src/PerDesktopIcons/PerDesktopIcons.csproj -c Release -r win-x64 --self-contained true -o <output-dir>
 ```
-> csproj 已设置 `WindowsAppSDKSelfContained=true`，发布时会自动把 WinUI 原生运行时一起打进输出目录。
+> `WindowsAppSDKSelfContained=true` is enabled in the `.csproj`, so publishing automatically bundles the WinUI native runtime into the output directory.
 
-开发调试构建（因开启 `WindowsAppSDKSelfContained=true`，需指定 `-r win-x64`）：
+Debug build (since `WindowsAppSDKSelfContained=true` is enabled, `-r win-x64` is required):
 ```bash
 dotnet restore src/PerDesktopIcons/PerDesktopIcons.csproj
 dotnet build  src/PerDesktopIcons/PerDesktopIcons.csproj -c Debug -r win-x64
 dotnet run    --project src/PerDesktopIcons/PerDesktopIcons.csproj -r win-x64
 ```
 
-**运行**
-- 程序以管理员身份启动（公共桌面 `C:\Users\Public\Desktop` 只有管理员可写），UAC 弹窗请点"是"
-- 启动后无主窗口，托盘出现图标；双击托盘或右键 → "设置…" 打开设置窗口
-- 关闭设置窗口程序仍在托盘运行；"退出"请用托盘菜单
+**Run**
+- The app runs as Administrator (`C:\Users\Public\Desktop` is only writable by administrators); click **Yes** on the UAC prompt
+- Starts minimized to the system tray with no main window; double-click the tray icon or right-click → **Settings…** to open the Settings window
+- Closing the Settings window keeps the app running in the tray; use the tray menu → **Exit** to quit
 
-**测试**
+**Test**
 ```bash
 dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 ```
 
-## 备份与回滚
+## Backup & Rollback
 
-从 **v2.3.0** 起，程序在**首次接管桌面图标前**会自动把当前用户桌面（`%USERPROFILE%\Desktop\`）和公共桌面（`C:\Users\Public\Desktop\`）的文件原样冷备份一份到 `<exe所在盘>\PerDesktopIcons\Backups\Initial`（为防超大影音文件拖慢启动，单文件超过 50 MB 会自动跳过并在 `manifest.json` 中记录明细）。你也可以随时在「**设置与关于 → 诊断与存储 → 桌面原始备份**」中点击「立即备份」生成带时间戳的手动快照，或一键打开备份目录。
+Since **v2.3.0**, **before taking over desktop icons for the first time**, the app automatically creates an exact cold backup of your User Desktop (`%USERPROFILE%\Desktop\`) and Public Desktop (`C:\Users\Public\Desktop\`) in `<exe-drive>\PerDesktopIcons\Backups\Initial` (to avoid slowing down startup with huge media files, individual files larger than 50 MB are skipped and logged in `manifest.json`). You can also create a timestamped manual snapshot or open the backup folder anytime under **Settings & About → Diagnostics & Storage → Original Desktop Backup**.
 
-程序退出时会把初始桌面图标恢复回去；误删可通过 Ctrl+Z 撤销（一次批量删除一次全还原）。若程序被强制结束，下次启动会根据会话日志自动归位图标。
+When the app exits normally, it restores your initial desktop icons; accidental deletions can be undone with `Ctrl+Z` (restores an entire batch deletion at once). If the app is forcefully terminated, the next launch automatically restores icons to their proper places using the session log.
 
-**数据目录**：
-- **桌面图标分组缓存**：默认放在与用户桌面**同盘符**的 `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons`（若用户把桌面移到了其它盘，则落在该盘 `PerDesktopIcons\DesktopIcons`），确保切换桌面时始终走同卷 NTFS 原子重命名（零拷贝）；从旧版升级时会自动平滑迁移原 `exe 所在盘\PerDesktopIcons\DesktopIcons` 中的文件。
-- **原始桌面备份 / 撤销备份 / 更新暂存 / Bing 壁纸缓存**：放在 **exe 所在盘**的 `PerDesktopIcons` 文件夹下（`Backups`、`Undo`、`Update`、`Wallpapers\Bing`），大体积文件不挤占系统盘。
+**Data Directories**:
+- **Desktop icon group cache**: Stored by default in `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons` on the **same drive** as the user's Desktop (or `<desktop-drive>\PerDesktopIcons\DesktopIcons` if the Desktop folder was moved to another drive), ensuring desktop switches always use same-volume NTFS atomic renames (zero-copy). Upgrading from older versions automatically migrates files from `<exe-drive>\PerDesktopIcons\DesktopIcons`.
+- **Original backups / Undo backups / Update staging / Bing wallpaper cache**: Stored under `<exe-drive>\PerDesktopIcons` (`Backups`, `Undo`, `Update`, `Wallpapers\Bing`) so large files do not crowd your system drive.
 
-打开「设置与关于 → 检查更新」，点击「下载并安装」。程序退出后先备份程序文件，再用新版覆盖，覆盖失败时尝试回滚。日志默认在 `<数据目录>\Update\update.log`，如安装在 `D:\PerDesktopIcons`，则改用 `D:\PerDesktopIcons.Update\update.log`。
+To update, open **Settings & About → Check for Updates** and click **Download & Install**. After exiting, the updater backs up the existing program files and overwrites them with the new version, rolling back automatically on failure. Logs are written to `<data-dir>\Update\update.log` by default (or `D:\PerDesktopIcons.Update\update.log` if installed in `D:\PerDesktopIcons`).
 
-## 工作原理
+## How It Works
 
-1. **图标分组**：每个虚拟桌面的图标文件名存入配置（按 GUID 区分），文件本体移到与桌面同盘的 `DesktopIcons\<桌面GUID>\User|Public\`（同卷原子移动）
-2. **切换检测**：`IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` 事件 + 串行防丢切换队列；管理员进程收不到通知时用 5 秒轮询兜底
-3. **位置保存/还原**：`IFolderView::GetItemPosition` 读取坐标，`SelectAndPositionItems` 批量设置并释放全部 PIDL；虚拟项通过 `SIGDN_DESKTOPABSOLUTEPARSING` CLSID 跨语言识别；设置后回读校验并重试到连续两轮无差异
-4. **壁纸切换**：`SystemParametersInfo(SPI_SETDESKWALLPAPER)` 只改当前会话；WE 用官方 CLI `-control openWallpaper / closeWallpaper`，Lively 用官方 CLI `setwp / closewp`，串行队列防竞态且跨源自动退让与退出恢复
-5. **配置**：`%LOCALAPPDATA%\PerDesktopIcons\config.json`；运行日志 `app.log`（可关闭）
+1. **Icon Grouping**: Each virtual desktop's icon filenames are saved in config (keyed by GUID), and the actual files are moved to `DesktopIcons\<desktop-GUID>\User|Public\` on the same drive as the desktop (same-volume atomic move)
+2. **Switch Detection**: `IVirtualDesktopManager` + `VirtualDesktop.CurrentChanged` event + serialized anti-drop switch queue; falls back to 5-second polling if an elevated process misses notifications
+3. **Position Save / Restore**: `IFolderView::GetItemPosition` reads coordinates; `SelectAndPositionItems` batch-applies positions and frees all PIDLs; virtual items are identified across OS languages via `SIGDN_DESKTOPABSOLUTEPARSING` CLSIDs; read-back verification retries until two consecutive passes show zero diff
+4. **Wallpaper Switching**: `SystemParametersInfo(SPI_SETDESKWALLPAPER)` updates only the current session; Wallpaper Engine uses official CLI `-control openWallpaper / closeWallpaper`; Lively uses official CLI `setwp / closewp`; a serialized queue prevents race conditions with automatic cross-source yielding and exit restoration
+5. **Configuration**: `%LOCALAPPDATA%\PerDesktopIcons\config.json`; runtime log `app.log` (can be disabled)
 
-## 已知限制
+## Known Limitations
 
-- **旧版升级提示** 如果 v2.5.0 或更早版本直接装在盘符根目录下的 `PerDesktopIcons` 文件夹，请先退出程序，用 v2.5.1 安装包覆盖原目录，避免旧更新器循环备份。程序直接放在盘符根目录、路径含目录链接或百分号时请手动更新。
+- **Upgrade Note for Older Versions**: If v2.5.0 or earlier is installed directly in a `PerDesktopIcons` folder at the root of a drive, quit the app first and overwrite the folder with the v2.5.1+ installer to avoid recursive backup loops in the old updater. Manual updates are required if the app is placed directly in a drive root or in a path containing directory junctions or `%` characters.
+- **Add to Desktop / Keep Only on This Desktop**: **Add to this desktop** copies files or shortcuts as independent copies. Confirming **Keep only on this desktop** removes corresponding copies from other desktops and cannot be undone with `Ctrl+Z`. Check your files and retry if a same-name conflict or file lock occurs.
+- Windows provides no public virtual desktop management API; enumeration and switching rely on internal COM interfaces that may require updating `Slions.VirtualDesktop` after major OS updates
+- Does not automatically create or delete Windows virtual desktops; only manages existing desktops
+- Moving icon files on desktop switch may cause a brief Explorer refresh; system wallpapers apply immediately, while Wallpaper Engine / Lively wallpapers synced via external CLI may have a slight delay
+- Managing the Public Desktop requires administrator privileges, so MSIX packaging is not feasible (MSIX apps cannot elevate)
+- After clicking a desktop in the Settings window to switch, the UI refreshes twice (around 0.9 s and 5 s) while waiting for icon moves to finish, so the list may briefly lag behind the actual desktop
+- The self-contained package is relatively large (~121 MB), as every update bundles the full runtime
 
-- 「添加到该桌面」会复制文件或快捷方式，各副本独立。「仅保留在该桌面」确认后会移除其他桌面的对应副本，无法通过 Ctrl+Z 撤销。同名内容冲突或文件被占用时请检查文件后再试。
+## Third-Party Dependencies & License
 
-- Windows 未公开虚拟桌面管理 API；枚举/切换依赖内部 COM，系统大版本更新后可能需要升级 `Slions.VirtualDesktop`
-- 不自动创建/删除系统虚拟桌面，只接管已存在的桌面
-- 切换桌面时图标文件会移动，Explorer 可能有短暂刷新；系统壁纸切换时立即生效，WE/Lively 壁纸经外部 CLI 同步可能有短暂延迟
-- 公共桌面需要管理员权限，因此 MSIX 打包不可行（MSIX 应用不能提权）
-- 在设置窗口里点选桌面切换后，界面会分两次刷新（约 0.9 秒和 5 秒）以等待图标搬移完成，期间列表可能短暂滞后于实际桌面
-- 自包含版体积较大（约 121 MB），每次更新都会携带完整运行时
-
-## 第三方依赖与许可证
-
-| 依赖 | 许可证 | 用途 |
+| Dependency | License | Purpose |
 | --- | --- | --- |
-| Microsoft.WindowsAppSDK | MIT | WinUI 3 运行时与控件（已随程序打包） |
-| Microsoft.Windows.SDK.BuildTools | MIT | Windows SDK 编译工具 |
-| Slions.VirtualDesktop | MIT | 虚拟桌面枚举/切换/事件 |
+| Microsoft.WindowsAppSDK | MIT | WinUI 3 runtime & controls (bundled) |
+| Microsoft.Windows.SDK.BuildTools | MIT | Windows SDK build tools |
+| Slions.VirtualDesktop | MIT | Virtual desktop enumeration / switching / events |
 
-本项目源码采用 [MIT 许可证](LICENSE)。
+This project is licensed under the [MIT License](LICENSE).
