@@ -382,8 +382,10 @@ public static class NativeMethods
     public const int SIGDN_FILESYSPATH = unchecked((int)0x80058000);
     public const int SIGDN_DESKTOPABSOLUTEPARSING = unchecked((int)0x80028000);
     public const int SIGDN_NORMALDISPLAY = 0;
+    public const int SHCNE_UPDATEDIR = 0x00001000;
     public const int SHCNE_ASSOCCHANGED = 0x08000000;
     public const uint SHCNF_IDLIST = 0x0000;
+    public const uint SHCNF_PATHW = 0x0005;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SHGetNameFromIDList(IntPtr pidl, int sigdnName, out IntPtr ppszName);

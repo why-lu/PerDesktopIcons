@@ -399,10 +399,29 @@ public sealed class DesktopIconLayout
         }
     }
 
-    /// <summary>通知 Explorer 刷新桌面图标。</summary>
+    /// <summary>通知 Explorer 刷新用户桌面和公共桌面目录，确保空桌面和批量文件变更及时更新。</summary>
     public static void Refresh()
     {
-        NativeMethods.SHChangeNotify(
-            NativeMethods.SHCNE_ASSOCCHANGED, NativeMethods.SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+        RefreshDirectory(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+        RefreshDirectory(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+    }
+
+    private static void RefreshDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        var pathPointer = Marshal.StringToHGlobalUni(path);
+        try
+        {
+            NativeMethods.SHChangeNotify(
+                NativeMethods.SHCNE_UPDATEDIR, NativeMethods.SHCNF_PATHW, pathPointer, IntPtr.Zero);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(pathPointer);
+        }
     }
 }
