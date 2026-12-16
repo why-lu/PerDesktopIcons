@@ -29,6 +29,7 @@ public sealed partial class DesktopIconsTab : UserControl
     private bool _closed;
 
     internal event Action<IconDesktopRequest>? DesktopActionRequested;
+    internal event Action? BrowseLibraryRequested;
     public event Action? StateRefreshRequested;
     public event Action<string>? StatusMessage;
     public event Action? UndoRequested;
@@ -73,6 +74,9 @@ public sealed partial class DesktopIconsTab : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton, LocalizationService.T("Desktop.RefreshName"));
         ToolTipService.SetToolTip(RefreshButton, LocalizationService.T("Desktop.RefreshTooltip"));
         AddButtonText.Text = LocalizationService.T("Desktop.AddIcon");
+        BrowseLibraryButtonText.Text = LocalizationService.T("Desktop.BrowseIconLibrary");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BrowseLibraryButton, LocalizationService.T("Desktop.BrowseIconLibrary"));
+        ToolTipService.SetToolTip(BrowseLibraryButton, LocalizationService.T("Desktop.BrowseIconLibraryTooltip"));
 
         DesktopIdleHint.Text = LocalizationService.T("Desktop.IdleHint");
         SelectAllDesktopButton.Content = LocalizationService.T("Common.SelectAll");
@@ -109,6 +113,7 @@ public sealed partial class DesktopIconsTab : UserControl
         var enabled = !syncing && !applying;
         IconsList.IsEnabled = IconsGrid.IsEnabled = OverlayToggle.IsEnabled = enabled;
         AddButton.IsEnabled = enabled && !_adding;
+        BrowseLibraryButton.IsEnabled = enabled;
         DesktopList.IsEnabled = !applying;
         UndoButton.IsEnabled = enabled && _host.Icons?.CanUndo == true;
         _syncMessage = syncing ? (message ?? LocalizationService.T("Desktop.SyncingDefault")) : string.Empty;
@@ -513,7 +518,16 @@ public sealed partial class DesktopIconsTab : UserControl
             {
                 _adding = false;
                 AddButton.IsEnabled = !_isSyncing && !_applying;
+                BrowseLibraryButton.IsEnabled = !_isSyncing && !_applying;
             }
+        }
+    }
+
+    private void BrowseLibraryButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isSyncing && !_applying && !_closed)
+        {
+            BrowseLibraryRequested?.Invoke();
         }
     }
 

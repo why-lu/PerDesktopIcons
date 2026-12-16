@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
         DesktopIconsView.DesktopSwitchRequested += index => _ = SwitchDesktopAsync(index);
 
         DesktopIconsView.DesktopActionRequested += ApplyIconAction;
+        DesktopIconsView.BrowseLibraryRequested += NavigateToIconLibrary;
         IconLibraryView.DesktopActionRequested += ApplyIconAction;
 
         WallpaperView.StatusMessage += ShowStatus;
@@ -419,6 +420,11 @@ public sealed partial class MainWindow : Window
     private void NavigateToSettings()
     {
         NavView.SelectedItem = SettingsNavItem;
+    }
+
+    private void NavigateToIconLibrary()
+    {
+        NavView.SelectedItem = LibraryNavItem;
     }
 
     private void TitleUpdateButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();

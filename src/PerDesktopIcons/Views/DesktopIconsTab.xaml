@@ -175,6 +175,14 @@
                         <TextBlock x:Name="AddButtonText" Text="添加图标" FontWeight="SemiBold" />
                     </StackPanel>
                 </Button>
+                <Button x:Name="BrowseLibraryButton" Style="{StaticResource SubtleIconButtonStyle}"
+                        Click="BrowseLibraryButton_Click" AutomationProperties.Name="从其他桌面选择图标"
+                        ToolTipService.ToolTip="从其他桌面的图标中选择">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE8F1;" FontSize="12" />
+                        <TextBlock x:Name="BrowseLibraryButtonText" Text="从图标库添加" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
