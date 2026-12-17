@@ -1460,6 +1460,25 @@ public sealed class DesktopIconSyncService : IDisposable
                 {
                     return false;
                 }
+
+                // 先检查整个批次，避免部分恢复后遇到冲突，并保留无法恢复的撤销记录。
+                foreach (var entry in batch)
+                {
+                    var destination = string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible
+                        ? Path.Combine(_mover.RealDesktopFor(entry.Source), entry.Name)
+                        : Path.Combine(_mover.FolderFor(entry.DesktopKey, entry.Source), entry.Name);
+                    var storedPath = Path.Combine(_mover.FolderFor(entry.DesktopKey, entry.Source), entry.Name);
+                    var visibleOnCurrentDesktop = string.Equals(entry.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible;
+                    var storedCopyConflicts = visibleOnCurrentDesktop &&
+                        (Directory.Exists(storedPath) ||
+                         (File.Exists(storedPath) && !IconCopyGuard.HaveSameContent(new[] { entry.BackupPath, storedPath })));
+                    if (!IconCopyGuard.CanRestoreWithoutOverwrite(entry.BackupPath, destination) || storedCopyConflicts)
+                    {
+                        AppLogger.Warn($"撤销删除遇到同名文件或备份缺失，已保留撤销记录：{entry.Name}");
+                        return false;
+                    }
+                }
+
                 if (!BackupBeforeChange("UndoRemove")) return false;
                 _movingFiles = true;
                 try
@@ -1474,19 +1493,20 @@ public sealed class DesktopIconSyncService : IDisposable
                             {
                                 var target = Path.Combine(_mover.RealDesktopFor(entry.Source), entry.Name);
                                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                                if (!File.Exists(target))
-                                {
-                                    File.Copy(entry.BackupPath, target, overwrite: true);
-                                }
+                                if (!IconCopyGuard.RestoreFileWithoutOverwrite(entry.BackupPath, target))
+                                    throw new IOException($"无法安全恢复文件：{entry.Name}");
                                 if (File.Exists(storedPath))
                                 {
+                                    if (!IconCopyGuard.HaveSameContent(new[] { entry.BackupPath, storedPath }))
+                                        throw new IOException($"存储目录出现同名冲突，已保留撤销记录：{entry.Name}");
                                     File.Delete(storedPath);
                                 }
                             }
                             else
                             {
                                 Directory.CreateDirectory(folder);
-                                File.Copy(entry.BackupPath, storedPath, overwrite: true);
+                                if (!IconCopyGuard.RestoreFileWithoutOverwrite(entry.BackupPath, storedPath))
+                                    throw new IOException($"无法安全恢复文件：{entry.Name}");
                             }
                         }
 

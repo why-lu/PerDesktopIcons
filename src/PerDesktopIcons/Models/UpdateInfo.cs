@@ -196,12 +196,12 @@ goto waitloop
 call :log ""Main process exited, starting replace""
 
 if not exist ""%STAGING%\%EXE%"" (
-  call :log ""Error: staging missing %EXE%, abort""
+  call :log ""Error: staging missing executable, abort""
   goto fail
 )
 
 if not exist ""%APPDIR%"" (
-  call :log ""Error: app dir not found %APPDIR%, abort""
+  call :log ""Error: app directory not found, abort""
   goto fail
 )
 
@@ -211,7 +211,7 @@ if errorlevel 8 (
   call :log ""Error: backup failed, abort (app unchanged)""
   goto fail
 )
-call :log ""Backed up to %BACKUP%""
+call :log ""Backup completed""
 
 rem Overwrite app dir with new version (/IS same name, /IT different timestamp)
 robocopy ""%STAGING%"" ""%APPDIR%"" /E /XJ /R:1 /W:1 /IS /IT /NFL /NDL /NJH /NJS /NP >>""%LOG%"" 2>&1

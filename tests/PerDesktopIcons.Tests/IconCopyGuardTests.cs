@@ -56,6 +56,22 @@ public sealed class IconCopyGuardTests : IDisposable
     }
 
     [Fact]
+    public void RestoreFileWithoutOverwrite_PreservesConflictingTargetAndAllowsRetry()
+    {
+        var source = WriteCopy("backup", "original");
+        var target = WriteCopy("target", "newer");
+
+        Assert.False(IconCopyGuard.CanRestoreWithoutOverwrite(source, target));
+        Assert.False(IconCopyGuard.RestoreFileWithoutOverwrite(source, target));
+        Assert.Equal("newer", File.ReadAllText(target));
+
+        File.Delete(target);
+        Assert.True(IconCopyGuard.RestoreFileWithoutOverwrite(source, target));
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.True(IconCopyGuard.RestoreFileWithoutOverwrite(source, target));
+    }
+
+    [Fact]
     public void KeepOnly_NoSource_DoesNotCreateTarget()
     {
         var target = Path.Combine(_directory.FullName, "target");

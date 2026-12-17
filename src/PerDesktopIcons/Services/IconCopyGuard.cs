@@ -12,6 +12,36 @@ public static class IconCopyGuard
     public static string[] ExistingCopies(IEnumerable<string> candidates) =>
         candidates.Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
+    /// <summary>只允许恢复到空目标，或目标内容已与备份一致的路径。</summary>
+    public static bool CanRestoreWithoutOverwrite(string sourcePath, string targetPath)
+    {
+        if (!File.Exists(sourcePath) || Directory.Exists(targetPath)) return false;
+        return !File.Exists(targetPath) || HaveSameContent(new[] { sourcePath, targetPath });
+    }
+
+    /// <summary>恢复备份时永不覆盖不同内容，允许安全重试已完成的恢复。</summary>
+    public static bool RestoreFileWithoutOverwrite(string sourcePath, string targetPath)
+    {
+        if (!CanRestoreWithoutOverwrite(sourcePath, targetPath)) return false;
+        if (File.Exists(targetPath)) return true;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            File.Copy(sourcePath, targetPath, overwrite: false);
+            return true;
+        }
+        catch (IOException) when (File.Exists(targetPath))
+        {
+            return HaveSameContent(new[] { sourcePath, targetPath });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                   or NotSupportedException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
     internal static IconDesktopResult AddCopy(IReadOnlyList<string> paths, string targetPath, Func<bool> targetStillValid)
     {
         if (File.Exists(targetPath)) return IconDesktopResult.AlreadyPresent;

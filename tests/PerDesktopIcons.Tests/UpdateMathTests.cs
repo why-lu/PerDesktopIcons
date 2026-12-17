@@ -130,6 +130,28 @@ public sealed class UpdateMathTests
         Assert.Contains(":rollback", script);
     }
 
+    [Fact]
+    public void BuildUpdateScript_DoesNotPassExpandedPathsToLogCommand()
+    {
+        var script = UpdateMath.BuildUpdateScript(
+            @"D:\Apps\Icons&Tools",
+            @"D:\PerDesktopIcons\Update\staging",
+            @"D:\PerDesktopIcons\Update\download",
+            @"D:\PerDesktopIcons\Update\backup\run",
+            @"D:\PerDesktopIcons\Update\update.log",
+            "PerDesktopIcons.exe",
+            12345);
+
+        Assert.Contains("Backup completed", script);
+        foreach (var line in script.Split('\n').Where(line => line.Contains("call :log", StringComparison.OrdinalIgnoreCase)))
+        {
+            Assert.DoesNotContain("%APPDIR%", line);
+            Assert.DoesNotContain("%BACKUP%", line);
+            Assert.DoesNotContain("%STAGING%", line);
+            Assert.DoesNotContain("%EXE%", line);
+        }
+    }
+
     [Theory]
     [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", "v2.2.1")]
     [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1/", "v2.2.1")]
