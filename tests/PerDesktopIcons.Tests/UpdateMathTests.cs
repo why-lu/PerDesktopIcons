@@ -131,6 +131,38 @@ public sealed class UpdateMathTests
     }
 
     [Fact]
+    public void BuildUpdateScript_ShowsLocalizedRestartNoticeBeforeReplacingFiles()
+    {
+        var script = UpdateMath.BuildUpdateScript(
+            @"D:\App",
+            @"D:\PerDesktopIcons\Update\staging",
+            @"D:\PerDesktopIcons\Update\download",
+            @"D:\PerDesktopIcons\Update\backup\run",
+            @"D:\PerDesktopIcons\Update\update.log",
+            "PerDesktopIcons.exe",
+            12345,
+            "正在更新，稍后会看到 UAC。It's ready.",
+            "It's updating");
+
+        var encodedCommand = System.Text.RegularExpressions.Regex
+            .Match(script, @"-EncodedCommand (?<command>\S+)")
+            .Groups["command"].Value;
+        Assert.NotEmpty(encodedCommand);
+
+        var command = System.Text.Encoding.Unicode.GetString(
+            Convert.FromBase64String(encodedCommand));
+        Assert.Contains(
+            "[System.Windows.Forms.MessageBox]::Show('正在更新，稍后会看到 UAC。It''s ready.', 'It''s updating'",
+            command);
+
+        var processExitIndex = script.IndexOf("Main process exited, starting replace", StringComparison.Ordinal);
+        var noticeIndex = script.IndexOf("powershell.exe -NoProfile", StringComparison.Ordinal);
+        var backupIndex = script.IndexOf("rem Exclude legacy update artifacts", StringComparison.Ordinal);
+        Assert.True(processExitIndex >= 0 && processExitIndex < noticeIndex);
+        Assert.True(noticeIndex < backupIndex);
+    }
+
+    [Fact]
     public void BuildUpdateScript_DoesNotPassExpandedPathsToLogCommand()
     {
         var script = UpdateMath.BuildUpdateScript(

@@ -10,7 +10,7 @@ using PerDesktopIcons.Models;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 检查 GitHub Releases 更新，并把 zip 下载、可选 SHA-256 校验后解压成待安装目录；
+/// 检查 GitHub Releases 更新，并在强制 SHA-256 校验后把 zip 解压到待安装目录；
 /// 真正的替换由生成的 .cmd 脚本在程序退出后执行（替换正在运行的 exe 必须靠外部进程）。
 /// </summary>
 public sealed class UpdateService : IDisposable
@@ -111,10 +111,14 @@ public sealed class UpdateService : IDisposable
             }
 
             var shaUrl = UpdateMath.BuildReleaseAssetUrl(Repo, tag, ChecksumAssetName);
-            string? validShaUrl = await AssetExistsAsync(shaUrl, timeoutCts.Token) ? shaUrl : null;
+            if (!await AssetExistsAsync(shaUrl, timeoutCts.Token))
+            {
+                AppLogger.Warn("更新校验文件探测失败，将回退 API 检查");
+                return null;
+            }
             var pageUrl = $"https://github.com/{Repo}/releases/tag/{Uri.EscapeDataString(tag)}";
 
-            return new UpdateInfo(UpdateMath.NormalizeVersion(tag), tag, zipUrl, pageUrl, string.Empty, validShaUrl);
+            return new UpdateInfo(UpdateMath.NormalizeVersion(tag), tag, zipUrl, pageUrl, string.Empty, shaUrl);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -190,6 +194,11 @@ public sealed class UpdateService : IDisposable
                 AppLogger.Info("检查更新：最新 release 没有找到 zip 资产");
                 return null;
             }
+            if (string.IsNullOrWhiteSpace(sha256Url))
+            {
+                AppLogger.Warn("检查更新：最新 release 缺少 SHA-256 校验资产");
+                return null;
+            }
             return new UpdateInfo(UpdateMath.NormalizeVersion(tag), tag, url, page, body, sha256Url);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -203,12 +212,18 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    /// <summary>下载 zip（带重试与可选 SHA-256 校验）并解压到 staging 目录，返回是否准备好可安装的更新。</summary>
+    /// <summary>下载 zip（带重试与强制 SHA-256 校验）并解压到 staging 目录。</summary>
     public async Task<bool> PrepareAsync(UpdateInfo info, IProgress<int>? progress = null,
         CancellationToken ct = default)
     {
         try
         {
+            var checksumUrl = info.Sha256Url;
+            if (string.IsNullOrWhiteSpace(checksumUrl))
+            {
+                AppLogger.Error("更新缺少 SHA-256 校验文件，已拒绝安装");
+                return false;
+            }
             ValidateUpdatePaths();
             Directory.CreateDirectory(DownloadDir);
             if (Directory.Exists(StagingDir))
@@ -224,18 +239,11 @@ public sealed class UpdateService : IDisposable
                 return false;
             }
 
-            if (!string.IsNullOrWhiteSpace(info.Sha256Url))
+            var verified = await VerifyDownloadedZipAsync(zipPath, checksumUrl, ct);
+            if (!verified)
             {
-                var verified = await VerifyDownloadedZipAsync(zipPath, info.Sha256Url, ct);
-                if (!verified)
-                {
-                    AppLogger.Error("更新包 SHA-256 校验失败，已放弃安装");
-                    return false;
-                }
-            }
-            else
-            {
-                AppLogger.Warn("当前 Release 未附带 SHA-256 校验文件，跳过完整性校验");
+                AppLogger.Error("更新包 SHA-256 校验失败，已放弃安装");
+                return false;
             }
 
             ZipFile.ExtractToDirectory(zipPath, StagingDir, true);
@@ -367,7 +375,8 @@ public sealed class UpdateService : IDisposable
         ValidateUpdatePaths();
         var backupDir = Path.Combine(UpdateRoot, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + pid);
         var script = UpdateMath.BuildUpdateScript(
-            appDir, StagingDir, DownloadDir, backupDir, LogPath, ExeName, pid);
+            appDir, StagingDir, DownloadDir, backupDir, LogPath, ExeName, pid,
+            LocalizationService.T("Update.RestartNotice"), LocalizationService.T("Update.RestartTitle"));
         // 脚本内容全为 ASCII：CMD 用系统代码页解析，显式指定 UTF-8 无 BOM + CRLF 换行。
         script = script.Replace("\r\n", "\n").Replace("\n", "\r\n");
         AtomicFileStore.WriteAllTextAtomic(ScriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

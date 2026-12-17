@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace PerDesktopIcons.Models;
 
 /// <summary>GitHub Releases 上查到的一个可更新版本信息。</summary>
@@ -7,7 +9,7 @@ public sealed record UpdateInfo(
     string DownloadUrl,          // zip 资产的直链
     string ReleasePageUrl,       // release 页面，供手动打开
     string Body,                 // release 说明
-    string? Sha256Url = null);   // 可选的 SHA-256 校验文件直链
+    string? Sha256Url = null);   // SHA-256 校验文件直链，安装更新时必需
 
 /// <summary>版本比较、校验和解析与更新脚本生成等纯逻辑，便于单测；不依赖网络与 WinUI。</summary>
 public static class UpdateMath
@@ -153,6 +155,17 @@ public static class UpdateMath
     /// 构造 .cmd 更新脚本。由 C# 传入固定格式的时间戳目录（不依赖区域相关的 %DATE%/%TIME% 切片），
     /// 替换成功重启后自动清理临时下载、解压和本次备份目录，避免每次 120MB 更新持续占用磁盘。
     /// </summary>
+    private static string BuildRestartNoticeCommand(string title, string message)
+    {
+        static string EscapePowerShellLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
+        return "Add-Type -AssemblyName System.Windows.Forms; " +
+               $"[System.Windows.Forms.MessageBox]::Show('{EscapePowerShellLiteral(message)}', " +
+               $"'{EscapePowerShellLiteral(title)}', " +
+               "[System.Windows.Forms.MessageBoxButtons]::OK, " +
+               "[System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null";
+    }
+
     public static string BuildUpdateScript(
         string appDir,
         string stagingDir,
@@ -160,13 +173,17 @@ public static class UpdateMath
         string backupDir,
         string logPath,
         string exeName,
-        int pid)
+        int pid,
+        string restartNotice = "The update is being applied. The app will restart automatically. Windows may show a User Account Control prompt afterward. Select Yes to continue.",
+        string restartTitle = "PerDesktopIcons Update")
     {
         EnsureSeparate(appDir, stagingDir, downloadDir, backupDir, Path.GetDirectoryName(logPath)!);
         var cleanAppDir = appDir.TrimEnd('\\', '/');
         var cleanStaging = stagingDir.TrimEnd('\\', '/');
         var cleanDownload = downloadDir.TrimEnd('\\', '/');
         var cleanBackup = backupDir.TrimEnd('\\', '/');
+        var restartNoticeCommand = BuildRestartNoticeCommand(restartTitle, restartNotice);
+        var encodedRestartNotice = Convert.ToBase64String(Encoding.Unicode.GetBytes(restartNoticeCommand));
 
         return $@"@echo off
 chcp 65001 >NUL
@@ -204,6 +221,8 @@ if not exist ""%APPDIR%"" (
   call :log ""Error: app directory not found, abort""
   goto fail
 )
+
+powershell.exe -NoProfile -NonInteractive -STA -WindowStyle Hidden -EncodedCommand {encodedRestartNotice} >NUL 2>&1
 
 rem Exclude legacy update artifacts and user data when installed in the data root.
 robocopy ""%APPDIR%"" ""%BACKUP%"" /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD ""%APPDIR%\Update"" ""%APPDIR%\Backups"" ""%APPDIR%\DesktopIcons"" ""%APPDIR%\Undo"" ""%APPDIR%\Wallpapers"" >>""%LOG%"" 2>&1

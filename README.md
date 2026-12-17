@@ -35,11 +35,12 @@ Give every Windows virtual desktop **its own set of native desktop icons**—ico
 - **Cross-Desktop Icon Selection (v2.6.2)**: The Desktop Management page links directly to the Icon Library, where icons stored under other virtual desktops can be selected and added to the current desktop without searching internal storage folders in the native file picker.
 - **Icon Change Recovery & Tray Folder Shortcuts (v2.7.0)**: Saves a recovery snapshot before adding, removing, undoing, or organizing icons. Explorer-side additions and deletions are detected by the existing watcher and periodic scan. The app keeps the latest recovery snapshot and one current baseline, and the tray menu can open folders for each virtual desktop.
 - **Updater & Undo Conflict Safety (v2.7.1)**: Keeps shell metacharacters in install paths out of updater log commands. Undo now preserves existing same-name files and its recovery record when a conflicting file or missing backup prevents a safe restore.
+- **Update Restart Notice & Checksum Gate (v2.7.2)**: Shows a localized notice after the app exits and before the updater starts replacing files, so you know an automatic restart and UAC prompt are imminent. Online updates now require the release's `SHA256SUMS.txt` and reject packages that cannot be verified.
 - **Automatic Cold Backup & Crash Recovery**: Automatically backs up your original desktop before first takeover (50 MB per-file limit) and supports manual snapshots in **Settings & About**. Config and undo stacks use atomic writes; Explorer restarts, unexpected exits, or locked files are handled with automatic protection and self-healing restoration.
 - **Non-Baseline Desktop Startup Handoff & Cross-Desktop Protection (v2.5.2)**: When starting on a non-baseline desktop after a reboot or desktop switch, baseline desktop icons are returned to their home first before switching into the current desktop—preventing the current desktop from absorbing baseline icons and emptying the original desktop. If the baseline desktop was deleted by the user, exiting automatically promotes a surviving desktop as the new baseline. Partial move failures no longer cause cross-desktop misplacement, and crash recovery properly restores shared same-name icons.
 - **Update Directory Isolation (v2.5.1)**: When the install directory overlaps with the default update directory, uses `PerDesktopIcons.Update` on the same drive instead. Backups automatically skip old update directories, desktop icon data, and wallpaper caches.
-- **Rate-Limit-Free Online Updates**: One-click upgrades via **Settings & About → Check for Updates** (or the title bar update badge), with built-in SHA-256 verification, automatic backup, rollback on failure, and zero console window flashes.
-- **Automated Verification**: Includes **271 unit tests** and GitHub Actions CI / Release pipelines.
+- **Rate-Limit-Free Online Updates**: One-click upgrades via **Settings & About → Check for Updates** (or the title bar update badge), with required SHA-256 verification, an automatic backup, rollback on failure, and zero console window flashes.
+- **Automated Verification**: Includes **273 unit tests** and GitHub Actions CI / Release pipelines.
 
 ## Download (Recommended)
 
@@ -118,7 +119,7 @@ When the app exits normally, it restores your initial desktop icons; accidental 
 - **Desktop icon group cache**: Stored by default in `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons` on the **same drive** as the user's Desktop (or `<desktop-drive>\PerDesktopIcons\DesktopIcons` if the Desktop folder was moved to another drive), ensuring desktop switches always use same-volume NTFS atomic renames (zero-copy). Upgrading from older versions automatically migrates files from `<exe-drive>\PerDesktopIcons\DesktopIcons`.
 - **Original backups / icon-change snapshots / Undo backups / Update staging / Bing wallpaper cache**: Stored under `<exe-drive>\PerDesktopIcons` (`Backups`, `Backups\IconChanges`, `Undo`, `Update`, `Wallpapers\Bing`) so large files do not crowd your system drive.
 
-To update, open **Settings & About → Check for Updates** and click **Download & Install**. After exiting, the updater backs up the existing program files and overwrites them with the new version, rolling back automatically on failure. Logs are written to `<data-dir>\Update\update.log` by default (or `D:\PerDesktopIcons.Update\update.log` if installed in `D:\PerDesktopIcons`).
+To update, open **Settings & About → Check for Updates** and click **Download & Install**. After the app exits and the staged update is ready, a notice appears before the updater backs up and replaces program files. The app then restarts automatically, and Windows may show a UAC prompt. Select **Yes** to continue. The updater rolls back automatically if replacement fails. Online installation requires a valid `SHA256SUMS.txt` checksum asset in the release. Logs are written to `<data-dir>\Update\update.log` by default (or `D:\PerDesktopIcons.Update\update.log` if installed in `D:\PerDesktopIcons`).
 
 ## How It Works
 
@@ -131,6 +132,7 @@ To update, open **Settings & About → Check for Updates** and click **Download 
 ## Known Limitations
 
 - **Upgrade Note for Older Versions**: If v2.5.0 or earlier is installed directly in a `PerDesktopIcons` folder at the root of a drive, quit the app first and overwrite the folder with the v2.5.1+ installer to avoid recursive backup loops in the old updater. Manual updates are required if the app is placed directly in a drive root or in a path containing directory junctions or `%` characters.
+- **Online Update Integrity**: Releases without a valid `SHA256SUMS.txt` cannot be installed through the in-app updater. Download a verified release package manually when that asset is unavailable.
 - **Add to Desktop / Keep Only on This Desktop**: **Add to this desktop** copies files or shortcuts as independent copies. Confirming **Keep only on this desktop** removes corresponding copies from other desktops and cannot be undone with `Ctrl+Z`. Check your files and retry if a same-name conflict or file lock occurs.
 - Windows provides no public virtual desktop management API; enumeration and switching rely on internal COM interfaces that may require updating `Slions.VirtualDesktop` after major OS updates
 - Does not automatically create or delete Windows virtual desktops; only manages existing desktops

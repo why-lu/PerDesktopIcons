@@ -175,6 +175,18 @@ public sealed class ReliabilityAndSwitchTests
     }
 
     [Fact]
+    public void AppConfig_NormalizeDictionaries_RemovesUnsafeIconPaths()
+    {
+        const string json = "{\"DesktopIconSets\":{\"DesktopA\":[\"safe.lnk\",\"../escape.lnk\"]},\"PublicDesktopIconSets\":{\"DesktopA\":[\"public.lnk\",\"..\\\\escape.lnk\"]}}";
+
+        var cfg = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(json)!;
+        cfg.NormalizeDictionaries();
+
+        Assert.Equal(new[] { "safe.lnk" }, cfg.DesktopIconSets["desktopa"]);
+        Assert.Equal(new[] { "public.lnk" }, cfg.PublicDesktopIconSets["desktopa"]);
+    }
+
+    [Fact]
     public void AppConfig_NormalizeDictionaries_RestoresCaseInsensitiveLookupsAfterJsonDeserialization()
     {
         const string json = """

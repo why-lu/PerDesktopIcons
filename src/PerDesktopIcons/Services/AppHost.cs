@@ -250,11 +250,11 @@ public sealed class AppHost
             {
                 return;
             }
-            launchedUpdater = true;
             UpdateProgress = 100;
             UpdateStatusText = LocalizationService.T("Update.Installing");
             UpdateStateChanged?.Invoke();
             Update.LaunchUpdater();
+            launchedUpdater = true;
             Exit();
         }
         catch (Exception ex)

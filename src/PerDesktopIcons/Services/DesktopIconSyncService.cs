@@ -413,7 +413,7 @@ public sealed class DesktopIconSyncService : IDisposable
                     _movingFiles = true;
                     try
                     {
-                        File.Move(src, dst, overwrite: true);
+                        File.Move(src, dst);
                     }
                     finally
                     {
@@ -1302,7 +1302,8 @@ public sealed class DesktopIconSyncService : IDisposable
                 sourcePath,
                 candidate => names.Contains(candidate, StringComparer.OrdinalIgnoreCase) ||
                              File.Exists(Path.Combine(UserDesktop, candidate)) ||
-                             File.Exists(Path.Combine(PublicDesktop, candidate)));
+                             File.Exists(Path.Combine(PublicDesktop, candidate)) ||
+                             File.Exists(Path.Combine(_mover.FolderFor(desktopKey, DesktopSource.User), candidate)));
 
             var folder = _mover.FolderFor(desktopKey, DesktopSource.User);
             Directory.CreateDirectory(folder);
@@ -1319,13 +1320,13 @@ public sealed class DesktopIconSyncService : IDisposable
                     }
                     else
                     {
-                        File.Copy(sourcePath, stored, overwrite: true);
+                        File.Copy(sourcePath, stored);
                     }
                     if (visibleNow)
                     {
                         // 当前桌面可见时图标只应存在于真实桌面，不留分组目录双份副本，
                         // 否则用户在桌面按 Delete 删除后 inStore 仍为 true 会导致删不掉并在下次切换时“诈尸”。
-                        File.Move(stored, Path.Combine(UserDesktop, fileName), overwrite: true);
+                        File.Move(stored, Path.Combine(UserDesktop, fileName));
                     }
                 }
                 finally

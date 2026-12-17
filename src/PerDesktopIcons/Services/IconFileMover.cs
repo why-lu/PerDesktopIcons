@@ -94,7 +94,7 @@ public sealed class IconFileMover
                 if (File.Exists(src))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                    File.Move(src, dst, overwrite: true);
+                    File.Move(src, dst);
                 }
             }
             catch (Exception ex)

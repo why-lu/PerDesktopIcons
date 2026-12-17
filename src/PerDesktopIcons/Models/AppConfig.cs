@@ -97,6 +97,13 @@ public sealed class AppConfig
         Hotkeys = ToIgnoreCase(Hotkeys);
         DesktopIconSets = ToIgnoreCase(DesktopIconSets);
         PublicDesktopIconSets = ToIgnoreCase(PublicDesktopIconSets);
+        foreach (var sets in new[] { DesktopIconSets, PublicDesktopIconSets })
+        {
+            foreach (var key in sets.Keys.ToArray())
+            {
+                sets[key] = sets[key]?.Where(IconSyncMath.IsSafeIconFileName).ToList() ?? new List<string>();
+            }
+        }
         VirtualItemPositions = ToIgnoreCase(VirtualItemPositions);
         DesktopWallpapers = ToIgnoreCase(DesktopWallpapers);
         DesktopWeWallpapers = ToIgnoreCase(DesktopWeWallpapers);
