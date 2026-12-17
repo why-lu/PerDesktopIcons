@@ -169,6 +169,7 @@ public static class LocalizationService
         ["Tray.Settings"] = "设置…",
         ["Tray.ToggleIcons"] = "显示/隐藏桌面图标",
         ["Tray.SwitchDesktop"] = "切换桌面",
+        ["Tray.OpenFolders"] = "打开桌面文件夹",
         ["Tray.Exit"] = "退出",
 
         // MainWindow
@@ -424,6 +425,9 @@ public static class LocalizationService
         ["Settings.BackupSuccess"] = "已备份当前桌面 {0} 个文件{1}",
         ["Settings.BackupSuccessSkipped"] = "（跳过 {0} 个超过 50 MB 的文件）",
         ["Settings.BackupFailed"] = "备份失败，请查看日志",
+        ["Settings.AutoBackupDefault"] = "每次添加、删除或整理图标前自动保存最新恢复快照",
+        ["Settings.AutoBackupSummary"] = "最新操作快照：{0}，{1} 个文件（仅保留最新快照）",
+        ["Settings.OpenLatestAutoBackup"] = "打开最新操作快照",
         ["Settings.EnvExpander"] = "环境与存储路径详情",
         ["Settings.DisplayProfile"] = "当前屏幕档位",
         ["Settings.IconStorage"] = "图标分组存储",
@@ -474,6 +478,7 @@ public static class LocalizationService
         ["Tray.Settings"] = "Settings…",
         ["Tray.ToggleIcons"] = "Show / Hide Desktop Icons",
         ["Tray.SwitchDesktop"] = "Switch Desktop",
+        ["Tray.OpenFolders"] = "Open Desktop Folders",
         ["Tray.Exit"] = "Exit",
 
         // MainWindow
@@ -729,6 +734,9 @@ public static class LocalizationService
         ["Settings.BackupSuccess"] = "Backed up {0} desktop files{1}",
         ["Settings.BackupSuccessSkipped"] = " (skipped {0} files over 50 MB)",
         ["Settings.BackupFailed"] = "Backup failed; please check logs",
+        ["Settings.AutoBackupDefault"] = "A recovery snapshot is saved before each icon add, remove, or organize operation",
+        ["Settings.AutoBackupSummary"] = "Latest operation snapshot: {0}, {1} files (latest snapshot only)",
+        ["Settings.OpenLatestAutoBackup"] = "Open Latest Operation Snapshot",
         ["Settings.EnvExpander"] = "Environment & Storage Paths",
         ["Settings.DisplayProfile"] = "Display Profile",
         ["Settings.IconStorage"] = "Icon Group Storage",

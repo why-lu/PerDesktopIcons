@@ -33,11 +33,12 @@ Give every Windows virtual desktop **its own set of native desktop icons**—ico
 - **Native Windows 11 Minimalist UI & Bilingual Support (v2.6.0)**: Built with Mica and Acrylic materials, supporting instant **Follow System / Light / Dark** theme switching and instant **System / 简体中文 / English** language switching in **Settings & About → General & Appearance**, plus language selection during installation. Auto-start uses Task Scheduler without power restrictions and stays silently in the system tray at login.
 - **Empty Desktop Refresh Fix (v2.6.1)**: Explicitly notifies Explorer to refresh both User Desktop and Public Desktop directories after icon changes, addressing stale or blank views when switching to an empty desktop.
 - **Cross-Desktop Icon Selection (v2.6.2)**: The Desktop Management page links directly to the Icon Library, where icons stored under other virtual desktops can be selected and added to the current desktop without searching internal storage folders in the native file picker.
+- **Icon Change Recovery & Tray Folder Shortcuts (v2.7.0)**: Saves a recovery snapshot before adding, removing, undoing, or organizing icons. Explorer-side additions and deletions are detected by the existing watcher and periodic scan. The app keeps the latest recovery snapshot and one current baseline, and the tray menu can open folders for each virtual desktop.
 - **Automatic Cold Backup & Crash Recovery**: Automatically backs up your original desktop before first takeover (50 MB per-file limit) and supports manual snapshots in **Settings & About**. Config and undo stacks use atomic writes; Explorer restarts, unexpected exits, or locked files are handled with automatic protection and self-healing restoration.
 - **Non-Baseline Desktop Startup Handoff & Cross-Desktop Protection (v2.5.2)**: When starting on a non-baseline desktop after a reboot or desktop switch, baseline desktop icons are returned to their home first before switching into the current desktop—preventing the current desktop from absorbing baseline icons and emptying the original desktop. If the baseline desktop was deleted by the user, exiting automatically promotes a surviving desktop as the new baseline. Partial move failures no longer cause cross-desktop misplacement, and crash recovery properly restores shared same-name icons.
 - **Update Directory Isolation (v2.5.1)**: When the install directory overlaps with the default update directory, uses `PerDesktopIcons.Update` on the same drive instead. Backups automatically skip old update directories, desktop icon data, and wallpaper caches.
 - **Rate-Limit-Free Online Updates**: One-click upgrades via **Settings & About → Check for Updates** (or the title bar update badge), with built-in SHA-256 verification, automatic backup, rollback on failure, and zero console window flashes.
-- **Automated Verification**: Includes **263 unit tests** and GitHub Actions CI / Release pipelines.
+- **Automated Verification**: Includes **269 unit tests** and GitHub Actions CI / Release pipelines.
 
 ## Download (Recommended)
 
@@ -108,11 +109,13 @@ dotnet test tests/PerDesktopIcons.Tests/PerDesktopIcons.Tests.csproj
 
 Since **v2.3.0**, **before taking over desktop icons for the first time**, the app automatically creates an exact cold backup of your User Desktop (`%USERPROFILE%\Desktop\`) and Public Desktop (`C:\Users\Public\Desktop\`) in `<exe-drive>\PerDesktopIcons\Backups\Initial` (to avoid slowing down startup with huge media files, individual files larger than 50 MB are skipped and logged in `manifest.json`). You can also create a timestamped manual snapshot or open the backup folder anytime under **Settings & About → Diagnostics & Storage → Original Desktop Backup**.
 
+Since **v2.7.0**, icon add/remove and organization actions save a complete recovery snapshot before changing files. The snapshot includes managed desktop files and `config.json`. Explorer-side additions/deletions are detected through the file watcher and periodic scan, with a final check on app exit. Automatic snapshots are stored in `<exe-drive>\PerDesktopIcons\Backups\IconChanges`. The app retains the latest recovery snapshot plus one baseline needed to recover Explorer-side deletions, and the latest snapshot can be opened from Settings & About. These snapshots have no per-file size limit and may use substantial disk space. They cover files, not folder contents or Windows virtual desktop icons. If an automatic snapshot cannot be written, the corresponding in-app change is cancelled. Explorer changes are observed asynchronously, so an immediate shutdown or rapid add/delete sequence may occur before the watcher records it. Recovery is manual by copying files from the snapshot folder.
+
 When the app exits normally, it restores your initial desktop icons; accidental deletions can be undone with `Ctrl+Z` (restores an entire batch deletion at once). If the app is forcefully terminated, the next launch automatically restores icons to their proper places using the session log.
 
 **Data Directories**:
 - **Desktop icon group cache**: Stored by default in `%LOCALAPPDATA%\PerDesktopIcons\DesktopIcons` on the **same drive** as the user's Desktop (or `<desktop-drive>\PerDesktopIcons\DesktopIcons` if the Desktop folder was moved to another drive), ensuring desktop switches always use same-volume NTFS atomic renames (zero-copy). Upgrading from older versions automatically migrates files from `<exe-drive>\PerDesktopIcons\DesktopIcons`.
-- **Original backups / Undo backups / Update staging / Bing wallpaper cache**: Stored under `<exe-drive>\PerDesktopIcons` (`Backups`, `Undo`, `Update`, `Wallpapers\Bing`) so large files do not crowd your system drive.
+- **Original backups / icon-change snapshots / Undo backups / Update staging / Bing wallpaper cache**: Stored under `<exe-drive>\PerDesktopIcons` (`Backups`, `Backups\IconChanges`, `Undo`, `Update`, `Wallpapers\Bing`) so large files do not crowd your system drive.
 
 To update, open **Settings & About → Check for Updates** and click **Download & Install**. After exiting, the updater backs up the existing program files and overwrites them with the new version, rolling back automatically on failure. Logs are written to `<data-dir>\Update\update.log` by default (or `D:\PerDesktopIcons.Update\update.log` if installed in `D:\PerDesktopIcons`).
 
@@ -135,6 +138,7 @@ To update, open **Settings & About → Check for Updates** and click **Download 
 - Managing the Public Desktop requires administrator privileges, so MSIX packaging is not feasible (MSIX apps cannot elevate)
 - After clicking a desktop in the Settings window to switch, the UI refreshes twice (around 0.9 s and 5 s) while waiting for icon moves to finish, so the list may briefly lag behind the actual desktop
 - The self-contained package is relatively large (~121 MB), as every update bundles the full runtime
+- Automatic icon snapshots cover files only, can use substantial disk space for large desktop files, and require manual file recovery. Explorer-side changes are observed asynchronously, so forced termination or very rapid consecutive changes may prevent an intermediate state from being recorded.
 
 ## Third-Party Dependencies & License
 

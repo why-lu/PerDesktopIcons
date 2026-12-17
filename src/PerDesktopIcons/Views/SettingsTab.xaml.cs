@@ -100,6 +100,7 @@ public sealed partial class SettingsTab : UserControl
         BackupTitleText.Text = LocalizationService.T("Settings.Backup");
         BackupNowButton.Content = LocalizationService.T("Settings.BackupNow");
         OpenBackupFolderButton.Content = LocalizationService.T("Settings.OpenBackupFolder");
+        OpenLatestAutoBackupButton.Content = LocalizationService.T("Settings.OpenLatestAutoBackup");
         EnvExpanderTitle.Text = LocalizationService.T("Settings.EnvExpander");
         DisplayProfileLabel.Text = LocalizationService.T("Settings.DisplayProfile");
         IconStorageLabel.Text = LocalizationService.T("Settings.IconStorage");
@@ -157,6 +158,7 @@ public sealed partial class SettingsTab : UserControl
             _ = LoadAutostartStateAsync();
         }
         RefreshBackupSummary();
+        RefreshAutoBackupSummary();
     }
 
     private void SettingsCard_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -211,6 +213,14 @@ public sealed partial class SettingsTab : UserControl
                 : string.Empty;
             BackupStatusText.Text = LocalizationService.Format("Settings.BackupSummary", kindLabel, localTime, latest.CopiedCount, skippedSuffix, count);
         }
+    }
+
+    private void RefreshAutoBackupSummary()
+    {
+        var manifest = _host.Icons?.GetLatestChangeBackupManifest();
+        AutoBackupStatusText.Text = manifest is null
+            ? LocalizationService.T("Settings.AutoBackupDefault")
+            : LocalizationService.Format("Settings.AutoBackupSummary", manifest.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), manifest.Files.Count);
     }
 
     private async Task LoadAutostartStateAsync()
@@ -418,6 +428,12 @@ public sealed partial class SettingsTab : UserControl
             // 目录创建失败交由 OpenDirectory 提示
         }
         OpenDirectory(AppPaths.Backups);
+    }
+
+    private void OpenLatestAutoBackupButton_Click(object sender, RoutedEventArgs e)
+    {
+        var path = _host.Icons?.LatestChangeBackupDirectory;
+        if (!string.IsNullOrWhiteSpace(path)) OpenDirectory(path);
     }
 
     private void OpenDirectory(string path)

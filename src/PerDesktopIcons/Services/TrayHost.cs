@@ -34,6 +34,7 @@ public sealed class TrayHost : IDisposable
     public event Action? RequestSettings;
     public event Action? RequestToggleOverlay;
     public event Action? RequestExit;
+    public event Action<string>? RequestOpenDesktopFolder;
 
     public TrayHost(DesktopService desktops, IReadOnlyDictionary<string, int>? customHotkeys = null)
     {
@@ -277,17 +278,17 @@ public sealed class TrayHost : IDisposable
         }
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), LocalizationService.T("Tray.Settings"));
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), LocalizationService.T("Tray.ToggleIcons"));
+        var desktopIds = _desktops.GetDesktopIds();
 
         // “切换桌面”子菜单：列出当前所有虚拟桌面
         var desktopMenu = NativeMethods.CreatePopupMenu();
         if (desktopMenu != IntPtr.Zero)
         {
-            var ids = _desktops.GetDesktopIds();
             var currentId = _desktops.CurrentKey;
-            for (var i = 0; i < ids.Count; i++)
+            for (var i = 0; i < desktopIds.Count; i++)
             {
                 var flags = NativeMethods.MF_STRING |
-                    (string.Equals(ids[i].ToString("N"), currentId, StringComparison.OrdinalIgnoreCase)
+                    (string.Equals(desktopIds[i].ToString("N"), currentId, StringComparison.OrdinalIgnoreCase)
                         ? NativeMethods.MF_CHECKED
                         : 0);
                 NativeMethods.AppendMenuW(desktopMenu, flags,
@@ -295,6 +296,18 @@ public sealed class TrayHost : IDisposable
             }
             NativeMethods.AppendMenuW(menu, NativeMethods.MF_POPUP,
                 new UIntPtr((ulong)desktopMenu), LocalizationService.T("Tray.SwitchDesktop"));
+        }
+
+        var folderMenu = NativeMethods.CreatePopupMenu();
+        if (folderMenu != IntPtr.Zero)
+        {
+            for (var i = 0; i < desktopIds.Count; i++)
+            {
+                NativeMethods.AppendMenuW(folderMenu, NativeMethods.MF_STRING,
+                    new UIntPtr((uint)(10000 + i)), LocalizationService.Format("Common.DesktopIndex", i + 1));
+            }
+            NativeMethods.AppendMenuW(menu, NativeMethods.MF_POPUP,
+                new UIntPtr((ulong)folderMenu), LocalizationService.T("Tray.OpenFolders"));
         }
 
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_SEPARATOR, UIntPtr.Zero, null);
@@ -310,7 +323,12 @@ public sealed class TrayHost : IDisposable
 
         if (command != 0)
         {
-            if (command >= 100)
+            if (command >= 10000)
+            {
+                var index = (int)command - 10000;
+                if (index >= 0 && index < desktopIds.Count) RequestOpenDesktopFolder?.Invoke(desktopIds[index].ToString("N"));
+            }
+            else if (command >= 100)
             {
                 _desktops.SwitchTo((int)(command - 100));
             }

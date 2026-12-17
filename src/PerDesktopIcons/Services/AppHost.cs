@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using PerDesktopIcons.Models;
@@ -64,6 +65,20 @@ public sealed class AppHost
         Tray.RequestSettings += OpenSettings;
         Tray.RequestToggleOverlay += () => _ = SetIconsVisibleSafeAsync(!(Icons?.IsVisible ?? true));
         Tray.RequestExit += Exit;
+        Tray.RequestOpenDesktopFolder += OpenDesktopFolder;
+    }
+
+    private void OpenDesktopFolder(string key)
+    {
+        try
+        {
+            var paths = Icons?.GetDesktopFolderPaths(key) ?? Array.Empty<string>();
+            var path = paths.FirstOrDefault(Directory.Exists) ?? paths.FirstOrDefault();
+            if (path is null) return;
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex) { AppLogger.Warn($"打开桌面文件夹失败：{ex.Message}"); }
     }
 
     public void OpenSettings() => _ = OpenSettingsAsync();

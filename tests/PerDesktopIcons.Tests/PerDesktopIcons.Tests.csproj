@@ -24,6 +24,7 @@
     <Compile Include="../../src/PerDesktopIcons/Services/DesktopSwitchQueue.cs" Link="DesktopSwitchQueue.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/IconCopyGuard.cs" Link="IconCopyGuard.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/InitialBackupService.cs" Link="InitialBackupService.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/IconChangeBackupService.cs" Link="IconChangeBackupService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/LocalizationService.cs" Link="LocalizationService.cs" />
   </ItemGroup>
 </Project>

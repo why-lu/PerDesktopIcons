@@ -316,10 +316,13 @@
                                     <TextBlock x:Name="BackupStatusText"
                                                Text="首次运行会自动备份原始桌面（单文件限 50 MB），也可随时手动备份"
                                                Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="AutoBackupStatusText"
+                                               Style="{StaticResource CaptionMutedTextStyle}" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                                     <Button x:Name="BackupNowButton" Content="立即备份" Click="BackupNowButton_Click" />
                                     <Button x:Name="OpenBackupFolderButton" Content="打开备份目录" Click="OpenBackupFolderButton_Click" />
+                                    <Button x:Name="OpenLatestAutoBackupButton" Content="打开最新操作快照" Click="OpenLatestAutoBackupButton_Click" />
                                 </StackPanel>
                             </Grid>
                         </Grid>

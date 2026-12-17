@@ -1,3 +1,4 @@
+using System.Text.Json;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
 
@@ -19,6 +20,7 @@ public sealed class DesktopIconSyncService : IDisposable
     private readonly UndoStore _undo;
     private readonly WallpaperCoordinator _wallpapers;
     private readonly SessionJournal _journal;
+    private readonly IconChangeBackupService _changeBackup = new(AppPaths.IconChangeBackups);
     private readonly DesktopSwitchQueue _switchQueue = new();
     private readonly object _sync = new();
 
@@ -164,6 +166,9 @@ public sealed class DesktopIconSyncService : IDisposable
             }
         }
 
+        // 建立用于发现资源管理器直接增删的基线。备份服务只保留最新恢复快照和当前基线。
+        RefreshChangeBackup(externalChange: true);
+
         // 定时兜底：即使文件系统事件漏掉（Explorer 重启、批量粘贴等），5 秒内也会补登记。
         _scanTimer = new Timer(_ => TimerTick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         // 文件系统事件到来后延迟合并处理，等文件写入完成、Explorer 稳定。
@@ -176,6 +181,7 @@ public sealed class DesktopIconSyncService : IDisposable
         if (hasValidKey)
         {
             AdoptNewDesktopFiles();
+            RefreshChangeBackup();
             if (needsBaselineHandoff)
             {
                 // 刚把当前桌面图标搬回真实桌面，Explorer 尚在重排，异步还原坐标与壁纸，
@@ -433,11 +439,13 @@ public sealed class DesktopIconSyncService : IDisposable
         EnterCallback();
         try
         {
+            RefreshChangeBackup(externalChange: true);
             var changed = PruneDeletedIcons();
             changed |= AdoptNewDesktopFiles();
             if (changed)
             {
                 _config.Save();
+                RefreshChangeBackup();
                 IconsChanged?.Invoke();
             }
         }
@@ -1071,6 +1079,7 @@ public sealed class DesktopIconSyncService : IDisposable
             return;
         }
         var previousKey = _currentKey;
+        RefreshChangeBackup(externalChange: true);
         ReleaseBlockedFiles(ignoreSwitching: true);
         AdoptNewDesktopFiles(ignoreSwitching: true);
         _journal.Write(_currentKey, targetKey, SessionJournal.Phase.SwitchingOut);
@@ -1117,6 +1126,7 @@ public sealed class DesktopIconSyncService : IDisposable
             }
             _journal.Write(_currentKey, string.Empty, SessionJournal.Phase.Running);
             _config.Save();
+            RefreshChangeBackup();
             DesktopIconLayout.Refresh();
 
             // 只有在没有更新的切换目标打断时，才花时间做 Explorer 位置稳定重试和壁纸切换
@@ -1299,6 +1309,7 @@ public sealed class DesktopIconSyncService : IDisposable
             stored = Path.Combine(folder, fileName);
             try
             {
+                if (!BackupBeforeChange("AddIcon")) return false;
                 _movingFiles = true;
                 try
                 {
@@ -1328,6 +1339,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 (x, y) = IconLayoutMath.GridFor(slot);
                 PositionsFor(desktopKey)[fileName] = new IconPosition { X = x, Y = y };
                 _config.Save();
+                RefreshChangeBackup();
             }
             catch (Exception ex)
             {
@@ -1354,11 +1366,13 @@ public sealed class DesktopIconSyncService : IDisposable
         var removed = 0;
         lock (_sync)
         {
+            if (!CanEditDesktop(expectedKey) || !BackupBeforeChange("RemoveIcon")) return 0;
             foreach (var displayedName in displayedNames)
             {
                 if (!CanEditDesktop(expectedKey)) break;
                 if (RemoveOne(displayedName, batchId)) removed++;
             }
+            if (removed > 0) RefreshChangeBackup();
         }
         return removed;
     }
@@ -1446,6 +1460,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 {
                     return false;
                 }
+                if (!BackupBeforeChange("UndoRemove")) return false;
                 _movingFiles = true;
                 try
                 {
@@ -1499,6 +1514,7 @@ public sealed class DesktopIconSyncService : IDisposable
 
                 _undo.RemoveBatch(batch);
                 _config.Save();
+                RefreshChangeBackup();
                 shouldApplyPositions = batch.Any(e => string.Equals(e.DesktopKey, _currentKey, StringComparison.OrdinalIgnoreCase)) && IsVisible;
                 applyKey = _currentKey;
             }
@@ -1516,6 +1532,115 @@ public sealed class DesktopIconSyncService : IDisposable
             AppLogger.Info($"撤销删除失败：{ex.Message}");
             return false;
         }
+    }
+
+    // 两个页面共用同一个入口，捕获点击当时的桌面，逐项核对系统状态。
+    private bool BackupBeforeChange(string reason)
+    {
+        try
+        {
+            _changeBackup.BeforeChange(GetBackupFiles(), SerializeConfig(), reason, () =>
+                !_disposed && !_switchQueue.IsSwitching &&
+                IconSyncMath.IsValidDesktopKey(_currentKey) &&
+                string.Equals(_desktops.CurrentKey, _currentKey, StringComparison.OrdinalIgnoreCase));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"变更前自动备份失败，已取消操作：{ex.Message}");
+            return false;
+        }
+    }
+
+    private void RefreshChangeBackup(bool externalChange = false)
+    {
+        if (_disposed || !IconSyncMath.IsValidDesktopKey(_currentKey) || _movingFiles) return;
+        try
+        {
+            if (externalChange)
+                _changeBackup.ObserveChanges(GetBackupFiles(), SerializeConfig(), () => !_disposed);
+            else
+                _changeBackup.AfterChange(GetBackupFiles(), SerializeConfig(), () => !_disposed);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"刷新自动备份基线失败：{ex.Message}");
+        }
+    }
+
+    private string SerializeConfig() => JsonSerializer.Serialize(_config.Current, new JsonSerializerOptions { WriteIndented = true });
+
+    private IReadOnlyList<IconBackupFile> GetBackupFiles()
+    {
+        var result = new Dictionary<string, IconBackupFile>(StringComparer.OrdinalIgnoreCase);
+        void AddFolder(string key, DesktopSource source, string folder)
+        {
+            if (!Directory.Exists(folder)) return;
+            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) return;
+            foreach (var path in Directory.GetFiles(folder))
+            {
+                var name = Path.GetFileName(path);
+                if (!string.IsNullOrEmpty(name) && !IconSyncMath.IsIgnoredDesktopFile(name) && IconSyncMath.IsSafeIconFileName(name))
+                {
+                    var item = new IconBackupFile(key, source == DesktopSource.Public, name, path);
+                    result[item.RelativePath] = item;
+                }
+            }
+        }
+
+        if (Directory.Exists(_mover.StoreRoot))
+        {
+            foreach (var keyFolder in Directory.GetDirectories(_mover.StoreRoot))
+            {
+                var key = Path.GetFileName(keyFolder);
+                if (!IconSyncMath.IsValidDesktopKey(key) || (File.GetAttributes(keyFolder) & FileAttributes.ReparsePoint) != 0) continue;
+                AddFolder(key, DesktopSource.User, Path.Combine(keyFolder, "User"));
+                AddFolder(key, DesktopSource.Public, Path.Combine(keyFolder, "Public"));
+            }
+        }
+        AddFolder(_currentKey, DesktopSource.User, UserDesktop);
+        AddFolder(_currentKey, DesktopSource.Public, PublicDesktop);
+        return result.Values.ToArray();
+    }
+
+    public string? LatestChangeBackupDirectory
+    {
+        get
+        {
+            try { return _changeBackup.LatestSnapshotDirectory; }
+            catch (Exception ex)
+            {
+                AppLogger.Warn($"读取自动备份状态失败：{ex.Message}");
+                return null;
+            }
+        }
+    }
+
+    public IconChangeBackupManifest? GetLatestChangeBackupManifest()
+    {
+        try { return _changeBackup.GetLatestManifest(); }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"读取自动备份摘要失败：{ex.Message}");
+            return null;
+        }
+    }
+
+    public IReadOnlyList<string> GetDesktopFolderPaths(string key)
+    {
+        if (!IconSyncMath.IsValidDesktopKey(key) || !_desktops.GetDesktopIds().Any(id =>
+                string.Equals(id.ToString("N"), key, StringComparison.OrdinalIgnoreCase)))
+            return Array.Empty<string>();
+        var paths = new List<string>();
+        if (string.Equals(key, _currentKey, StringComparison.OrdinalIgnoreCase) && IsVisible)
+        {
+            if (Directory.Exists(UserDesktop)) paths.Add(UserDesktop);
+            if (Directory.Exists(PublicDesktop)) paths.Add(PublicDesktop);
+        }
+        var store = Path.Combine(_mover.StoreRoot, key);
+        if (Directory.Exists(store)) paths.Add(store);
+        else paths.Add(_mover.FolderFor(key, DesktopSource.User));
+        return paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     // 两个页面共用同一个入口，捕获点击当时的桌面，逐项核对系统状态。
@@ -1576,6 +1701,9 @@ public sealed class DesktopIconSyncService : IDisposable
                 var copies = IconCopyGuard.ExistingCopies(candidates);
                 if (copies.Length == 0) return IconDesktopResult.Failed;
 
+                if (!BackupBeforeChange(keepOnly ? "OrganizeIconKeepOnly" : "OrganizeIcon"))
+                    return IconDesktopResult.Failed;
+
                 _movingFiles = true;
                 try
                 {
@@ -1620,6 +1748,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
 
                 _config.Save();
+                RefreshChangeBackup();
                 if (IsVisible && (current || keepOnly)) DesktopIconLayout.Refresh();
                 return IconDesktopResult.Completed;
             }
@@ -1807,6 +1936,17 @@ public sealed class DesktopIconSyncService : IDisposable
             _wallpapers.RestoreOriginal();
             _config.Save();
             return;
+        }
+
+        // 退出前最后对账一次，避免用户刚在资源管理器删除图标、变更防抖尚未触发时关闭应用而漏掉恢复快照。
+        try
+        {
+            if (IconSyncMath.IsValidDesktopKey(_currentKey) && !_movingFiles)
+                _changeBackup.ObserveChanges(GetBackupFiles(), SerializeConfig(), () => true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"退出前刷新自动备份失败：{ex.Message}");
         }
 
         var liveDesktopKeys = _desktops.GetDesktopIds().Select(id => id.ToString("N")).ToList();

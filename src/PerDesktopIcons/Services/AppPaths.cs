@@ -33,6 +33,9 @@ public static class AppPaths
     /// <summary>首次运行自动冷备份与手动桌面快照目录。</summary>
     public static string Backups => Path.Combine(_root, "Backups");
 
+    /// <summary>每次图标变更使用的有限滚动恢复快照。</summary>
+    public static string IconChangeBackups => Path.Combine(Backups, "IconChanges");
+
     /// <summary>更新包下载与暂存。</summary>
     public static string Update => ResolveUpdateRoot(AppContext.BaseDirectory, _root);
 
