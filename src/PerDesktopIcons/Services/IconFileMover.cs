@@ -53,6 +53,50 @@ public sealed class IconFileMover
         return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 校验分组存储路径（StoreRoot / 桌面 key 目录 / User|Public 子目录）中没有目录链接/联接点：
+    /// 本程序以管理员权限运行，若存储目录被替换成指向系统目录的 junction，搬移/覆盖文件会波及目录外文件。
+    /// </summary>
+    public bool IsStoreFolderSafe(string key, DesktopSource source)
+    {
+        if (!IconSyncMath.IsValidDesktopKey(key)) return false;
+        try
+        {
+            var dirs = new[]
+            {
+                StoreRoot,
+                Path.Combine(StoreRoot, key.Trim()),
+                FolderFor(key, source),
+            };
+            foreach (var dir in dirs)
+            {
+                if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                {
+                    AppLogger.Warn($"拒绝通过目录链接访问图标存储目录：{dir}");
+                    return false;
+                }
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn($"校验图标存储目录失败（{key}）：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>删除文件（清除只读属性）：用于删除从只读源复制出的桌面/分组图标副本。</summary>
+    public static void DeleteFileForce(string path)
+    {
+        if (!File.Exists(path)) return;
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+        }
+        File.Delete(path);
+    }
+
     private bool TryGetIconPath(string key, string name, DesktopSource source, bool stored, out string path)
     {
         path = string.Empty;
@@ -88,20 +132,51 @@ public sealed class IconFileMover
     {
         foreach (var (name, source) in icons)
         {
-            if (!TryGetIconPath(key, name, source, false, out var src) || !TryGetIconPath(key, name, source, true, out var dst)) continue;
-            try
+            if (!TryMoveOut(key, name, source))
             {
-                if (File.Exists(src))
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                    File.Move(src, dst);
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Info($"移出桌面图标 {name} 失败：{ex.Message}");
                 onLocked(name);
             }
+        }
+    }
+
+    /// <summary>
+    /// 把单个图标从真实桌面移入分组目录，成功（含桌面文件已不存在）返回 true。
+    /// 分组目录里可能残留同名的旧副本（崩溃恢复、历史退出同步、撤销恢复等场景），
+    /// 直接 File.Move 会因目标已存在而永久失败，使该图标每次切出都被登记为“被占用”并滞留在桌面；
+    /// 此时桌面副本是当前桌面正在使用的真身，应清除只读属性后覆盖旧副本完成归位。
+    /// </summary>
+    public bool TryMoveOut(string key, string name, DesktopSource source)
+    {
+        if (!TryGetIconPath(key, name, source, false, out var src) || !TryGetIconPath(key, name, source, true, out var dst))
+        {
+            return false;
+        }
+        if (!IsStoreFolderSafe(key, source))
+        {
+            return false;
+        }
+        try
+        {
+            if (!File.Exists(src))
+            {
+                return true;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+            if (File.Exists(dst))
+            {
+                var attributes = File.GetAttributes(dst);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(dst, attributes & ~FileAttributes.ReadOnly);
+                }
+            }
+            File.Move(src, dst, overwrite: true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"移出桌面图标 {name} 失败：{ex.Message}");
+            return false;
         }
     }
 
@@ -111,6 +186,11 @@ public sealed class IconFileMover
         var success = true;
         foreach (var (name, source) in icons)
         {
+            if (!IconSyncMath.IsValidDesktopKey(key) || !IsStoreFolderSafe(key, source))
+            {
+                success = false;
+                continue;
+            }
             if (!TryGetIconPath(key, name, source, true, out var src) || !TryGetIconPath(key, name, source, false, out var dst)) { success = false; continue; }
             var realDesktop = RealDesktopFor(source);
             try
@@ -139,6 +219,10 @@ public sealed class IconFileMover
 
     private void RestoreSource(string key, DesktopSource source, IEnumerable<string> names)
     {
+        if (!IconSyncMath.IsValidDesktopKey(key) || !IsStoreFolderSafe(key, source))
+        {
+            return;
+        }
         var folder = FolderFor(key, source);
         var realDesktop = RealDesktopFor(source);
         if (!Directory.Exists(folder))
@@ -177,12 +261,16 @@ public sealed class IconFileMover
         {
             try
             {
-                var legacy = Path.Combine(StoreRoot, Sanitize(key));
-                var userFolder = FolderFor(key, DesktopSource.User);
-                if (!Directory.Exists(legacy))
+                if (!IconSyncMath.IsValidDesktopKey(key) || !IsStoreFolderSafe(key, DesktopSource.User))
                 {
                     continue;
                 }
+                var legacy = Path.Combine(StoreRoot, Sanitize(key));
+                if (!Directory.Exists(legacy) || (File.GetAttributes(legacy) & FileAttributes.ReparsePoint) != 0)
+                {
+                    continue;
+                }
+                var userFolder = FolderFor(key, DesktopSource.User);
                 Directory.CreateDirectory(userFolder);
                 foreach (var file in Directory.GetFiles(legacy))
                 {
@@ -210,21 +298,28 @@ public sealed class IconFileMover
             return;
         }
 
+        if (Directory.Exists(legacyExeDriveStoreRoot) &&
+            (File.GetAttributes(legacyExeDriveStoreRoot) & FileAttributes.ReparsePoint) != 0)
+        {
+            AppLogger.Warn($"跳过通过目录链接指向的旧版图标目录：{legacyExeDriveStoreRoot}");
+            return;
+        }
+
         var migrated = 0;
         try
         {
             foreach (var keyDir in Directory.GetDirectories(legacyExeDriveStoreRoot))
             {
                 var keyName = Path.GetFileName(keyDir);
-                if (string.IsNullOrEmpty(keyName))
-                {
-                    continue;
-                }
+                if (string.IsNullOrEmpty(keyName) || !IconSyncMath.IsValidDesktopKey(keyName)) continue;
+                if ((File.GetAttributes(keyDir) & FileAttributes.ReparsePoint) != 0) continue;
                 // 迁移 User / Public 子目录
                 foreach (var sub in new[] { "User", "Public" })
                 {
                     var oldSub = Path.Combine(keyDir, sub);
-                    if (!Directory.Exists(oldSub)) continue;
+                    if (!Directory.Exists(oldSub) || (File.GetAttributes(oldSub) & FileAttributes.ReparsePoint) != 0) continue;
+                    var sourceKind = sub == "User" ? DesktopSource.User : DesktopSource.Public;
+                    if (!IsStoreFolderSafe(keyName, sourceKind)) continue;
                     var newSub = Path.Combine(StoreRoot, keyName, sub);
                     Directory.CreateDirectory(newSub);
                     foreach (var file in Directory.GetFiles(oldSub))
@@ -238,6 +333,7 @@ public sealed class IconFileMover
                     }
                 }
                 // 兼容极早期直接在 keyDir 根目录的文件
+                if (!IsStoreFolderSafe(keyName, DesktopSource.User)) continue;
                 var targetUser = Path.Combine(StoreRoot, keyName, "User");
                 foreach (var file in Directory.GetFiles(keyDir))
                 {
@@ -263,14 +359,23 @@ public sealed class IconFileMover
 
     public string ResolveSourcePath(string name, DesktopSource source, string preferredKey, IEnumerable<string> allKeys)
     {
+        if (!IconSyncMath.IsSafeIconFileName(name))
+        {
+            return string.Empty;
+        }
         var onDesktop = Path.Combine(RealDesktopFor(source), name);
         if (File.Exists(onDesktop))
         {
             return onDesktop;
         }
-        var keys = new[] { preferredKey }.Concat(allKeys).Distinct(StringComparer.OrdinalIgnoreCase);
+        // 过滤非法 key（历史上曾被写入 "unknown" 等哨兵值）：FolderFor 会对非法 key 抛异常，
+        // 不能让一条受污染的配置把整个图标列表查询打断。
+        var keys = new[] { preferredKey }.Concat(allKeys)
+            .Where(IconSyncMath.IsValidDesktopKey)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
         foreach (var key in keys)
         {
+            if (!IsStoreFolderSafe(key, source)) continue;
             var stored = Path.Combine(FolderFor(key, source), name);
             if (File.Exists(stored))
             {

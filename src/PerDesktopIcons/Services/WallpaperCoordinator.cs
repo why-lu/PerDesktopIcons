@@ -3,9 +3,9 @@ using PerDesktopIcons.Models;
 namespace PerDesktopIcons.Services;
 
 /// <summary>
-/// 每桌面壁纸协调器：统一调度系统静态壁纸、Wallpaper Engine 与 Lively Wallpaper，
-/// 三源串行协同、双向自动退让（WE closeWallpaper / Lively closewp），
-/// 避免 WE、Lively 与系统/Bing 静态壁纸之间互相抢层或遮挡，并在切回默认桌面或退出时无损恢复。
+/// 每桌面壁纸协调器：统一调度系统静态壁纸、Wallpaper Engine、Lively Wallpaper 与 frame-rust，
+/// 多源串行协同、自动互相退让（WE closeWallpaper / Lively closewp / frame-rust 结束 worker），
+/// 避免动态引擎与系统/Bing 静态壁纸之间互相抢层或遮挡，并在切回默认桌面或退出时无损恢复。
 /// </summary>
 public sealed class WallpaperCoordinator
 {
@@ -14,12 +14,16 @@ public sealed class WallpaperCoordinator
     private readonly SemaphoreSlim _dynamicGate = new(1, 1);
     private string? _originalWeWallpaper;
     private string? _originalLivelyWallpaper;
+    private string? _originalFrameRustWallpaper;
     private bool _weSnapshotAttempted;
     private bool _livelySnapshotAttempted;
+    private bool _frameRustSnapshotAttempted;
     private bool _weSuppressedByUs;
     private bool _weControlledByUs;
     private bool _livelySuppressedByUs;
     private bool _livelyControlledByUs;
+    private bool _frameRustSuppressedByUs;
+    private bool _frameRustControlledByUs;
     private long _dynamicOpVersion;
 
     public WallpaperCoordinator(ConfigService config)
@@ -51,25 +55,25 @@ public sealed class WallpaperCoordinator
 
         var enableWe = _config.Current.EnableWallpaperEngineSync;
         var enableLively = _config.Current.EnableLivelySync;
+        var enableFrameRust = _config.Current.EnableFrameRustSync;
         var enableStatic = _config.Current.EnableDesktopWallpaper;
 
-        var wePath = _config.Current.DesktopWeWallpapers.TryGetValue(key, out var wpWe) &&
-                     !string.IsNullOrEmpty(wpWe) && File.Exists(wpWe)
-            ? wpWe
-            : null;
+        _config.Current.DesktopWeWallpapers.TryGetValue(key, out var wpWe);
+        var wePath = ResolveExistingPath(wpWe, allowDirectory: false);
 
-        var livelyPath = _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var wpLively) &&
-                         !string.IsNullOrEmpty(wpLively) && (Directory.Exists(wpLively) || File.Exists(wpLively))
-            ? wpLively
-            : null;
+        _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var wpLively);
+        var livelyPath = ResolveExistingPath(wpLively, allowDirectory: true);
 
-        var staticPath = _config.Current.DesktopWallpapers.TryGetValue(key, out var wpStatic) &&
-                         WallpaperService.IsValidImage(wpStatic)
-            ? wpStatic
-            : null;
+        _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var wpFrameRust);
+        var frameRustPath = ResolveExistingPath(wpFrameRust, allowDirectory: true);
 
-        // 静态壁纸同步立即生效（若该桌面不是 WE/Lively 桌面）
-        var isDynamicDesktop = (enableWe && wePath is not null) || (enableLively && livelyPath is not null);
+        _config.Current.DesktopWallpapers.TryGetValue(key, out var wpStatic);
+        var staticPath = ResolveExistingImage(wpStatic);
+
+        // 静态壁纸同步立即生效（若该桌面不是动态壁纸桌面）
+        var isDynamicDesktop = (enableWe && wePath is not null) ||
+                               (enableLively && livelyPath is not null) ||
+                               (enableFrameRust && frameRustPath is not null);
         string? immediateStatic = null;
         if (!isDynamicDesktop && enableStatic)
         {
@@ -95,6 +99,7 @@ public sealed class WallpaperCoordinator
 
                 var isWeRunning = WallpaperEngineService.IsRunning();
                 var isLivelyRunning = LivelyWallpaperService.IsRunning();
+                var isFrameRustRunning = FrameRustWallpaperService.IsRunning();
                 if (!isWeRunning)
                 {
                     _weSuppressedByUs = false;
@@ -102,6 +107,10 @@ public sealed class WallpaperCoordinator
                 if (!isLivelyRunning)
                 {
                     _livelySuppressedByUs = false;
+                }
+                if (!isFrameRustRunning)
+                {
+                    _frameRustSuppressedByUs = false;
                 }
 
                 var plan = WallpaperSourceMath.ResolveSwitchPlan(
@@ -120,10 +129,17 @@ public sealed class WallpaperCoordinator
                     isLivelyRunning: isLivelyRunning,
                     livelySuppressedByUs: _livelySuppressedByUs,
                     livelyControlledByUs: _livelyControlledByUs,
-                    forceCloseDynamic: forceCloseDynamic);
+                    forceCloseDynamic: forceCloseDynamic,
+                    enableFrameRust: enableFrameRust,
+                    frameRustPath: frameRustPath,
+                    originalFrameRustWallpaper: _originalFrameRustWallpaper,
+                    isFrameRustRunning: isFrameRustRunning,
+                    frameRustSuppressedByUs: _frameRustSuppressedByUs,
+                    frameRustControlledByUs: _frameRustControlledByUs);
 
                 if (plan.WeAction == WallpaperSourceMath.DynamicWallpaperAction.None &&
-                    plan.LivelyAction == WallpaperSourceMath.DynamicWallpaperAction.None)
+                    plan.LivelyAction == WallpaperSourceMath.DynamicWallpaperAction.None &&
+                    plan.FrameRustAction == WallpaperSourceMath.DynamicWallpaperAction.None)
                 {
                     return;
                 }
@@ -132,14 +148,12 @@ public sealed class WallpaperCoordinator
                 var closedAny = false;
                 if (plan.WeAction == WallpaperSourceMath.DynamicWallpaperAction.Close)
                 {
-                    CaptureOriginalWeOnce();
+                    CaptureOriginalWeOnce(isWeRunning);
                     if (await WallpaperEngineService.CloseWallpaperAsync().ConfigureAwait(false))
                     {
                         _weSuppressedByUs = true;
-                        if (wePath is null)
-                        {
-                            _weControlledByUs = false;
-                        }
+                        // 能走到 Close 说明目标桌面并不使用 WE（使用时会返回 Open），清除“本程序控制中”标记
+                        _weControlledByUs = false;
                         closedAny = true;
                     }
                 }
@@ -151,14 +165,27 @@ public sealed class WallpaperCoordinator
 
                 if (plan.LivelyAction == WallpaperSourceMath.DynamicWallpaperAction.Close)
                 {
-                    CaptureOriginalLivelyOnce();
+                    CaptureOriginalLivelyOnce(isLivelyRunning);
                     if (await LivelyWallpaperService.CloseWallpaperAsync().ConfigureAwait(false))
                     {
                         _livelySuppressedByUs = true;
-                        if (livelyPath is null)
-                        {
-                            _livelyControlledByUs = false;
-                        }
+                        _livelyControlledByUs = false;
+                        closedAny = true;
+                    }
+                }
+
+                if (version != Volatile.Read(ref _dynamicOpVersion))
+                {
+                    return;
+                }
+
+                if (plan.FrameRustAction == WallpaperSourceMath.DynamicWallpaperAction.Close)
+                {
+                    CaptureOriginalFrameRustOnce(isFrameRustRunning);
+                    if (await FrameRustWallpaperService.CloseWallpaperAsync().ConfigureAwait(false))
+                    {
+                        _frameRustSuppressedByUs = true;
+                        _frameRustControlledByUs = false;
                         closedAny = true;
                     }
                 }
@@ -174,7 +201,7 @@ public sealed class WallpaperCoordinator
                 {
                     if (!plan.IsRestoringOriginalWe)
                     {
-                        CaptureOriginalWeOnce();
+                        CaptureOriginalWeOnce(WallpaperEngineService.IsRunning());
                     }
                     if (await WallpaperEngineService.ApplyWallpaperAsync(plan.WeWallpaperPath).ConfigureAwait(false))
                     {
@@ -187,12 +214,25 @@ public sealed class WallpaperCoordinator
                 {
                     if (!plan.IsRestoringOriginalLively)
                     {
-                        CaptureOriginalLivelyOnce();
+                        CaptureOriginalLivelyOnce(LivelyWallpaperService.IsRunning());
                     }
                     if (await LivelyWallpaperService.ApplyWallpaperAsync(plan.LivelyWallpaperPath).ConfigureAwait(false))
                     {
                         _livelySuppressedByUs = false;
                         _livelyControlledByUs = !plan.IsRestoringOriginalLively;
+                    }
+                }
+                else if (plan.FrameRustAction == WallpaperSourceMath.DynamicWallpaperAction.Open &&
+                         !string.IsNullOrEmpty(plan.FrameRustWallpaperPath))
+                {
+                    if (!plan.IsRestoringOriginalFrameRust)
+                    {
+                        CaptureOriginalFrameRustOnce(FrameRustWallpaperService.IsRunning());
+                    }
+                    if (await FrameRustWallpaperService.ApplyWallpaperAsync(plan.FrameRustWallpaperPath).ConfigureAwait(false))
+                    {
+                        _frameRustSuppressedByUs = false;
+                        _frameRustControlledByUs = !plan.IsRestoringOriginalFrameRust;
                     }
                 }
                 else if (closedAny &&
@@ -217,10 +257,13 @@ public sealed class WallpaperCoordinator
         });
     }
 
-    private void CaptureOriginalWeOnce()
+    private void CaptureOriginalWeOnce(bool runningNow)
     {
         if (_weSnapshotAttempted) return;
         _weSnapshotAttempted = true;
+        // 只有接管前 WE 进程确实在运行，读到的壁纸才是用户原本正在使用的壁纸；
+        // 否则配置里只是历史遗留路径，不能因为本程序稍后拉起 WE，就在切回默认桌面或退出时把它恢复出来。
+        if (!runningNow) return;
         var detected = WallpaperEngineService.GetCurrentWallpaperFromCli()
                        ?? WallpaperEngineService.GetCurrentWallpaper();
         if (!string.IsNullOrEmpty(detected) && File.Exists(detected))
@@ -229,14 +272,65 @@ public sealed class WallpaperCoordinator
         }
     }
 
-    private void CaptureOriginalLivelyOnce()
+    private void CaptureOriginalLivelyOnce(bool runningNow)
     {
         if (_livelySnapshotAttempted) return;
         _livelySnapshotAttempted = true;
+        // 同上：Lively 未运行时 WallpaperLayout.json 里是上次使用过的历史壁纸，不能当成“原壁纸”恢复。
+        if (!runningNow) return;
         var detected = LivelyWallpaperService.GetCurrentWallpaper();
         if (!string.IsNullOrEmpty(detected))
         {
             _originalLivelyWallpaper = detected;
+        }
+    }
+
+    private void CaptureOriginalFrameRustOnce(bool runningNow)
+    {
+        if (_frameRustSnapshotAttempted) return;
+        _frameRustSnapshotAttempted = true;
+        // 只有启动前 frame-rust 确实在运行（存在活跃 worker）时，settings.json 里保存的壁纸才是用户原壁纸；
+        // 否则那只是历史遗留路径，不能因为本程序退出/切回默认桌面就擅自把 worker 重新拉起来。
+        if (!runningNow)
+        {
+            return;
+        }
+        var detected = FrameRustWallpaperService.GetCurrentWallpaper();
+        if (!string.IsNullOrEmpty(detected))
+        {
+            _originalFrameRustWallpaper = detected;
+        }
+    }
+
+    private static string? ResolveExistingPath(string? path, bool allowDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var full = Path.GetFullPath(path.Trim());
+            if (allowDirectory ? (Directory.Exists(full) || File.Exists(full)) : File.Exists(full))
+            {
+                return full;
+            }
+        }
+        catch
+        {
+            // 非法路径按未配置处理
+        }
+        return null;
+    }
+
+    private static string? ResolveExistingImage(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            var full = Path.GetFullPath(path.Trim());
+            return WallpaperService.IsValidImage(full) ? full : null;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -254,11 +348,13 @@ public sealed class WallpaperCoordinator
             return true;
         }
 
-        if (!WallpaperService.IsValidImage(path)) return false;
-        _config.Current.DesktopWallpapers[key] = path;
-        // 同一桌面单源互斥：选择静态/Bing 壁纸时清除该桌面旧的动态壁纸绑定，避免被 WE/Lively 顶掉
+        var fullPath = ResolveExistingImage(path);
+        if (fullPath is null) return false;
+        _config.Current.DesktopWallpapers[key] = fullPath;
+        // 同一桌面单源互斥：选择静态/Bing 壁纸时清除该桌面旧的动态壁纸绑定，避免被动态引擎顶掉
         _config.Current.DesktopWeWallpapers.Remove(key);
         _config.Current.DesktopLivelyWallpapers.Remove(key);
+        _config.Current.DesktopFrameRustWallpapers.Remove(key);
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -284,10 +380,12 @@ public sealed class WallpaperCoordinator
             return true;
         }
 
-        if (!File.Exists(path)) return false;
-        _config.Current.DesktopWeWallpapers[key] = path;
+        var fullPath = ResolveExistingPath(path, allowDirectory: false);
+        if (fullPath is null) return false;
+        _config.Current.DesktopWeWallpapers[key] = fullPath;
         _config.Current.DesktopWallpapers.Remove(key);
         _config.Current.DesktopLivelyWallpapers.Remove(key);
+        _config.Current.DesktopFrameRustWallpapers.Remove(key);
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -313,10 +411,12 @@ public sealed class WallpaperCoordinator
             return true;
         }
 
-        if (!Directory.Exists(path) && !File.Exists(path)) return false;
-        _config.Current.DesktopLivelyWallpapers[key] = path;
+        var fullPath = ResolveExistingPath(path, allowDirectory: true);
+        if (fullPath is null) return false;
+        _config.Current.DesktopLivelyWallpapers[key] = fullPath;
         _config.Current.DesktopWallpapers.Remove(key);
         _config.Current.DesktopWeWallpapers.Remove(key);
+        _config.Current.DesktopFrameRustWallpapers.Remove(key);
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -327,6 +427,37 @@ public sealed class WallpaperCoordinator
 
     public string? GetLivelyWallpaper(string key) =>
         _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var p) ? p : null;
+
+    public bool SetFrameRustWallpaper(string key, string? path, string currentKey)
+    {
+        if (!IconSyncMath.IsValidDesktopKey(key)) return false;
+        if (path is null)
+        {
+            _config.Current.DesktopFrameRustWallpapers.Remove(key);
+            _config.Save();
+            if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
+            {
+                ApplyForDesktop(key);
+            }
+            return true;
+        }
+
+        var fullPath = ResolveExistingPath(path, allowDirectory: true);
+        if (fullPath is null) return false;
+        _config.Current.DesktopFrameRustWallpapers[key] = fullPath;
+        _config.Current.DesktopWallpapers.Remove(key);
+        _config.Current.DesktopWeWallpapers.Remove(key);
+        _config.Current.DesktopLivelyWallpapers.Remove(key);
+        _config.Save();
+        if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyForDesktop(key, forceCloseDynamic: true);
+        }
+        return true;
+    }
+
+    public string? GetFrameRustWallpaper(string key) =>
+        _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var p) ? p : null;
 
     public void RestoreOriginal()
     {
@@ -343,6 +474,9 @@ public sealed class WallpaperCoordinator
         {
             var weTouched = _weSuppressedByUs || _weControlledByUs;
             var livelyTouched = _livelySuppressedByUs || _livelyControlledByUs;
+            var frameRustTouched = _frameRustSuppressedByUs || _frameRustControlledByUs;
+            var restoredDynamic = false;
+            var restoredFrameRust = false;
 
             // 退出时只恢复一个动态壁纸引擎（优先 WE），避免 WE 与 Lively 同时恢复再次抢层
             if (weTouched &&
@@ -356,17 +490,25 @@ public sealed class WallpaperCoordinator
                     {
                         LivelyWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
                     }
-                    WallpaperEngineService.ApplyWallpaperAsync(_originalWeWallpaper)
-                        .Wait(TimeSpan.FromSeconds(3));
-                    _weSuppressedByUs = false;
-                    _weControlledByUs = false;
-                    AppLogger.Info("退出：已恢复原 Wallpaper Engine 壁纸");
-                    if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
+                    if (frameRustTouched && !_frameRustSuppressedByUs && FrameRustWallpaperService.IsRunning())
                     {
-                        WallpaperService.Set(_originalWallpaper);
-                        AppLogger.Info("退出：已恢复原壁纸");
+                        FrameRustWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
                     }
-                    return;
+                    var applyTask = WallpaperEngineService.ApplyWallpaperAsync(_originalWeWallpaper);
+                    if (applyTask.Wait(TimeSpan.FromSeconds(3)) && applyTask.Result)
+                    {
+                        _weSuppressedByUs = false;
+                        _weControlledByUs = false;
+                        AppLogger.Info("退出：已恢复原 Wallpaper Engine 壁纸");
+                        if (_config.Current.EnableDesktopWallpaper && !string.IsNullOrEmpty(_originalWallpaper))
+                        {
+                            WallpaperService.Set(_originalWallpaper);
+                            AppLogger.Info("退出：已恢复原壁纸");
+                        }
+                        return;
+                    }
+                    // 命令失败时不能当作已恢复并直接返回：继续尝试恢复其它被改动的壁纸引擎与静态原壁纸。
+                    AppLogger.Warn("退出：恢复原 Wallpaper Engine 壁纸未成功");
                 }
                 catch (Exception ex)
                 {
@@ -385,15 +527,118 @@ public sealed class WallpaperCoordinator
                     {
                         WallpaperEngineService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
                     }
-                    LivelyWallpaperService.ApplyWallpaperAsync(_originalLivelyWallpaper)
-                        .Wait(TimeSpan.FromSeconds(3));
-                    _livelySuppressedByUs = false;
-                    _livelyControlledByUs = false;
-                    AppLogger.Info("退出：已恢复原 Lively 壁纸");
+                    if (frameRustTouched && !_frameRustSuppressedByUs && FrameRustWallpaperService.IsRunning())
+                    {
+                        FrameRustWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    var applyTask = LivelyWallpaperService.ApplyWallpaperAsync(_originalLivelyWallpaper);
+                    if (applyTask.Wait(TimeSpan.FromSeconds(3)) && applyTask.Result)
+                    {
+                        _livelySuppressedByUs = false;
+                        _livelyControlledByUs = false;
+                        restoredDynamic = true;
+                        AppLogger.Info("退出：已恢复原 Lively 壁纸");
+                    }
+                    else
+                    {
+                        AppLogger.Warn("退出：恢复原 Lively 壁纸未成功");
+                    }
                 }
                 catch (Exception ex)
                 {
                     AppLogger.Info($"退出恢复 Lively 壁纸失败：{ex.Message}");
+                }
+            }
+
+            if (!restoredDynamic &&
+                frameRustTouched &&
+                !string.IsNullOrEmpty(_originalFrameRustWallpaper) &&
+                (File.Exists(_originalFrameRustWallpaper) || Directory.Exists(_originalFrameRustWallpaper)))
+            {
+                try
+                {
+                    if (weTouched && !_weSuppressedByUs && WallpaperEngineService.IsRunning())
+                    {
+                        WallpaperEngineService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    if (livelyTouched && !_livelySuppressedByUs && LivelyWallpaperService.IsRunning())
+                    {
+                        LivelyWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    var applyTask = FrameRustWallpaperService.ApplyWallpaperAsync(_originalFrameRustWallpaper);
+                    if (applyTask.Wait(TimeSpan.FromSeconds(4)) && applyTask.Result)
+                    {
+                        restoredFrameRust = true;
+                        _frameRustSuppressedByUs = false;
+                        _frameRustControlledByUs = false;
+                        AppLogger.Info("退出：已恢复原 frame-rust 壁纸");
+                    }
+                    else
+                    {
+                        AppLogger.Warn("退出：恢复原 frame-rust 壁纸未成功");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Info($"退出恢复 frame-rust 壁纸失败：{ex.Message}");
+                }
+            }
+
+            // 启动前没有可恢复的 frame-rust 壁纸（或恢复失败）：结束本程序拉起的 worker，
+            // 避免应用退出后留下脱管的 frame-tools 进程继续显示本程序设置的动态壁纸。
+            if (frameRustTouched && !restoredFrameRust)
+            {
+                try
+                {
+                    if (FrameRustWallpaperService.IsRunning())
+                    {
+                        FrameRustWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    _frameRustSuppressedByUs = false;
+                    _frameRustControlledByUs = false;
+                    AppLogger.Info("退出：已结束 frame-rust worker（没有需要恢复的原 frame-rust 壁纸）");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Info($"退出关闭 frame-rust worker 失败：{ex.Message}");
+                }
+            }
+
+            // 本程序改动过的 WE / Lively 若没有可恢复的原壁纸（或恢复失败），主动撤下其壁纸，
+            // 避免退出后继续显示本程序设置的动态壁纸。若已恢复 Lively 或 frame-rust，对应分支里已经关闭过其它引擎。
+            if (weTouched && !restoredDynamic && !restoredFrameRust)
+            {
+                try
+                {
+                    if (WallpaperEngineService.IsRunning())
+                    {
+                        WallpaperEngineService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    _weSuppressedByUs = false;
+                    _weControlledByUs = false;
+                    AppLogger.Info("退出：已撤下 Wallpaper Engine 壁纸（没有需要恢复的原 WE 壁纸）");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Info($"退出关闭 WE 壁纸失败：{ex.Message}");
+                }
+            }
+
+            if (livelyTouched && !restoredDynamic && !restoredFrameRust)
+            {
+                try
+                {
+                    if (LivelyWallpaperService.IsRunning())
+                    {
+                        LivelyWallpaperService.CloseWallpaperAsync().Wait(TimeSpan.FromSeconds(2));
+                    }
+                    _livelySuppressedByUs = false;
+                    _livelyControlledByUs = false;
+                    AppLogger.Info("退出：已撤下 Lively 壁纸（没有需要恢复的原 Lively 壁纸）");
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Info($"退出关闭 Lively 壁纸失败：{ex.Message}");
                 }
             }
 

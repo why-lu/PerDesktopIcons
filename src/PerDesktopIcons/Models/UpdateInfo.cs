@@ -103,7 +103,8 @@ public static class UpdateMath
         var lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var rawLine in lines)
         {
-            var line = rawLine.Trim();
+            // 部分 Windows 工具生成带 BOM 的文本：先去掉 BOM 再校验十六进制，避免合法校验文件解析失败。
+            var line = rawLine.Trim().TrimStart('\uFEFF');
             if (string.IsNullOrEmpty(line) || line.StartsWith('#'))
             {
                 continue;

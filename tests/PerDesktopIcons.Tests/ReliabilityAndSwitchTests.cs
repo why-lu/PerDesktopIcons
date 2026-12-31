@@ -222,4 +222,50 @@ public sealed class ReliabilityAndSwitchTests
         Assert.Equal("D:\\lively\\wp", cfg.DesktopLivelyWallpapers["desktopa"]);
         Assert.Equal(49, cfg.Hotkeys["desktop1"]);
     }
+
+    [Fact]
+    public async Task AtomicFileStore_RetriesReplaceWhenDestinationTemporarilyLocked()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pdi-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var target = Path.Combine(dir, "config.json");
+            AtomicFileStore.WriteAllTextAtomic(target, "old");
+            var writeTask = Task.Run(() => AtomicFileStore.WriteAllTextAtomic(target, "new-content"));
+            using (File.Open(target, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                // 目标被短暂占用（未共享删除）时原子替换会失败，占用释放后重试应成功
+                await Task.Delay(60);
+            }
+            await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("new-content", File.ReadAllText(target));
+            Assert.Empty(Directory.GetFiles(dir, "*.tmp"));
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void AppConfig_NormalizeDictionaries_DropsNullIconPositionsAndLists()
+    {
+        var json = """
+        {"Desktops":{"k":null},
+         "IconPositions":{"k":{"a":null,"b":{"X":1,"Y":2}}},
+         "IconPositionsByDisplay":{"d":{"k":{"a":null,"b":{"X":3,"Y":4}}}},
+         "VirtualItemPositions":{"\u0001V|x":null,"\u0001V|y":{"X":5,"Y":6}}}
+        """;
+        var config = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(json)!;
+        config.NormalizeDictionaries();
+
+        Assert.Empty(config.Desktops["k"]);
+        Assert.False(config.IconPositions["k"].ContainsKey("a"));
+        Assert.True(config.IconPositions["k"].ContainsKey("b"));
+        Assert.False(config.IconPositionsByDisplay["d"]["k"].ContainsKey("a"));
+        Assert.True(config.IconPositionsByDisplay["d"]["k"].ContainsKey("b"));
+        Assert.False(config.VirtualItemPositions.ContainsKey("\u0001V|x"));
+        Assert.True(config.VirtualItemPositions.ContainsKey("\u0001V|y"));
+    }
 }

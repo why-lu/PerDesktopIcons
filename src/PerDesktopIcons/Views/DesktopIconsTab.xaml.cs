@@ -55,6 +55,10 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         if (_closed) return;
         ApplyLocalization();
+        foreach (var icon in _icons)
+        {
+            icon.NotifyLocalizationChanged();
+        }
         ApplyIconFilter();
         UpdateSelectionBar();
     }
@@ -510,6 +514,14 @@ public sealed partial class DesktopIconsTab : UserControl
             {
                 StateRefreshRequested?.Invoke();
                 StatusMessage?.Invoke(LocalizationService.T("Desktop.Status.AddedSingle"));
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"添加图标异常：{ex.Message}");
+            if (!_closed)
+            {
+                StatusMessage?.Invoke(LocalizationService.T("Desktop.Status.AddFailed"));
             }
         }
         finally

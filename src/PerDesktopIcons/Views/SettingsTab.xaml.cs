@@ -351,9 +351,20 @@ public sealed partial class SettingsTab : UserControl
                 StatusMessage?.Invoke(LocalizationService.T(desired ? "Settings.AutoStartEnabled" : "Settings.AutoStartDisabled"));
             }
         }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"设置开机自启失败：{ex.Message}");
+            if (!_closed && opVersion == _autostartQueryVersion)
+            {
+                _loading = true;
+                AutoStartToggle.IsOn = !desired;
+                _loading = false;
+                StatusMessage?.Invoke(LocalizationService.T("Settings.AutoStartToggleFailed"));
+            }
+        }
         finally
         {
-            if (!_closed)
+            if (!_closed && opVersion == _autostartQueryVersion)
             {
                 AutoStartLoadingRing.IsActive = false;
                 AutoStartLoadingRing.Visibility = Visibility.Collapsed;

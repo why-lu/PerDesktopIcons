@@ -429,4 +429,38 @@ public sealed class IconSyncMathTests
         // 原基准与当前均不在列表时，退回首个存活桌面
         Assert.Equal("desktop-1", IconSyncMath.ResolveExitBaselineKey("desktop-2", "unknown", live));
     }
+
+    [Theory]
+    [InlineData("normal.lnk", true)]
+    [InlineData("带空格 名称.docx", true)]
+    [InlineData("CONSOLE.lnk", true)]
+    [InlineData("trailing.", false)]
+    [InlineData("trailing ", false)]
+    [InlineData("CON", false)]
+    [InlineData("con.txt", false)]
+    [InlineData("NUL.lnk", false)]
+    [InlineData("COM1.log", false)]
+    [InlineData("../evil.lnk", false)]
+    [InlineData("dir\\evil.lnk", false)]
+    [InlineData("..", false)]
+    [InlineData("", false)]
+    public void IsSafeIconFileName_RejectsWin32AliasesAndDeviceNames(string? name, bool expected)
+    {
+        Assert.Equal(expected, IconSyncMath.IsSafeIconFileName(name));
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_LocalizedUnknownDesktopLabel_StillCollectsKeysAndCount()
+    {
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("a.lnk", false, "Other Desktop", @"D://Store1//a.lnk", "key-1"),
+            new IconSyncMath.IconCandidate("a.lnk", false, "Other Desktop", @"D://Store2//a.lnk", "key-2"),
+        };
+
+        var icon = Assert.Single(IconSyncMath.MergePhysicalIcons(candidates, "Other Desktop", "{0} ({1})"));
+
+        Assert.Equal("Other Desktop (2)", icon.DesktopLabel);
+        Assert.Equal("key-1、key-2", icon.UnknownDesktopDetails);
+    }
 }

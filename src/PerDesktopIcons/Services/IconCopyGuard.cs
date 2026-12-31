@@ -73,7 +73,13 @@ public static class IconCopyGuard
             using var destination = File.Open(plan.TargetPath, FileMode.Open, FileAccess.Read, FileShare.None);
             foreach (var path in plan.PathsToDelete)
             {
-                if ((File.GetAttributes(path) & FileAttributes.ReadOnly) != 0) return IconDesktopResult.Conflict;
+                // 从只读源文件复制出的副本会继承只读属性，直接删除会失败。
+                // 此处已确认目标与所有原件内容一致且桌面仍有效，删除前清除只读属性即可安全完成整理。
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+                }
                 originals.Add(File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Delete));
             }
             if (!SameContents(destination, originals)) return IconDesktopResult.Conflict;

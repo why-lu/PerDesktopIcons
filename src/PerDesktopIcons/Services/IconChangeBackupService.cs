@@ -182,9 +182,13 @@ public sealed class IconChangeBackupService
         return state;
     }
 
-    private static IconChangeBackupManifest ReadManifest(string path) =>
-        JsonSerializer.Deserialize<IconChangeBackupManifest>(File.ReadAllText(Path.Combine(path, "manifest.json")))
-        ?? throw new InvalidDataException("Invalid automatic backup manifest.");
+    private static IconChangeBackupManifest ReadManifest(string path)
+    {
+        var manifest = JsonSerializer.Deserialize<IconChangeBackupManifest>(File.ReadAllText(Path.Combine(path, "manifest.json")))
+            ?? throw new InvalidDataException("Invalid automatic backup manifest.");
+        manifest.Files ??= new List<string>();
+        return manifest;
+    }
 
     private string GenerationPath(string generation)
     {

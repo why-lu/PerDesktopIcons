@@ -168,6 +168,27 @@ public sealed class IconCopyGuardTests : IDisposable
     }
 
     [Fact]
+    public void KeepOnly_ReadOnlyOriginals_AreStillRemoved()
+    {
+        var source = WriteCopy("source", "data");
+        var target = Path.Combine(_directory.FullName, "desktop", "target");
+        File.SetAttributes(source, FileAttributes.ReadOnly);
+        try
+        {
+            var result = IconCopyGuard.KeepOnly(new[] { source }, target, () => true);
+
+            Assert.Equal(IconDesktopResult.Completed, result);
+            Assert.Equal("data", File.ReadAllText(target));
+            Assert.False(File.Exists(source));
+        }
+        finally
+        {
+            if (File.Exists(source)) File.SetAttributes(source, FileAttributes.Normal);
+            if (File.Exists(target)) File.SetAttributes(target, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public void KeepOnly_DesktopClosedAfterCopy_PreservesAllOriginals()
     {
         var first = WriteCopy("first", "data");

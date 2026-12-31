@@ -87,6 +87,12 @@ public sealed class AppConfig
     /// <summary>每个虚拟桌面对应的 Lively 壁纸路径。</summary>
     public Dictionary<string, string> DesktopLivelyWallpapers { get; set; } = new();
 
+    /// <summary>是否启用 frame-rust 壁纸同步（切换桌面时同步切 frame-rust 壁纸）。</summary>
+    public bool EnableFrameRustSync { get; set; }
+
+    /// <summary>每个虚拟桌面对应的 frame-rust 壁纸路径（目录或文件）。</summary>
+    public Dictionary<string, string> DesktopFrameRustWallpapers { get; set; } = new();
+
     /// <summary>
     /// 反序列化 JSON 后 System.Text.Json 默认使用区分大小写的 Dictionary，
     /// 统一归一化为 StringComparer.OrdinalIgnoreCase 以匹配 Windows 文件名和桌面 GUID 语义。
@@ -94,6 +100,12 @@ public sealed class AppConfig
     public void NormalizeDictionaries()
     {
         Desktops = ToIgnoreCase(Desktops);
+        foreach (var key in Desktops.Keys.ToArray())
+        {
+            Desktops[key] = (Desktops[key] ?? new List<DesktopIcon>())
+                .Where(icon => icon is not null)
+                .ToList();
+        }
         Hotkeys = ToIgnoreCase(Hotkeys);
         DesktopIconSets = ToIgnoreCase(DesktopIconSets);
         PublicDesktopIconSets = ToIgnoreCase(PublicDesktopIconSets);
@@ -104,10 +116,11 @@ public sealed class AppConfig
                 sets[key] = sets[key]?.Where(IconSyncMath.IsSafeIconFileName).ToList() ?? new List<string>();
             }
         }
-        VirtualItemPositions = ToIgnoreCase(VirtualItemPositions);
+        VirtualItemPositions = ToValidPositions(VirtualItemPositions);
         DesktopWallpapers = ToIgnoreCase(DesktopWallpapers);
         DesktopWeWallpapers = ToIgnoreCase(DesktopWeWallpapers);
         DesktopLivelyWallpapers = ToIgnoreCase(DesktopLivelyWallpapers);
+        DesktopFrameRustWallpapers = ToIgnoreCase(DesktopFrameRustWallpapers);
 
         var normalizedSlots = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
         if (IconSlots is not null)
@@ -124,7 +137,7 @@ public sealed class AppConfig
         {
             foreach (var (desktopKey, positions) in IconPositions)
             {
-                normalizedPositions[desktopKey] = ToIgnoreCase(positions);
+                normalizedPositions[desktopKey] = ToValidPositions(positions);
             }
         }
         IconPositions = normalizedPositions;
@@ -139,7 +152,7 @@ public sealed class AppConfig
                 {
                     foreach (var (desktopKey, positions) in byDesktop)
                     {
-                        desktopMap[desktopKey] = ToIgnoreCase(positions);
+                        desktopMap[desktopKey] = ToValidPositions(positions);
                     }
                 }
                 normalizedByDisplay[displaySig] = desktopMap;
@@ -156,6 +169,23 @@ public sealed class AppConfig
             foreach (var (key, value) in source)
             {
                 result[key] = value;
+            }
+        }
+        return result;
+    }
+
+    private static Dictionary<string, IconPosition> ToValidPositions(Dictionary<string, IconPosition>? source)
+    {
+        var result = new Dictionary<string, IconPosition>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var (key, value) in source)
+            {
+                // 手工编辑/损坏的 JSON 可能把某个坐标写成 null，后续读取 X/Y 会直接空引用崩溃
+                if (value is not null)
+                {
+                    result[key] = value;
+                }
             }
         }
         return result;

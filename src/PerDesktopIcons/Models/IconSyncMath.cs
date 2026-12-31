@@ -69,8 +69,15 @@ public static class IconSyncMath
     public sealed record MergedIcon(string Name, bool IsPublic, string DesktopLabel, string SourcePath,
         IReadOnlyList<string> DesktopKeys, string UnknownDesktopDetails);
 
-    /// <summary>按来源和文件名合并，保留扫描顺序和首个可用路径。不同的未知桌面不丢失。</summary>
-    public static IReadOnlyList<MergedIcon> MergePhysicalIcons(IEnumerable<IconCandidate> candidates)
+    /// <summary>
+    /// 按来源和文件名合并，保留扫描顺序和首个可用路径。不同的未知桌面不丢失。
+    /// unknownDesktopLabel / unknownCountFormat 由调用方传入当前语言的“其他桌面”标签与计数模板，
+    /// 避免英文界面下仍按中文硬编码匹配而丢失桌面编号详情。
+    /// </summary>
+    public static IReadOnlyList<MergedIcon> MergePhysicalIcons(
+        IEnumerable<IconCandidate> candidates,
+        string unknownDesktopLabel = "其他桌面",
+        string unknownCountFormat = "{0}（{1} 个）")
     {
         var result = new List<MergedIcon>();
         var groups = candidates.Where(c => !string.IsNullOrWhiteSpace(c.Name))
@@ -80,11 +87,14 @@ public static class IconSyncMath
             var first = group.First();
             var keys = group.Select(c => c.DesktopKey).Where(k => !string.IsNullOrWhiteSpace(k))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-            var unknown = group.Where(c => c.DesktopLabel == "其他桌面" && !string.IsNullOrWhiteSpace(c.DesktopKey))
+            var unknown = group.Where(c => string.Equals(c.DesktopLabel, unknownDesktopLabel, StringComparison.Ordinal) &&
+                                           !string.IsNullOrWhiteSpace(c.DesktopKey))
                 .Select(c => c.DesktopKey).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var labels = group.Select(c => c.DesktopLabel).Where(l => !string.IsNullOrWhiteSpace(l))
                 .Distinct(StringComparer.Ordinal)
-                .Select(l => l == "其他桌面" && unknown.Length > 1 ? $"其他桌面（{unknown.Length} 个）" : l);
+                .Select(l => string.Equals(l, unknownDesktopLabel, StringComparison.Ordinal) && unknown.Length > 1
+                    ? string.Format(unknownCountFormat, l, unknown.Length)
+                    : l);
             var path = group.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.SourcePath))?.SourcePath ?? string.Empty;
             result.Add(new MergedIcon(first.Name, first.IsPublic, string.Join("、", labels), path,
                 keys, string.Join("、", unknown)));
@@ -168,13 +178,29 @@ public static class IconSyncMath
         return Path.GetFileName(value).Equals(value, StringComparison.Ordinal);
     }
 
+    private static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>
+    /// 校验桌面图标文件名。除路径分隔符/非法字符外，还拒绝 Win32 会静默归一化的别名：
+    /// 以点或空格结尾（"foo."、"foo " 会被系统视为 "foo"，可能导致误删/误改同名文件）以及
+    /// 设备保留名（CON/NUL/COM1 等，访问时会被重定向到设备）。检查针对原始字符串，不做 Trim 放宽。
+    /// </summary>
     public static bool IsSafeIconFileName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.EndsWith('.') || name.EndsWith(' ')) return false;
         var value = name.Trim();
-        return value is not "." and not ".." &&
-               Path.GetFileName(value).Equals(value, StringComparison.Ordinal) &&
-               value.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+        if (value is "." or "..") return false;
+        if (!Path.GetFileName(name).Equals(name, StringComparison.Ordinal)) return false;
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        var dot = name.IndexOf('.');
+        var baseName = (dot >= 0 ? name[..dot] : name).TrimEnd(' ');
+        return !ReservedDeviceNames.Contains(baseName);
     }
 
     /// <summary>

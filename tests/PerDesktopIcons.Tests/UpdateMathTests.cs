@@ -204,4 +204,12 @@ public sealed class UpdateMathTests
             "https://github.com/why-lu/PerDesktopIcons/releases/download/v2.2.1/PerDesktopIcons-Win11-x64.zip",
             url);
     }
+
+    [Fact]
+    public void ParseSha256_AcceptsBomPrefixedChecksumFile()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var content = "\uFEFF" + hash + "  PerDesktopIcons-Win11-x64.zip\r\n";
+        Assert.Equal(hash, UpdateMath.ParseSha256(content, "PerDesktopIcons-Win11-x64.zip"));
+    }
 }

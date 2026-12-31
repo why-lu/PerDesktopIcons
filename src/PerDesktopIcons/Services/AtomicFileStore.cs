@@ -28,7 +28,20 @@ public static class AtomicFileStore
                 fs.Write(bytes, 0, bytes.Length);
                 fs.Flush(flushToDisk: true);
             }
-            File.Move(tmpPath, path, overwrite: true);
+            // 杀毒/索引器可能短暂占用目标文件（未共享删除权限），导致原子替换失败；
+            // 短暂重试几次，避免一次瞬时占用就让整次配置/会话保存静默丢失。
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tmpPath, path, overwrite: true);
+                    break;
+                }
+                catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && attempt < 4)
+                {
+                    Thread.Sleep(20 * (attempt + 1));
+                }
+            }
         }
         catch
         {

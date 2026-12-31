@@ -10,6 +10,7 @@ public enum WallpaperHeroSource
     BingDaily,
     WallpaperEngine,
     LivelyWallpaper,
+    FrameRust,
 }
 
 /// <summary>桌面壁纸页顶部 16:9 英雄预览卡的展示快照。</summary>
@@ -89,7 +90,7 @@ public static class UiStateMath
 
     /// <summary>
     /// 按 Windows 桌面真实渲染层级裁决英雄预览卡应展示的壁纸：
-    /// 已启用 Wallpaper Engine > 已启用 Lively Wallpaper > 静态/Bing 壁纸 > 系统默认。
+    /// 已启用 Wallpaper Engine > 已启用 Lively Wallpaper > 已启用 frame-rust > 静态/Bing 壁纸 > 系统默认。
     /// </summary>
     public static ActiveWallpaperHero ResolveActiveWallpaperHero(
         bool enableWe,
@@ -102,7 +103,11 @@ public static class UiStateMath
         string? livelyPreviewPath,
         bool enableStatic,
         string? staticPath,
-        string? bingCacheDir)
+        string? bingCacheDir,
+        bool enableFrameRust = false,
+        string? frameRustPath = null,
+        string? frameRustName = null,
+        string? frameRustPreviewPath = null)
     {
         _ = enableStatic;
 
@@ -127,6 +132,19 @@ public static class UiStateMath
             return new ActiveWallpaperHero(
                 WallpaperHeroSource.LivelyWallpaper,
                 "Lively Wallpaper",
+                name,
+                path,
+                preview);
+        }
+
+        if (enableFrameRust && !string.IsNullOrWhiteSpace(frameRustPath))
+        {
+            var path = frameRustPath.Trim();
+            var name = string.IsNullOrWhiteSpace(frameRustName) ? Path.GetFileName(path) : frameRustName.Trim();
+            var preview = string.IsNullOrWhiteSpace(frameRustPreviewPath) ? string.Empty : frameRustPreviewPath.Trim();
+            return new ActiveWallpaperHero(
+                WallpaperHeroSource.FrameRust,
+                "frame-rust",
                 name,
                 path,
                 preview);

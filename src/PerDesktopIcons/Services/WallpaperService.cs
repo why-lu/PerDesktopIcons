@@ -36,7 +36,8 @@ public static class WallpaperService
     {
         try
         {
-            var sb = new System.Text.StringBuilder(1024);
+            // 最大路径可达 260+，OneDrive 重定向后更长：给足缓冲区避免读取失败被当成空壁纸。
+            var sb = new System.Text.StringBuilder(4096);
             return SystemParametersInfoW(SPI_GETDESKWALLPAPER, (uint)sb.Capacity, sb, 0)
                 ? sb.ToString()
                 : string.Empty;

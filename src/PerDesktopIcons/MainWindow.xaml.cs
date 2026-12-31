@@ -292,12 +292,12 @@ public sealed partial class MainWindow : Window
         var token = cts.Token;
 
         SetDesktopSyncing(true, LocalizationService.Format("Main.SwitchingDesktop", index + 1));
-        _host.Desktops.SwitchTo(index);
-        // 立刻用目标桌面 GUID 移动窗口，不依赖系统切换动画是否已结束
-        BringMainWindowToDesktop(targetDesktopId);
-
         try
         {
+            _host.Desktops.SwitchTo(index);
+            // 立刻用目标桌面 GUID 移动窗口，不依赖系统切换动画是否已结束
+            BringMainWindowToDesktop(targetDesktopId);
+
             // 等待系统切换动画落定后二次校验，防止焦点被新桌面其他窗口抢走或初次移动被动画吞掉
             await Task.Delay(150, token);
             if (!_closed)
@@ -328,6 +328,12 @@ public sealed partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             // 窗口关闭或用户发起下一次切桌面时安全取消延迟刷新
+        }
+        catch (Exception ex)
+        {
+            // SwitchTo / 移动窗口等同步步骤此前在 try 之外，一旦抛异常会跳过 finally，
+            // 让界面永久停留在“切换中”的禁用状态。现在统一兜底并记录日志。
+            AppLogger.Warn($"切换桌面异常：{ex.Message}");
         }
         finally
         {

@@ -1,5 +1,5 @@
 #define MyAppName "PerDesktopIcons"
-#define MyAppVersion "2.7.2"
+#define MyAppVersion "2.8.0"
 #define MyAppPublisher "PerDesktopIcons"
 #define MyAppExeName "PerDesktopIcons.exe"
 
@@ -18,6 +18,7 @@ ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 WizardStyle=modern
 SetupIconFile=..\assets\app-icon.ico
+LicenseFile=..\LICENSE
 UninstallDisplayIcon={app}\app-icon.ico
 ShowLanguageDialog=yes
 LanguageDetectionMethod=uilanguage

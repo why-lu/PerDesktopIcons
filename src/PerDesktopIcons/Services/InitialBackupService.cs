@@ -110,7 +110,15 @@ public static class InitialBackupService
                 return null;
             }
             var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<DesktopBackupManifest>(json, JsonOptions);
+            var manifest = JsonSerializer.Deserialize<DesktopBackupManifest>(json, JsonOptions);
+            if (manifest is null)
+            {
+                return null;
+            }
+            // 旧版/手工编辑的清单可能显式写了 null 列表，补齐为空集合避免设置页统计时 NullReferenceException
+            manifest.SkippedLargeFiles ??= new List<string>();
+            manifest.FailedFiles ??= new List<string>();
+            return manifest;
         }
         catch
         {

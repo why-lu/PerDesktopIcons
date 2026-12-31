@@ -181,6 +181,24 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
         {
             Icon = source.Icon;
         }
+        NotifyLocalizationChanged();
+    }
+
+    /// <summary>
+    /// 语言切换后刷新所有依赖 LocalizationService 计算属性的绑定值。
+    /// 这些属性本身不带存储字段，切换语言时字段未变不会自动触发 PropertyChanged。
+    /// </summary>
+    public void NotifyLocalizationChanged()
+    {
+        OnPropertyChanged(nameof(ShortOriginLabel));
+        OnPropertyChanged(nameof(PublicBadgeLabel));
+        OnPropertyChanged(nameof(DeleteFromDesktopTooltip));
+        OnPropertyChanged(nameof(AlreadyAddedLabel));
+        OnPropertyChanged(nameof(QuickAddLabel));
+        OnPropertyChanged(nameof(QuickAddName));
+        OnPropertyChanged(nameof(QuickAddTooltip));
+        OnPropertyChanged(nameof(AlreadyOnCurrentTooltip));
+        OnPropertyChanged(nameof(TooltipText));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

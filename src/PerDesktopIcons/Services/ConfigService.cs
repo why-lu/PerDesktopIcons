@@ -39,7 +39,25 @@ public sealed class ConfigService
                 Directory.CreateDirectory(ConfigDirectory);
                 if (File.Exists(ConfigPath))
                 {
-                    var json = File.ReadAllText(ConfigPath);
+                    // 杀毒/索引器可能短暂占用配置文件：先重试读取，避免一次瞬时 IO 失败就把配置重置成默认值。
+                    string? json = null;
+                    Exception? lastError = null;
+                    for (var attempt = 0; attempt < 3 && json is null; attempt++)
+                    {
+                        try
+                        {
+                            json = File.ReadAllText(ConfigPath);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            lastError = ex;
+                            Thread.Sleep(50);
+                        }
+                    }
+                    if (json is null)
+                    {
+                        throw lastError ?? new IOException("无法读取配置文件");
+                    }
                     Current = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? new AppConfig();
                 }
             }
@@ -65,8 +83,22 @@ public sealed class ConfigService
             try
             {
                 Directory.CreateDirectory(ConfigDirectory);
-                var json = JsonSerializer.Serialize(Current, JsonOptions);
-                AtomicFileStore.WriteAllTextAtomic(ConfigPath, json);
+                string? json = null;
+                // 图标操作在后台线程保存时，UI 线程可能同时修改壁纸/热键等字典；
+                // JsonSerializer 枚举被并发修改的字典会抛 InvalidOperationException，
+                // 这里短暂重试几次，避免整次保存静默失败导致设置丢失。
+                for (var attempt = 0; attempt < 5 && json is null; attempt++)
+                {
+                    try
+                    {
+                        json = JsonSerializer.Serialize(Current, JsonOptions);
+                    }
+                    catch (InvalidOperationException) when (attempt < 4)
+                    {
+                        Thread.Sleep(15);
+                    }
+                }
+                AtomicFileStore.WriteAllTextAtomic(ConfigPath, json!);
             }
             catch (Exception ex)
             {

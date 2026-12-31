@@ -45,6 +45,10 @@ public sealed partial class IconLibraryTab : UserControl
     {
         if (_closed) return;
         ApplyLocalization();
+        foreach (var icon in _library)
+        {
+            icon.NotifyLocalizationChanged();
+        }
         ApplyLibraryFilter();
     }
 

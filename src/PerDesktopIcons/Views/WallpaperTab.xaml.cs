@@ -20,21 +20,25 @@ public sealed partial class WallpaperTab : UserControl
     private List<WallpaperItem> _systemItems = new();
     private List<WallpaperItem> _weItems = new();
     private List<WallpaperItem> _livelyItems = new();
+    private List<WallpaperItem> _frameRustItems = new();
     private List<WallpaperItem> _bingItems = new();
     private ActiveWallpaperHero _currentHero = new(WallpaperHeroSource.None, "系统默认", "未设置独立壁纸", string.Empty, string.Empty);
 
     private bool _suppressStaticToggle;
     private bool _suppressWeToggle;
     private bool _suppressLivelyToggle;
+    private bool _suppressFrameRustToggle;
     private bool _suppressSystemSelection;
     private bool _suppressWeSelection;
     private bool _suppressLivelySelection;
+    private bool _suppressFrameRustSelection;
     private bool _suppressBingSelection;
 
     private int _heroVersion;
     private int _systemVersion;
     private int _weVersion;
     private int _livelyVersion;
+    private int _frameRustVersion;
     private int _bingVersion;
     private bool _closed;
 
@@ -57,6 +61,7 @@ public sealed partial class WallpaperTab : UserControl
         Interlocked.Increment(ref _systemVersion);
         Interlocked.Increment(ref _weVersion);
         Interlocked.Increment(ref _livelyVersion);
+        Interlocked.Increment(ref _frameRustVersion);
         Interlocked.Increment(ref _bingVersion);
     }
 
@@ -83,6 +88,7 @@ public sealed partial class WallpaperTab : UserControl
         SystemSourceItem.Text = LocalizationService.T("Wallpaper.SourceSystem");
         WeSourceItem.Text = LocalizationService.T("Wallpaper.SourceWe");
         LivelySourceItem.Text = LocalizationService.T("Wallpaper.SourceLively");
+        FrameRustSourceItem.Text = LocalizationService.T("Wallpaper.SourceFrameRust");
         BingSourceItem.Text = LocalizationService.T("Wallpaper.SourceBing");
 
         SystemHintText.Text = LocalizationService.T("Wallpaper.SystemHint");
@@ -103,6 +109,13 @@ public sealed partial class WallpaperTab : UserControl
         LivelySyncToggle.OffContent = LocalizationService.T("Common.Disabled");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LivelySyncToggle, LocalizationService.T("Wallpaper.LivelySyncName"));
         LivelyScanningText.Text = LocalizationService.T("Wallpaper.LivelyScanning");
+
+        FrameRustSyncTitleText.Text = LocalizationService.T("Wallpaper.FrameRustSyncTitle");
+        FrameRustClearButton.Content = LocalizationService.T("Wallpaper.FrameRustClear");
+        FrameRustSyncToggle.OnContent = LocalizationService.T("Common.Enabled");
+        FrameRustSyncToggle.OffContent = LocalizationService.T("Common.Disabled");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(FrameRustSyncToggle, LocalizationService.T("Wallpaper.FrameRustSyncName"));
+        FrameRustScanningText.Text = LocalizationService.T("Wallpaper.FrameRustScanning");
 
         BingFetchButtonText.Text = LocalizationService.T("Wallpaper.BingFetch");
         BingCacheHintText.Text = LocalizationService.Format("Wallpaper.BingCacheHint", AppPaths.BingWallpapers);
@@ -131,6 +144,7 @@ public sealed partial class WallpaperTab : UserControl
         _ = LoadSystemWallpapersAsync(currentKey);
         _ = LoadWeStatusAsync(currentKey);
         _ = LoadLivelyStatusAsync(currentKey);
+        _ = LoadFrameRustStatusAsync(currentKey);
         if (_bingCacheLoaded)
         {
             _ = LoadBingCachedAsync();
@@ -143,10 +157,12 @@ public sealed partial class WallpaperTab : UserControl
         SystemPanel.Visibility = ReferenceEquals(selected, SystemSourceItem) ? Visibility.Visible : Visibility.Collapsed;
         WePanel.Visibility = ReferenceEquals(selected, WeSourceItem) ? Visibility.Visible : Visibility.Collapsed;
         LivelyPanel.Visibility = ReferenceEquals(selected, LivelySourceItem) ? Visibility.Visible : Visibility.Collapsed;
+        FrameRustPanel.Visibility = ReferenceEquals(selected, FrameRustSourceItem) ? Visibility.Visible : Visibility.Collapsed;
         BingPanel.Visibility = ReferenceEquals(selected, BingSourceItem) ? Visibility.Visible : Visibility.Collapsed;
 
         UIElement activePanel = ReferenceEquals(selected, WeSourceItem) ? WePanel
             : ReferenceEquals(selected, LivelySourceItem) ? LivelyPanel
+            : ReferenceEquals(selected, FrameRustSourceItem) ? FrameRustPanel
             : ReferenceEquals(selected, BingSourceItem) ? BingPanel
             : SystemPanel;
         MotionHelper.AnimateFadeIn(activePanel, MotionHelper.MicroMs);
@@ -245,6 +261,15 @@ public sealed partial class WallpaperTab : UserControl
             ? _livelyItems.FirstOrDefault(i => string.Equals(i.Path, livelyPath, StringComparison.OrdinalIgnoreCase))
             : null;
 
+        var rawFrameRustPath = _host.Icons?.GetFrameRustWallpaper(key);
+        var frameRustPath = !string.IsNullOrEmpty(rawFrameRustPath) &&
+                            (Directory.Exists(rawFrameRustPath) || File.Exists(rawFrameRustPath))
+            ? rawFrameRustPath
+            : null;
+        var frameRustMatch = frameRustPath is not null
+            ? _frameRustItems.FirstOrDefault(i => string.Equals(i.Path, frameRustPath, StringComparison.OrdinalIgnoreCase))
+            : null;
+
         var rawStaticPath = _host.Icons?.GetWallpaper(key);
         var staticPath = !string.IsNullOrEmpty(rawStaticPath) && WallpaperService.IsValidImage(rawStaticPath)
             ? rawStaticPath
@@ -261,7 +286,11 @@ public sealed partial class WallpaperTab : UserControl
             livelyPreviewPath: livelyMatch is null ? null : (string.IsNullOrEmpty(livelyMatch.PreviewPath) ? livelyMatch.Path : livelyMatch.PreviewPath),
             enableStatic: cfg.EnableDesktopWallpaper,
             staticPath: staticPath,
-            bingCacheDir: AppPaths.BingWallpapers);
+            bingCacheDir: AppPaths.BingWallpapers,
+            enableFrameRust: cfg.EnableFrameRustSync,
+            frameRustPath: frameRustPath,
+            frameRustName: frameRustMatch?.FileName,
+            frameRustPreviewPath: frameRustMatch is null ? null : (string.IsNullOrEmpty(frameRustMatch.PreviewPath) ? frameRustMatch.Path : frameRustMatch.PreviewPath));
 
         _currentHero = hero;
         HeroDesktopLabel.Text = UiStateMath.FormatHeroDesktopLabel(_desktopDisplayName, hero.Source, cfg.EnableDesktopWallpaper);
@@ -364,6 +393,15 @@ public sealed partial class WallpaperTab : UserControl
                 StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.LivelyCleared"));
                 break;
 
+            case WallpaperHeroSource.FrameRust:
+                _host.Icons?.SetFrameRustWallpaper(key, null);
+                _suppressFrameRustSelection = true;
+                FrameRustWallpaperGrid.SelectedItem = null;
+                _suppressFrameRustSelection = false;
+                MarkAppliedItems(_frameRustItems, null);
+                StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.FrameRustCleared"));
+                break;
+
             case WallpaperHeroSource.StaticImage:
             case WallpaperHeroSource.BingDaily:
                 _host.Icons?.SetWallpaper(key, null);
@@ -390,6 +428,7 @@ public sealed partial class WallpaperTab : UserControl
             SyncStaticGridSelections(path);
             ClearWeGridSelection();
             ClearLivelyGridSelection();
+            ClearFrameRustGridSelection();
             if (!wasEnabled)
             {
                 _suppressStaticToggle = true;
@@ -438,6 +477,14 @@ public sealed partial class WallpaperTab : UserControl
         _suppressLivelySelection = true;
         LivelyWallpaperGrid.SelectedItem = null;
         _suppressLivelySelection = false;
+    }
+
+    private void ClearFrameRustGridSelection()
+    {
+        MarkAppliedItems(_frameRustItems, null);
+        _suppressFrameRustSelection = true;
+        FrameRustWallpaperGrid.SelectedItem = null;
+        _suppressFrameRustSelection = false;
     }
 
     // ---------------------------------------------------------------- 系统自带壁纸
@@ -614,6 +661,7 @@ public sealed partial class WallpaperTab : UserControl
             MarkAppliedItems(_weItems, item.Path);
             SyncStaticGridSelections(null);
             ClearLivelyGridSelection();
+            ClearFrameRustGridSelection();
             if (!wasEnabled)
             {
                 _suppressWeToggle = true;
@@ -751,6 +799,7 @@ public sealed partial class WallpaperTab : UserControl
             MarkAppliedItems(_livelyItems, item.Path);
             SyncStaticGridSelections(null);
             ClearWeGridSelection();
+            ClearFrameRustGridSelection();
             if (!wasEnabled)
             {
                 _suppressLivelyToggle = true;
@@ -776,6 +825,145 @@ public sealed partial class WallpaperTab : UserControl
         MarkAppliedItems(_livelyItems, null);
         _ = RefreshHeroAsync();
         StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.LivelyCleared"));
+    }
+
+
+    // ---------------------------------------------------------------- frame-rust
+
+    private async Task LoadFrameRustStatusAsync(string currentKey)
+    {
+        var version = Interlocked.Increment(ref _frameRustVersion);
+        if (_frameRustItems.Count == 0)
+        {
+            FrameRustLoadingPanel.Visibility = Visibility.Visible;
+            FrameRustEmptyPanel.Visibility = Visibility.Collapsed;
+            FrameRustWallpaperGrid.Visibility = Visibility.Collapsed;
+        }
+
+        try
+        {
+            var (installed, items) = await Task.Run(() =>
+            {
+                var dir = FrameRustWallpaperService.FindInstallDir();
+                var list = dir is null ? new List<WallpaperItem>() : FrameRustWallpaperService.ListWallpaperItems().ToList();
+                return (dir, list);
+            });
+            if (_closed || version != _frameRustVersion) return;
+
+            FrameRustLoadingPanel.Visibility = Visibility.Collapsed;
+
+            if (installed is null)
+            {
+                _frameRustItems = new List<WallpaperItem>();
+                FrameRustStatusText.Text = LocalizationService.T("Wallpaper.FrameRustNotDetected");
+                FrameRustSyncToggle.IsEnabled = false;
+                FrameRustClearButton.IsEnabled = false;
+                FrameRustWallpaperGrid.Visibility = Visibility.Collapsed;
+                FrameRustEmptyTitle.Text = LocalizationService.T("Wallpaper.FrameRustEmptyTitle");
+                FrameRustEmptySubtitle.Text = LocalizationService.T("Wallpaper.FrameRustEmptySubtitle");
+                FrameRustEmptyPanel.Visibility = Visibility.Visible;
+                return;
+            }
+
+            FrameRustStatusText.Text = LocalizationService.Format("Wallpaper.FrameRustInstalled", installed);
+            FrameRustSyncToggle.IsEnabled = true;
+            FrameRustClearButton.IsEnabled = true;
+
+            _suppressFrameRustToggle = true;
+            FrameRustSyncToggle.IsOn = _host.Config.Current.EnableFrameRustSync;
+            _suppressFrameRustToggle = false;
+
+            _frameRustItems = items;
+            var selected = _host.Icons?.GetFrameRustWallpaper(currentKey);
+            MarkAppliedItems(_frameRustItems, selected);
+
+            _suppressFrameRustSelection = true;
+            FrameRustWallpaperGrid.ItemsSource = items;
+
+            var hasItems = items.Count > 0;
+            FrameRustWallpaperGrid.Visibility = hasItems ? Visibility.Visible : Visibility.Collapsed;
+            FrameRustEmptyPanel.Visibility = hasItems ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasItems)
+            {
+                FrameRustEmptyTitle.Text = LocalizationService.T("Wallpaper.FrameRustNoItemsTitle");
+                FrameRustEmptySubtitle.Text = LocalizationService.T("Wallpaper.FrameRustNoItemsSubtitle");
+            }
+
+            FrameRustWallpaperGrid.SelectedItem = string.IsNullOrEmpty(selected)
+                ? null
+                : items.FirstOrDefault(d => string.Equals(d.Path, selected, StringComparison.OrdinalIgnoreCase));
+            _suppressFrameRustSelection = false;
+
+            _ = RefreshHeroAsync();
+
+            foreach (var item in items)
+            {
+                if (_closed || version != _frameRustVersion) return;
+                var previewFile = string.IsNullOrEmpty(item.PreviewPath) ? item.Path : item.PreviewPath;
+                var thumb = await WallpaperService.GetThumbnailAsync(previewFile, 240, 135);
+                if (_closed || version != _frameRustVersion) return;
+                item.Preview = thumb;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"加载 frame-rust 状态失败：{ex.Message}");
+            if (!_closed && version == _frameRustVersion)
+            {
+                FrameRustLoadingPanel.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void FrameRustSyncToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressFrameRustToggle) return;
+        _host.Config.Current.EnableFrameRustSync = FrameRustSyncToggle.IsOn;
+        _host.Config.Save();
+        _host.Icons?.ApplyCurrentWallpaper(forceCloseDynamic: FrameRustSyncToggle.IsOn);
+        _ = RefreshHeroAsync();
+    }
+
+    private void FrameRustWallpaperGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressFrameRustSelection || FrameRustWallpaperGrid.SelectedItem is not WallpaperItem item) return;
+        var key = ActiveDesktopKey;
+        var wasEnabled = _host.Config.Current.EnableFrameRustSync;
+        if (!wasEnabled)
+        {
+            _host.Config.Current.EnableFrameRustSync = true;
+        }
+        if (_host.Icons?.SetFrameRustWallpaper(key, item.Path) == true)
+        {
+            MarkAppliedItems(_frameRustItems, item.Path);
+            SyncStaticGridSelections(null);
+            ClearWeGridSelection();
+            ClearLivelyGridSelection();
+            if (!wasEnabled)
+            {
+                _suppressFrameRustToggle = true;
+                FrameRustSyncToggle.IsOn = true;
+                _suppressFrameRustToggle = false;
+            }
+            _ = RefreshHeroAsync();
+            StatusMessage?.Invoke(LocalizationService.Format("Wallpaper.Status.FrameRustSet", item.FileName));
+        }
+        else if (!wasEnabled)
+        {
+            _host.Config.Current.EnableFrameRustSync = false;
+        }
+    }
+
+    private void FrameRustClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        var key = ActiveDesktopKey;
+        _host.Icons?.SetFrameRustWallpaper(key, null);
+        _suppressFrameRustSelection = true;
+        FrameRustWallpaperGrid.SelectedItem = null;
+        _suppressFrameRustSelection = false;
+        MarkAppliedItems(_frameRustItems, null);
+        _ = RefreshHeroAsync();
+        StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.FrameRustCleared"));
     }
 
     // ---------------------------------------------------------------- Bing 每日壁纸

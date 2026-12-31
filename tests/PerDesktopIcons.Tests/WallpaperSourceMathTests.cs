@@ -1,4 +1,4 @@
-using PerDesktopIcons.Models;
+﻿using PerDesktopIcons.Models;
 using Xunit;
 
 namespace PerDesktopIcons.Tests;
@@ -347,5 +347,163 @@ public class WallpaperSourceMathTests
 
         Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.WeAction);
         Assert.Equal(@"C:\Windows\Web\Wallpaper\img0.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ParseFrameRustCurrentWallpaper_ReadsDefaultThenFirstMonitor()
+    {
+        var withDefault = """
+            {"monitors":{"default":{"wallpaper_path":"D:/wp/default"},"D1":{"wallpaper_path":"D:/wp/d1"}}}
+            """;
+        var firstOnly = """
+            {"monitors":{"D1":{"wallpaper_path":"D:/wp/d1"}}}
+            """;
+        Assert.Equal(@"D:/wp/default", WallpaperSourceMath.ParseFrameRustCurrentWallpaper(withDefault));
+        Assert.Equal(@"D:/wp/d1", WallpaperSourceMath.ParseFrameRustCurrentWallpaper(firstOnly));
+        Assert.Null(WallpaperSourceMath.ParseFrameRustCurrentWallpaper("{not-json"));
+        Assert.Null(WallpaperSourceMath.ParseFrameRustCurrentWallpaper("""{"monitors":{}}"""));
+    }
+
+    [Fact]
+    public void BuildFrameRustWorkerArguments_UsesAllDisplaysOrExplicitMonitor()
+    {
+        var all = WallpaperSourceMath.BuildFrameRustWorkerArguments(@"D:/wp/scene", "default", "per_monitor");
+        Assert.Equal(new[] { "run-wallpaper", @"D:/wp/scene", "--no-tray", "--all-displays" }, all);
+
+        var span = WallpaperSourceMath.BuildFrameRustWorkerArguments(@"D:/wp/scene", "default", "span");
+        Assert.Equal(new[] { "run-wallpaper", @"D:/wp/scene", "--no-tray", "--all-displays", "--span" }, span);
+
+        var monitor = WallpaperSourceMath.BuildFrameRustWorkerArguments(@"D:/wp/scene", "DISPLAY1", "per_monitor");
+        Assert.Equal(new[] { "run-wallpaper", @"D:/wp/scene", "--no-tray", "--monitor", "DISPLAY1" }, monitor);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_FrameRustTarget_ClosesWeAndLivelyThenOpensFrameRust()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true, wePath: null,
+            enableLively: true, livelyPath: null,
+            enableStatic: true, staticPath: @"C:/Windows/Web/Wallpaper/img0.jpg",
+            originalStaticWallpaper: @"C:/Windows/Web/Wallpaper/img0.jpg",
+            originalWeWallpaper: @"D:/WE/orig/scene.pkg",
+            originalLivelyWallpaper: @"D:/Lively/orig",
+            isWeRunning: true, weSuppressedByUs: false, weControlledByUs: false,
+            isLivelyRunning: true, livelySuppressedByUs: false, livelyControlledByUs: false,
+            forceCloseDynamic: false,
+            enableFrameRust: true, frameRustPath: @"D:/Steam/workshop/431960/3719111841",
+            originalFrameRustWallpaper: @"D:/Steam/workshop/431960/orig",
+            isFrameRustRunning: true, frameRustSuppressedByUs: true, frameRustControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.LivelyAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.FrameRustAction);
+        Assert.Equal(@"D:/Steam/workshop/431960/3719111841", plan.FrameRustWallpaperPath);
+        Assert.Null(plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_StaticWhileFrameRustRunning_ClosesFrameRust()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false, wePath: null,
+            enableLively: false, livelyPath: null,
+            enableStatic: true, staticPath: @"D:/Bing/today.jpg",
+            originalStaticWallpaper: null, originalWeWallpaper: null, originalLivelyWallpaper: null,
+            isWeRunning: false, weSuppressedByUs: false, weControlledByUs: false,
+            isLivelyRunning: false, livelySuppressedByUs: false, livelyControlledByUs: false,
+            forceCloseDynamic: false,
+            enableFrameRust: true, frameRustPath: null,
+            originalFrameRustWallpaper: @"D:/frame/orig",
+            isFrameRustRunning: true, frameRustSuppressedByUs: false, frameRustControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.FrameRustAction);
+        Assert.Equal(@"D:/Bing/today.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_UnassignedDesktopAfterTouchingFrameRust_RestoresOriginalFrameRust()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false, wePath: null,
+            enableLively: false, livelyPath: null,
+            enableStatic: true, staticPath: null,
+            originalStaticWallpaper: @"C:/Windows/Web/Wallpaper/img0.jpg",
+            originalWeWallpaper: null, originalLivelyWallpaper: null,
+            isWeRunning: false, weSuppressedByUs: false, weControlledByUs: false,
+            isLivelyRunning: false, livelySuppressedByUs: false, livelyControlledByUs: false,
+            forceCloseDynamic: false,
+            enableFrameRust: false, frameRustPath: null,
+            originalFrameRustWallpaper: @"D:/frame/orig",
+            isFrameRustRunning: false, frameRustSuppressedByUs: false, frameRustControlledByUs: true);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.FrameRustAction);
+        Assert.Equal(@"D:/frame/orig", plan.FrameRustWallpaperPath);
+        Assert.True(plan.IsRestoringOriginalFrameRust);
+        Assert.Equal(@"C:/Windows/Web/Wallpaper/img0.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_WeTarget_ClosesFrameRustToo()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: true, wePath: @"D:/WE/scene.pkg",
+            enableLively: false, livelyPath: null,
+            enableStatic: false, staticPath: null,
+            originalStaticWallpaper: null, originalWeWallpaper: null, originalLivelyWallpaper: null,
+            isWeRunning: false, weSuppressedByUs: false, weControlledByUs: false,
+            isLivelyRunning: false, livelySuppressedByUs: false, livelyControlledByUs: false,
+            forceCloseDynamic: false,
+            enableFrameRust: false, frameRustPath: null,
+            originalFrameRustWallpaper: null,
+            isFrameRustRunning: true, frameRustSuppressedByUs: false, frameRustControlledByUs: false);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Open, plan.WeAction);
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.FrameRustAction);
+    }
+
+    [Fact]
+    public void BingCacheFileName_SanitizesDateAndNeverEscapesCacheDirectory()
+    {
+        var name = WallpaperSourceMath.BingCacheFileName("../../2026:11/30", "标题");
+        Assert.Equal(Path.GetFileName(name), name);
+        Assert.StartsWith("bing_", name);
+        Assert.DoesNotContain("..", name);
+        foreach (var c in Path.GetInvalidFileNameChars())
+        {
+            Assert.DoesNotContain(c, name);
+        }
+    }
+
+    [Fact]
+    public void ParseFrameRustCurrentWallpaper_PrefersConfiguredMonitorThenDefault()
+    {
+        var json = """
+            {"monitors":{"default":{"wallpaper_path":"D:/wp/default"},"DISPLAY2":{"wallpaper_path":"D:/wp/d2"}}}
+            """;
+        Assert.Equal(@"D:/wp/d2", WallpaperSourceMath.ParseFrameRustCurrentWallpaper(json, "display2"));
+        Assert.Equal(@"D:/wp/default", WallpaperSourceMath.ParseFrameRustCurrentWallpaper(json, "DISPLAY9"));
+        Assert.Equal(@"D:/wp/default", WallpaperSourceMath.ParseFrameRustCurrentWallpaper(json));
+    }
+
+    [Fact]
+    public void ResolveSwitchPlan_FrameRustControlledWithoutOriginal_ClosesOrphanWorkerInsteadOfLaunching()
+    {
+        var plan = WallpaperSourceMath.ResolveSwitchPlan(
+            enableWe: false, wePath: null,
+            enableLively: false, livelyPath: null,
+            enableStatic: true, staticPath: null,
+            originalStaticWallpaper: @"C:/Windows/Web/Wallpaper/img0.jpg",
+            originalWeWallpaper: null, originalLivelyWallpaper: null,
+            isWeRunning: false, weSuppressedByUs: false, weControlledByUs: false,
+            isLivelyRunning: false, livelySuppressedByUs: false, livelyControlledByUs: false,
+            forceCloseDynamic: false,
+            enableFrameRust: false, frameRustPath: null,
+            originalFrameRustWallpaper: null,
+            isFrameRustRunning: true, frameRustSuppressedByUs: false, frameRustControlledByUs: true);
+
+        Assert.Equal(WallpaperSourceMath.DynamicWallpaperAction.Close, plan.FrameRustAction);
+        Assert.Null(plan.FrameRustWallpaperPath);
+        Assert.False(plan.IsRestoringOriginalFrameRust);
+        Assert.Equal(@"C:/Windows/Web/Wallpaper/img0.jpg", plan.StaticWallpaperPath);
     }
 }

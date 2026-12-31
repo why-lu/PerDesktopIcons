@@ -65,23 +65,29 @@ public sealed class UndoStore
         {
             try
             {
-                if (!File.Exists(_undoFilePath))
+                if (File.Exists(_undoFilePath))
                 {
-                    return;
+                    var json = File.ReadAllText(_undoFilePath);
+                    var items = JsonSerializer.Deserialize<List<UndoEntry>>(json);
+                    if (items is not null)
+                    {
+                        _stack.Clear();
+                        _stack.AddRange(items.Where(i =>
+                            i is not null &&
+                            !string.IsNullOrEmpty(i.BackupPath) && File.Exists(i.BackupPath) &&
+                            IconSyncMath.IsValidDesktopKey(i.DesktopKey) &&
+                            IconSyncMath.IsSafeIconFileName(i.Name)));
+                    }
                 }
-                var json = File.ReadAllText(_undoFilePath);
-                var items = JsonSerializer.Deserialize<List<UndoEntry>>(json);
-                if (items is not null)
-                {
-                    _stack.Clear();
-                    _stack.AddRange(items.Where(i =>
-                        !string.IsNullOrEmpty(i.BackupPath) && File.Exists(i.BackupPath)));
-                }
-                CleanupOldBackupsLocked();
             }
             catch (Exception ex)
             {
                 AppLogger.Info($"加载撤销栈失败：{ex.Message}");
+            }
+            finally
+            {
+                // undo.json 不存在或损坏时也要清理过期备份目录，避免旧备份永久占用空间
+                CleanupOldBackupsLocked();
             }
         }
     }
@@ -157,7 +163,7 @@ public sealed class UndoStore
                 {
                     if (new DirectoryInfo(dir).CreationTimeUtc < cutoff)
                     {
-                        Directory.Delete(dir, true);
+                        DeleteDirectoryForce(dir);
                         removed++;
                     }
                 }
@@ -178,6 +184,33 @@ public sealed class UndoStore
         {
             AppLogger.Info($"清理备份失败：{ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 递归删除目录（含只读文件/目录）：撤销备份由 File.Copy 从只读源文件复制而来会继承只读属性，
+    /// 直接用 Directory.Delete 会因访问被拒绝而永远清不掉旧备份。
+    /// </summary>
+    private static void DeleteDirectoryForce(string directory)
+    {
+        foreach (var file in Directory.GetFiles(directory))
+        {
+            IconFileMover.DeleteFileForce(file);
+        }
+        foreach (var sub in Directory.GetDirectories(directory))
+        {
+            if ((File.GetAttributes(sub) & FileAttributes.ReparsePoint) != 0)
+            {
+                Directory.Delete(sub);
+                continue;
+            }
+            DeleteDirectoryForce(sub);
+        }
+        var attributes = File.GetAttributes(directory);
+        if ((attributes & FileAttributes.ReadOnly) != 0)
+        {
+            File.SetAttributes(directory, attributes & ~FileAttributes.ReadOnly);
+        }
+        Directory.Delete(directory, recursive: false);
     }
 
     private void SaveLocked()

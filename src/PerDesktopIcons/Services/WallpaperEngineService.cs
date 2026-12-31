@@ -33,11 +33,14 @@ public static class WallpaperEngineService
             };
             foreach (var path in uninstalls)
             {
-                using var key = Registry.LocalMachine.OpenSubKey(path) ?? Registry.CurrentUser.OpenSubKey(path);
+                // 只信任 HKLM：本程序以管理员运行，不能依据普通用户可写的 HKCU 项去执行任意目录的程序
+                using var key = Registry.LocalMachine.OpenSubKey(path);
                 var loc = key?.GetValue("InstallLocation") as string;
-                if (!string.IsNullOrEmpty(loc) && Directory.Exists(loc))
+                if (!string.IsNullOrWhiteSpace(loc) &&
+                    Path.IsPathFullyQualified(loc.Trim()) &&
+                    Directory.Exists(loc.Trim()))
                 {
-                    return loc;
+                    return Path.GetFullPath(loc.Trim());
                 }
             }
         }

@@ -169,4 +169,30 @@ public sealed class InitialBackupServiceTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void TryReadManifest_NormalizesNullLists()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var dir = Path.Combine(root, "Manual-null");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, InitialBackupService.ManifestFileName),
+                "{\"CreatedAtUtc\":\"2026-01-01T00:00:00Z\",\"Kind\":\"Manual\",\"CopiedCount\":1,\"SkippedLargeFiles\":null,\"FailedFiles\":null}");
+
+            var manifest = InitialBackupService.TryReadManifest(dir);
+
+            Assert.NotNull(manifest);
+            Assert.NotNull(manifest!.SkippedLargeFiles);
+            Assert.NotNull(manifest.FailedFiles);
+            var (latest, count) = InitialBackupService.GetBackupSummary(root);
+            Assert.Equal(1, count);
+            Assert.Equal(1, latest!.CopiedCount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
 }

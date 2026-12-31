@@ -51,9 +51,12 @@ public static class LivelyWallpaperService
                     var name = key?.GetValue("DisplayName") as string;
                     if (name is null || !name.Contains("Lively", StringComparison.OrdinalIgnoreCase)) continue;
                     var loc = key?.GetValue("InstallLocation") as string;
-                    if (!string.IsNullOrEmpty(loc) && Directory.Exists(loc) && File.Exists(Path.Combine(loc, "Lively.exe")))
+                    if (!string.IsNullOrWhiteSpace(loc) &&
+                        Path.IsPathFullyQualified(loc.Trim()) &&
+                        Directory.Exists(loc.Trim()) &&
+                        File.Exists(Path.Combine(loc.Trim(), "Lively.exe")))
                     {
-                        return loc;
+                        return Path.GetFullPath(loc.Trim());
                     }
                 }
             }

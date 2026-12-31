@@ -333,4 +333,40 @@ public sealed class UiStateMathTests
     {
         Assert.Equal(expected, UiStateMath.FormatCleanIconDisplayName(name, fileName));
     }
+
+    [Fact]
+    public void ResolveActiveWallpaperHero_FrameRustSitsBetweenLivelyAndStatic()
+    {
+        const string framePath = @"D://Steam//workshop//431960//3719111841";
+        const string framePreview = @"D://Steam//workshop//431960//3719111841//preview.jpg";
+        const string livelyPath = @"D://Lively//fluid";
+        const string staticPath = @"C://Windows//Web//Wallpaper//img0.jpg";
+
+        // Lively enabled -> Lively wins over frame-rust
+        var withLively = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: null, weName: null, wePreviewPath: null,
+            enableLively: true, livelyPath: livelyPath, livelyName: "Fluid", livelyPreviewPath: null,
+            enableStatic: true, staticPath: staticPath, bingCacheDir: null,
+            enableFrameRust: true, frameRustPath: framePath, frameRustName: "Kal'tsit", frameRustPreviewPath: framePreview);
+        Assert.Equal(WallpaperHeroSource.LivelyWallpaper, withLively.Source);
+
+        // Lively off -> frame-rust wins over static
+        var frameOnly = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: null, weName: null, wePreviewPath: null,
+            enableLively: false, livelyPath: livelyPath, livelyName: "Fluid", livelyPreviewPath: null,
+            enableStatic: true, staticPath: staticPath, bingCacheDir: null,
+            enableFrameRust: true, frameRustPath: framePath, frameRustName: "Kal'tsit", frameRustPreviewPath: framePreview);
+        Assert.Equal(WallpaperHeroSource.FrameRust, frameOnly.Source);
+        Assert.Equal("frame-rust", frameOnly.SourceBadge);
+        Assert.Equal("Kal'tsit", frameOnly.DisplayName);
+        Assert.Equal(framePreview, frameOnly.PreviewPath);
+
+        // frame-rust disabled -> static
+        var staticOnly = UiStateMath.ResolveActiveWallpaperHero(
+            enableWe: false, wePath: null, weName: null, wePreviewPath: null,
+            enableLively: false, livelyPath: null, livelyName: null, livelyPreviewPath: null,
+            enableStatic: true, staticPath: staticPath, bingCacheDir: null,
+            enableFrameRust: false, frameRustPath: framePath, frameRustName: "Kal'tsit", frameRustPreviewPath: framePreview);
+        Assert.Equal(WallpaperHeroSource.StaticImage, staticOnly.Source);
+    }
 }

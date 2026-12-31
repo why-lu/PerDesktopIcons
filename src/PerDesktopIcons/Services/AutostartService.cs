@@ -68,10 +68,16 @@ public static class AutostartService
                 }
                 else
                 {
+                    // 先用 /Query 判断任务是否存在（只看退出码，不受系统语言影响）：
+                    // 任务本来就不存在时视为关闭成功，避免删除失败的错误文本因语言不同被误报为失败。
+                    var query = RunSchtasks($"/Query /TN \"{TaskName}\"");
+                    if (!query.Success)
+                    {
+                        AppLogger.Info("开机自启已关闭（计划任务原本不存在）");
+                        return true;
+                    }
                     var r = RunSchtasks($"/Delete /TN \"{TaskName}\" /F");
-                    if (!r.Success && !r.Text.Contains("找不到", StringComparison.Ordinal) &&
-                        !r.Text.Contains("not found", StringComparison.OrdinalIgnoreCase) &&
-                        !r.Text.Contains("cannot find", StringComparison.OrdinalIgnoreCase))
+                    if (!r.Success)
                     {
                         AppLogger.Info($"删除自启任务失败：{r.Text.Trim()}");
                         return false;
