@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace PerDesktopIcons.Models;
 
 /// <summary>GitHub Releases 上查到的一个可更新版本信息。</summary>
@@ -155,18 +153,10 @@ public static class UpdateMath
     /// <summary>
     /// 构造 .cmd 更新脚本。由 C# 传入固定格式的时间戳目录（不依赖区域相关的 %DATE%/%TIME% 切片），
     /// 替换成功重启后自动清理临时下载、解压和本次备份目录，避免每次 120MB 更新持续占用磁盘。
+    /// 注意：脚本只保留纯 ASCII 的 cmd 命令，不调用隐藏窗口的编码脚本解释器——
+    /// 该写法会被火绒启发式判定为 HEUR:Trojan/Veil.a 并隔离脚本，导致更新直接失败；
+    /// 更新重启提示改由主程序退出前用系统原生 MessageBox 展示。
     /// </summary>
-    private static string BuildRestartNoticeCommand(string title, string message)
-    {
-        static string EscapePowerShellLiteral(string value) => value.Replace("'", "''", StringComparison.Ordinal);
-
-        return "Add-Type -AssemblyName System.Windows.Forms; " +
-               $"[System.Windows.Forms.MessageBox]::Show('{EscapePowerShellLiteral(message)}', " +
-               $"'{EscapePowerShellLiteral(title)}', " +
-               "[System.Windows.Forms.MessageBoxButtons]::OK, " +
-               "[System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null";
-    }
-
     public static string BuildUpdateScript(
         string appDir,
         string stagingDir,
@@ -174,17 +164,13 @@ public static class UpdateMath
         string backupDir,
         string logPath,
         string exeName,
-        int pid,
-        string restartNotice = "The update is being applied. The app will restart automatically. Windows may show a User Account Control prompt afterward. Select Yes to continue.",
-        string restartTitle = "PerDesktopIcons Update")
+        int pid)
     {
         EnsureSeparate(appDir, stagingDir, downloadDir, backupDir, Path.GetDirectoryName(logPath)!);
         var cleanAppDir = appDir.TrimEnd('\\', '/');
         var cleanStaging = stagingDir.TrimEnd('\\', '/');
         var cleanDownload = downloadDir.TrimEnd('\\', '/');
         var cleanBackup = backupDir.TrimEnd('\\', '/');
-        var restartNoticeCommand = BuildRestartNoticeCommand(restartTitle, restartNotice);
-        var encodedRestartNotice = Convert.ToBase64String(Encoding.Unicode.GetBytes(restartNoticeCommand));
 
         return $@"@echo off
 chcp 65001 >NUL
@@ -222,8 +208,6 @@ if not exist ""%APPDIR%"" (
   call :log ""Error: app directory not found, abort""
   goto fail
 )
-
-powershell.exe -NoProfile -NonInteractive -STA -WindowStyle Hidden -EncodedCommand {encodedRestartNotice} >NUL 2>&1
 
 rem Exclude legacy update artifacts and user data when installed in the data root.
 robocopy ""%APPDIR%"" ""%BACKUP%"" /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD ""%APPDIR%\Update"" ""%APPDIR%\Backups"" ""%APPDIR%\DesktopIcons"" ""%APPDIR%\Undo"" ""%APPDIR%\Wallpapers"" >>""%LOG%"" 2>&1

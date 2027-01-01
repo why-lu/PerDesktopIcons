@@ -1,5 +1,5 @@
 #define MyAppName "PerDesktopIcons"
-#define MyAppVersion "2.8.0"
+#define MyAppVersion "2.8.1"
 #define MyAppPublisher "PerDesktopIcons"
 #define MyAppExeName "PerDesktopIcons.exe"
 

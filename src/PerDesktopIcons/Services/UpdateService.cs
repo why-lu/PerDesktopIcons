@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
 
@@ -375,8 +376,7 @@ public sealed class UpdateService : IDisposable
         ValidateUpdatePaths();
         var backupDir = Path.Combine(UpdateRoot, "backup", DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + pid);
         var script = UpdateMath.BuildUpdateScript(
-            appDir, StagingDir, DownloadDir, backupDir, LogPath, ExeName, pid,
-            LocalizationService.T("Update.RestartNotice"), LocalizationService.T("Update.RestartTitle"));
+            appDir, StagingDir, DownloadDir, backupDir, LogPath, ExeName, pid);
         // 脚本内容全为 ASCII：CMD 用系统代码页解析，显式指定 UTF-8 无 BOM + CRLF 换行。
         script = script.Replace("\r\n", "\n").Replace("\n", "\r\n");
         AtomicFileStore.WriteAllTextAtomic(ScriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -391,6 +391,19 @@ public sealed class UpdateService : IDisposable
             WorkingDirectory = UpdateRoot,
         };
         Process.Start(psi);
+    }
+
+    /// <summary>
+    /// 在退出主程序前以系统原生消息框显示重启/UAC 提示。
+    /// 旧版把该提示写成脚本里的隐藏编码脚本调用，会被火绒等杀软启发式判定为木马并隔离整个更新脚本。
+    /// </summary>
+    public static void ShowRestartNotice()
+    {
+        NativeMethods.MessageBoxW(
+            IntPtr.Zero,
+            LocalizationService.T("Update.RestartNotice"),
+            LocalizationService.T("Update.RestartTitle"),
+            NativeMethods.MB_OK | NativeMethods.MB_ICONINFORMATION | NativeMethods.MB_SETFOREGROUND | NativeMethods.MB_TOPMOST);
     }
 
     public void Dispose()

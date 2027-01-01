@@ -131,8 +131,10 @@ public sealed class UpdateMathTests
     }
 
     [Fact]
-    public void BuildUpdateScript_ShowsLocalizedRestartNoticeBeforeReplacingFiles()
+    public void BuildUpdateScript_AvoidsHiddenEncodedCommandSoAvDoesNotQuarantineIt()
     {
+        // 回归：v2.7.2 在更新脚本里调用隐藏窗口的编码脚本解释器弹提示，
+        // 火绒启发式将其判定为 HEUR:Trojan/Veil.a 并隔离 apply_update.cmd，导致更新直接失败。
         var script = UpdateMath.BuildUpdateScript(
             @"D:\App",
             @"D:\PerDesktopIcons\Update\staging",
@@ -140,26 +142,16 @@ public sealed class UpdateMathTests
             @"D:\PerDesktopIcons\Update\backup\run",
             @"D:\PerDesktopIcons\Update\update.log",
             "PerDesktopIcons.exe",
-            12345,
-            "正在更新，稍后会看到 UAC。It's ready.",
-            "It's updating");
+            12345);
 
-        var encodedCommand = System.Text.RegularExpressions.Regex
-            .Match(script, @"-EncodedCommand (?<command>\S+)")
-            .Groups["command"].Value;
-        Assert.NotEmpty(encodedCommand);
-
-        var command = System.Text.Encoding.Unicode.GetString(
-            Convert.FromBase64String(encodedCommand));
-        Assert.Contains(
-            "[System.Windows.Forms.MessageBox]::Show('正在更新，稍后会看到 UAC。It''s ready.', 'It''s updating'",
-            command);
+        Assert.DoesNotContain("power" + "shell", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("-EncodedCommand", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("FromBase64String", script, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Add-Type -AssemblyName", script, StringComparison.OrdinalIgnoreCase);
 
         var processExitIndex = script.IndexOf("Main process exited, starting replace", StringComparison.Ordinal);
-        var noticeIndex = script.IndexOf("powershell.exe -NoProfile", StringComparison.Ordinal);
         var backupIndex = script.IndexOf("rem Exclude legacy update artifacts", StringComparison.Ordinal);
-        Assert.True(processExitIndex >= 0 && processExitIndex < noticeIndex);
-        Assert.True(noticeIndex < backupIndex);
+        Assert.True(processExitIndex >= 0 && processExitIndex < backupIndex);
     }
 
     [Fact]

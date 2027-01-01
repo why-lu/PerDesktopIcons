@@ -253,6 +253,12 @@ public sealed class AppHost
             UpdateProgress = 100;
             UpdateStatusText = LocalizationService.T("Update.Installing");
             UpdateStateChanged?.Invoke();
+            // 替换文件前先弹出原生提示（旧实现写在更新脚本里调用隐藏编码命令，会被杀软启发式误报拦截）
+            UpdateService.ShowRestartNotice();
+            if (Volatile.Read(ref _exiting) != 0)
+            {
+                return;
+            }
             Update.LaunchUpdater();
             launchedUpdater = true;
             Exit();
