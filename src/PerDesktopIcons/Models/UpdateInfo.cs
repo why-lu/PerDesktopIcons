@@ -197,6 +197,31 @@ public static class UpdateMath
         IsHex64(expectedHex) &&
         string.Equals(actualHex.Trim(), expectedHex.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// 解析下载响应并决定是否续传：206 且 Content-Range 起点等于本地已有字节数时从该偏移追加；
+    /// 200 表示服务器忽略 Range，需要从头写入（截断已有文件）。StartOffset 为 -1 表示 206 范围与本地不匹配，
+    /// 响应体不可复用。返回的 TotalLength 未知时为 -1。
+    /// </summary>
+    public static (long StartOffset, bool Append, long TotalLength) ResolveDownloadResponse(
+        long existingBytes,
+        int statusCode,
+        long? contentRangeFrom,
+        long? contentRangeLength,
+        long? contentLength)
+    {
+        if (statusCode == 206)
+        {
+            if (existingBytes <= 0 || !contentRangeFrom.HasValue || contentRangeFrom.Value != existingBytes)
+            {
+                return (-1, false, contentRangeLength ?? -1);
+            }
+            var total = contentRangeLength
+                        ?? (contentLength.HasValue ? existingBytes + contentLength.Value : -1);
+            return (existingBytes, true, total >= 0 ? total : -1);
+        }
+        return (0, false, contentLength ?? -1);
+    }
+
     private static bool IsHex64(string value)
     {
         var s = value.Trim();

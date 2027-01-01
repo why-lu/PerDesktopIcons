@@ -253,4 +253,40 @@ public sealed class UpdateMathTests
             $"{hash}  PerDesktopIcons-Win11-x64.zip\n{other}  PerDesktopIcons-Win11-x64.zip",
             "PerDesktopIcons-Win11-x64.zip"));
     }
+
+    [Fact]
+    public void ResolveDownloadResponse_PlansResumeOnlyForMatchingPartialContentRange()
+    {
+        var resume = UpdateMath.ResolveDownloadResponse(4096, 206, 4096, 10000, 5904);
+        Assert.True(resume.Append);
+        Assert.Equal(4096, resume.StartOffset);
+        Assert.Equal(10000, resume.TotalLength);
+
+        // 总长度可从 Content-Range 或“已有 + 剩余 Content-Length”推算；都缺失时为未知 -1
+        var fromLength = UpdateMath.ResolveDownloadResponse(100, 206, 100, null, 900);
+        Assert.True(fromLength.Append);
+        Assert.Equal(1000, fromLength.TotalLength);
+        var unknown = UpdateMath.ResolveDownloadResponse(100, 206, 100, null, null);
+        Assert.True(unknown.Append);
+        Assert.Equal(-1, unknown.TotalLength);
+
+        // 206 起点与本地文件不一致时不能续写，必须丢弃响应并重下
+        var mismatch = UpdateMath.ResolveDownloadResponse(4096, 206, 0, 10000, 10000);
+        Assert.False(mismatch.Append);
+        Assert.Equal(-1, mismatch.StartOffset);
+    }
+
+    [Fact]
+    public void ResolveDownloadResponse_RestartsWhenServerIgnoresRange()
+    {
+        var full = UpdateMath.ResolveDownloadResponse(4096, 200, null, null, 10000);
+        Assert.False(full.Append);
+        Assert.Equal(0, full.StartOffset);
+        Assert.Equal(10000, full.TotalLength);
+
+        var withoutLength = UpdateMath.ResolveDownloadResponse(4096, 200, null, null, null);
+        Assert.False(withoutLength.Append);
+        Assert.Equal(0, withoutLength.StartOffset);
+        Assert.Equal(-1, withoutLength.TotalLength);
+    }
 }

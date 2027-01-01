@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -25,7 +27,9 @@ public sealed class UpdateService : IDisposable
     private const string ExeName = "PerDesktopIcons.exe";
 
     private static readonly TimeSpan MetadataTimeout = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
+    // 不再按总时长取消下载（慢速网络下 130MB 自包含包可能超过 10 分钟）；
+    // 仅在连续 60 秒没有收到任何新数据时判定停滞并重试。
+    private static readonly TimeSpan DownloadStallTimeout = TimeSpan.FromSeconds(60);
     private const int MaxDownloadAttempts = 3;
 
     private static readonly string UpdateRoot = AppPaths.Update;
@@ -241,7 +245,14 @@ public sealed class UpdateService : IDisposable
             }
             Directory.CreateDirectory(StagingDir);
 
-            var zipPath = Path.Combine(DownloadDir, AssetName);
+            // 临时 zip 按版本命名，避免把旧版本残留的半截文件误当作本次续传起点；
+            // 同版本重试时则可保留已下载部分继续断点续传。
+            var versionToken = new string(info.Version.Where(ch => char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_').ToArray());
+            if (versionToken.Length == 0)
+            {
+                versionToken = "latest";
+            }
+            var zipPath = Path.Combine(DownloadDir, $"PerDesktopIcons-Win11-x64-{versionToken}.zip");
             var downloaded = await DownloadWithRetryAsync(info.DownloadUrl, zipPath, progress, ct).ConfigureAwait(false);
             if (!downloaded)
             {
@@ -281,32 +292,85 @@ public sealed class UpdateService : IDisposable
         for (var attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
         {
             using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            attemptCts.CancelAfter(DownloadTimeout);
             try
             {
-                progress?.Report(0);
-                using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token).ConfigureAwait(false);
+                var existingBytes = File.Exists(destPath) ? new FileInfo(destPath).Length : 0;
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                if (existingBytes > 0)
+                {
+                    request.Headers.Range = new RangeHeaderValue(existingBytes, null);
+                    AppLogger.Info($"下载更新包第 {attempt}/{MaxDownloadAttempts} 次尝试：已有 {FormatMegabytes(existingBytes)}，尝试断点续传");
+                }
+                else
+                {
+                    AppLogger.Info($"下载更新包第 {attempt}/{MaxDownloadAttempts} 次尝试");
+                }
+
+                attemptCts.CancelAfter(DownloadStallTimeout);
+                using var resp = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token).ConfigureAwait(false);
+                if (resp.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable && existingBytes > 0)
+                {
+                    TryDeleteFile(destPath);
+                    throw new IOException("服务器拒绝续传范围，已清理临时文件，将在下次重试时重新下载");
+                }
                 resp.EnsureSuccessStatusCode();
-                var total = resp.Content.Headers.ContentLength ?? 0;
+
+                var contentRange = resp.Content.Headers.ContentRange;
+                var plan = UpdateMath.ResolveDownloadResponse(
+                    existingBytes,
+                    (int)resp.StatusCode,
+                    contentRange?.From,
+                    contentRange?.Length,
+                    resp.Content.Headers.ContentLength);
+                if (plan.StartOffset < 0)
+                {
+                    TryDeleteFile(destPath);
+                    throw new IOException("服务器返回的续传范围与本地临时文件不匹配，已清理临时文件，将在下次重试时重新下载");
+                }
+                if (plan.Append && plan.TotalLength > 0)
+                {
+                    AppLogger.Info($"从 {FormatMegabytes(plan.StartOffset)} 处续传（总大小 {FormatMegabytes(plan.TotalLength)}）");
+                }
+
                 await using var src = await resp.Content.ReadAsStreamAsync(attemptCts.Token).ConfigureAwait(false);
-                await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                await using var dst = new FileStream(
+                    destPath,
+                    plan.Append ? FileMode.Append : FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None);
                 var buffer = new byte[81920];
-                long read = 0;
-                var lastPercent = 0;
+                long received = plan.StartOffset;
+                var lastPercent = -1;
+                if (plan.TotalLength > 0)
+                {
+                    // 首次从头下载时也报告 0%，续传时从已有字节数对应的百分比继续，避免重试后进度条停留在旧值。
+                    lastPercent = (int)Math.Clamp(received * 100 / plan.TotalLength, 0, 100);
+                    progress?.Report(lastPercent);
+                }
                 int n;
                 while ((n = await src.ReadAsync(buffer, attemptCts.Token).ConfigureAwait(false)) > 0)
                 {
                     await dst.WriteAsync(buffer.AsMemory(0, n), attemptCts.Token).ConfigureAwait(false);
-                    read += n;
-                    if (total > 0)
+                    received += n;
+                    // 每收到数据就重置停滞计时器：只要还在持续下载，慢速网络也不会被误判超时。
+                    attemptCts.CancelAfter(DownloadStallTimeout);
+                    if (plan.TotalLength > 0)
                     {
-                        var percent = (int)Math.Clamp(read * 100 / total, 0, 100);
+                        var percent = (int)Math.Clamp(received * 100 / plan.TotalLength, 0, 100);
                         if (percent != lastPercent)
                         {
                             lastPercent = percent;
                             progress?.Report(percent);
                         }
                     }
+                }
+                if (plan.TotalLength > 0 && received != plan.TotalLength)
+                {
+                    throw new IOException($"下载不完整：收到 {received}/{plan.TotalLength} 字节");
+                }
+                if (received == 0)
+                {
+                    throw new IOException("服务器返回了空内容");
                 }
                 return true;
             }
@@ -316,7 +380,10 @@ public sealed class UpdateService : IDisposable
             }
             catch (Exception ex)
             {
-                AppLogger.Warn($"下载更新包第 {attempt}/{MaxDownloadAttempts} 次失败：{ex.Message}");
+                var reason = attemptCts.IsCancellationRequested
+                    ? $"下载停滞超过 {DownloadStallTimeout.TotalSeconds:0} 秒"
+                    : ex.Message;
+                AppLogger.Warn($"下载更新包第 {attempt}/{MaxDownloadAttempts} 次失败：{reason}");
                 if (attempt == MaxDownloadAttempts)
                 {
                     return false;
@@ -325,6 +392,23 @@ public sealed class UpdateService : IDisposable
             }
         }
         return false;
+    }
+
+    private static string FormatMegabytes(long bytes) => $"{bytes / 1048576.0:0.0} MB";
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"清理未完成的更新包失败：{ex.Message}");
+        }
     }
 
     private async Task<bool> VerifyDownloadedZipAsync(string zipPath, string sha256Url, CancellationToken ct)
@@ -350,6 +434,8 @@ public sealed class UpdateService : IDisposable
         if (!UpdateMath.VerifySha256(actual, expected))
         {
             AppLogger.Error($"SHA-256 不匹配：expected={expected}, actual={actual}");
+            // 校验不通过的包已损坏或拼接错误，保留下来只会让下次续传继续失败，直接清理以便重下。
+            TryDeleteFile(zipPath);
             return false;
         }
         AppLogger.Info($"更新包 SHA-256 校验通过：{actual[..12]}...");
