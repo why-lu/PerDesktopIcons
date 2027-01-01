@@ -79,6 +79,20 @@ public sealed class UndoStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_CorruptUndoFile_BacksUpOriginalAndStartsEmpty()
+    {
+        var undoFile = Path.Combine(ConfigDir, "undo.json");
+        File.WriteAllText(undoFile, "{ not valid json");
+
+        var store = new UndoStore(ConfigDir, UndoRoot);
+        store.Load();
+
+        Assert.False(store.CanUndo);
+        var backup = Assert.Single(Directory.GetFiles(ConfigDir, "undo.json.corrupt.*"));
+        Assert.Equal("{ not valid json", File.ReadAllText(backup));
+    }
+
+    [Fact]
     public void BackupFile_RejectsJunctionUndoRoot()
     {
         var outside = Path.Combine(_root, "Outside");

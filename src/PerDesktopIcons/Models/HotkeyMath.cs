@@ -273,7 +273,7 @@ public static class HotkeyMath
             0xDC => "\\",
             0xDD => "]",
             0xDE => "'",
-            0xE2 => "\\",
+            0xE2 => "OEM_102",
             _ => $"VK(0x{virtualKey:X2})",
         };
     }

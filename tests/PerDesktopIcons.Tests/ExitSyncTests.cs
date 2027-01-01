@@ -177,6 +177,10 @@ public sealed class ExitSyncTests
             var journal = new ExitSyncJournal(dir);
 
             Assert.Empty(journal.Read());
+
+            // 损坏的原清单必须先留一份 .corrupt 备份，避免被后续退出同步覆盖后无从排查
+            var backup = Assert.Single(Directory.GetFiles(dir, "exit-sync.json.corrupt.*"));
+            Assert.Equal("{not-json", File.ReadAllText(backup));
         }
         finally
         {

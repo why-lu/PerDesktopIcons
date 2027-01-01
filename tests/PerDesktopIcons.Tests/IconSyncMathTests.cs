@@ -352,6 +352,10 @@ public sealed class IconSyncMathTests
     [InlineData("unknown", false)]
     [InlineData("UNKNOWN", false)]
     [InlineData(" unknown ", false)]
+    [InlineData("CON", false)]
+    [InlineData("nul", false)]
+    [InlineData("COM1.x", false)]
+    [InlineData("LPT1", false)]
     [InlineData("", false)]
     [InlineData("   ", false)]
     [InlineData(null, false)]
@@ -449,6 +453,21 @@ public sealed class IconSyncMathTests
     public void IsSafeIconFileName_RejectsWin32AliasesAndDeviceNames(string? name, bool expected)
     {
         Assert.Equal(expected, IconSyncMath.IsSafeIconFileName(name));
+    }
+
+    [Fact]
+    public void MergePhysicalIcons_UsesProvidedLabelSeparator()
+    {
+        var candidates = new[]
+        {
+            new IconSyncMath.IconCandidate("app.lnk", false, "Desktop 1", @"D://Store1//app.lnk", "key-1"),
+            new IconSyncMath.IconCandidate("app.lnk", false, "Desktop 2", @"D://Store2//app.lnk", "key-2"),
+        };
+
+        var icon = Assert.Single(IconSyncMath.MergePhysicalIcons(
+            candidates, "Other Desktop", "{0} ({1})", ", "));
+
+        Assert.Equal("Desktop 1, Desktop 2", icon.DesktopLabel);
     }
 
     [Fact]

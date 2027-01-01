@@ -105,9 +105,8 @@ public sealed partial class IconLibraryTab : UserControl
         _loading = false;
     }
 
-    private static bool AreSameLibraryItem(ManagedIconInfo a, ManagedIconInfo b) =>
-        a.IsPublic == b.IsPublic &&
-        string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+    private static string LibraryIconKey(ManagedIconInfo info) =>
+        (info.IsPublic ? "P|" : "U|") + info.Name;
 
     private async Task LoadLibraryAsync()
     {
@@ -138,7 +137,7 @@ public sealed partial class IconLibraryTab : UserControl
         UiStateMath.SyncCollection(
             _library,
             snapshot,
-            AreSameLibraryItem,
+            LibraryIconKey,
             (existing, incoming) => existing.UpdateMetadataFrom(incoming));
 
         ApplyLibraryFilter();
@@ -316,7 +315,7 @@ public sealed partial class IconLibraryTab : UserControl
                 matchDesktopsLabel: true))
             .ToList();
 
-        UiStateMath.SyncCollection(_libraryView, filtered, AreSameLibraryItem);
+        UiStateMath.SyncCollection(_libraryView, filtered, LibraryIconKey);
 
         var isEmpty = _libraryView.Count == 0;
         LibraryEmptyPanel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;

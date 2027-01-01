@@ -265,10 +265,21 @@ public sealed class IconChangeBackupService
         {
             state = JsonSerializer.Deserialize<BackupState>(text);
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            // state.json 被手工编辑坏或磁盘异常截断时按空状态自愈：
+            // state.json 被手工编辑坏或磁盘异常截断时先备份原文件，再按空状态自愈：
             // 否则 ReadState 抛异常会让所有后续添加/删除/撤销操作因“备份失败”被永久取消。
+            var backup = AtomicFileStore.BackupCorruptFile(path);
+            if (backup is not null)
+            {
+                // 已保留损坏原件后移除坏状态文件：避免每次读取都重复生成 .corrupt 备份
+                try { if (File.Exists(path)) IconFileMover.DeleteFileForce(path); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            AppLogger.Warn(backup is null
+                ? $"自动备份状态文件损坏，按空状态自愈：{ex.Message}"
+                : $"自动备份状态文件损坏，已备份至 {Path.GetFileName(backup)} 并按空状态自愈：{ex.Message}");
             state = null;
         }
         if (state is null) return new BackupState();

@@ -113,7 +113,8 @@ public static class CustomWallpaperService
             {
                 try
                 {
-                    if (!File.Exists(source) || !IsSupportedExtension(source))
+                    // 符号链接文件可能指向库外任意文件，拒绝导入/沿用，避免高权限进程被当成读取通道
+                    if (!File.Exists(source) || IconFileMover.IsLinkFile(source) || !IsSupportedExtension(source))
                     {
                         continue;
                     }

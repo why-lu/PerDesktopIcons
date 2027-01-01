@@ -109,6 +109,11 @@ public static class InitialBackupService
     {
         try
         {
+            // 快照目录或其上级目录被替换成目录联接时拒绝读取，避免经链接读取目录外清单
+            if (!IconFileMover.IsPathChainFreeOfLinks(snapshotDir))
+            {
+                return null;
+            }
             var path = Path.Combine(snapshotDir, ManifestFileName);
             if (!File.Exists(path) || IconFileMover.IsLinkFile(path))
             {
@@ -120,7 +125,10 @@ public static class InitialBackupService
             {
                 return null;
             }
-            // 旧版/手工编辑的清单可能显式写了 null 列表，补齐为空集合避免设置页统计时 NullReferenceException
+            // 旧版/手工编辑的清单可能显式写了 null 字符串或列表，补齐默认值避免设置页统计时 NullReferenceException
+            manifest.Kind ??= "Initial";
+            manifest.UserDesktop ??= string.Empty;
+            manifest.PublicDesktop ??= string.Empty;
             manifest.SkippedLargeFiles ??= new List<string>();
             manifest.FailedFiles ??= new List<string>();
             return manifest;
@@ -140,7 +148,10 @@ public static class InitialBackupService
             {
                 return (null, 0);
             }
+            // Backups 根目录下除桌面快照（Initial / Manual-*）外还可能有 IconChanges 等子目录，
+            // 只统计桌面备份目录，避免其他功能的数据被误计入备份份数或成为“最新备份”。
             var manifests = Directory.GetDirectories(backupsRoot)
+                .Where(IsDesktopBackupDirectory)
                 .Select(TryReadManifest)
                 .Where(m => m is not null)
                 .Cast<DesktopBackupManifest>()
@@ -152,6 +163,13 @@ public static class InitialBackupService
         {
             return (null, 0);
         }
+    }
+
+    private static bool IsDesktopBackupDirectory(string directory)
+    {
+        var name = Path.GetFileName(directory);
+        return string.Equals(name, InitialFolderName, StringComparison.OrdinalIgnoreCase) ||
+               name.StartsWith("Manual-", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void CopyDesktopFiles(

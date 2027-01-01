@@ -138,6 +138,8 @@ public sealed class DesktopIconSyncService : IDisposable
             AppLogger.Info($"启动时位于非基准桌面，先归位基准桌面再切入：{IconSyncMath.ShortKey(baselineKey)} -> {IconSyncMath.ShortKey(_currentKey)}");
             EnsurePublicSets();
             _journal.Write(baselineKey, _currentKey, SessionJournal.Phase.SwitchingOut);
+            // 退出后到本次启动之间基准桌面图标一直留在真实桌面，可能被用户调整过位置：搬出前先补抓一次坐标
+            SavePositions(baselineKey);
             MoveOutCurrent(baselineKey);
             _journal.Write(baselineKey, _currentKey, SessionJournal.Phase.SwitchingIn);
             _mover.EnsureFolder(_currentKey, DesktopSource.User);
@@ -278,7 +280,14 @@ public sealed class DesktopIconSyncService : IDisposable
                 }
                 if (staleIcons.Count > 0)
                 {
-                    _mover.MoveOut(staleKey, staleIcons, _ => { });
+                    _mover.MoveOut(staleKey, staleIcons, lockedName =>
+                    {
+                        // 被占用而滞留在桌面上的旧桌面图标必须登记归属，否则后续纳入新图标时会被误收进当前桌面
+                        lock (_sync)
+                        {
+                            _blockedByLock[lockedName] = staleKey;
+                        }
+                    });
                 }
             }
 
@@ -345,7 +354,18 @@ public sealed class DesktopIconSyncService : IDisposable
         }
         lock (_sync)
         {
-            _fsDebounce?.Change(TimeSpan.FromMilliseconds(900), Timeout.InfiniteTimeSpan);
+            if (_disposed)
+            {
+                return;
+            }
+            try
+            {
+                _fsDebounce?.Change(TimeSpan.FromMilliseconds(900), Timeout.InfiniteTimeSpan);
+            }
+            catch (ObjectDisposedException)
+            {
+                // 退出流程已释放防抖定时器：事件回调线程与 Dispose 并发时安全忽略
+            }
         }
     }
 
@@ -1221,7 +1241,8 @@ public sealed class DesktopIconSyncService : IDisposable
     public string? GetLivelyWallpaper(string key) => _wallpapers.GetLivelyWallpaper(key);
     public bool SetFrameRustWallpaper(string key, string? path) => _wallpapers.SetFrameRustWallpaper(key, path, _currentKey);
     public string? GetFrameRustWallpaper(string key) => _wallpapers.GetFrameRustWallpaper(key);
-    public void ApplyCurrentWallpaper(bool forceCloseDynamic = false) => _wallpapers.ApplyForDesktop(_currentKey, forceCloseDynamic);
+    public void ApplyCurrentWallpaper(bool forceCloseDynamic = false, bool restoreOriginalWhenStaticDisabled = false) =>
+        _wallpapers.ApplyForDesktop(_currentKey, forceCloseDynamic, restoreOriginalWhenStaticDisabled);
     public int CountDesktopsUsingWallpaper(string path) => _wallpapers.CountDesktopsUsingWallpaper(path);
     public (bool Deleted, int ClearedDesktops, bool CurrentDesktopAffected) RemoveCustomWallpaper(string path) =>
         _wallpapers.RemoveCustomWallpaper(path, _currentKey);
@@ -1297,7 +1318,8 @@ public sealed class DesktopIconSyncService : IDisposable
         return IconSyncMath.MergePhysicalIcons(
                 candidates,
                 LocalizationService.T("Common.OtherDesktop"),
-                LocalizationService.T("Library.OtherDesktopCount"))
+                LocalizationService.T("Library.OtherDesktopCount"),
+                LocalizationService.IsEnglish ? ", " : "、")
             .Select(m => new ManagedIconInfo
             {
                 Name = m.Name,
@@ -1403,12 +1425,17 @@ public sealed class DesktopIconSyncService : IDisposable
                 return false;
             }
             var names = SetFor(desktopKey, DesktopSource.User);
+            var publicNames = SetFor(desktopKey, DesktopSource.Public);
+            var userFolder = _mover.FolderFor(desktopKey, DesktopSource.User);
+            var publicFolder = _mover.FolderFor(desktopKey, DesktopSource.Public);
             fileName = IconSyncMath.ResolveAddedIconFileName(
                 sourcePath,
                 candidate => names.Contains(candidate, StringComparer.OrdinalIgnoreCase) ||
+                             publicNames.Contains(candidate, StringComparer.OrdinalIgnoreCase) ||
                              File.Exists(Path.Combine(UserDesktop, candidate)) ||
                              File.Exists(Path.Combine(PublicDesktop, candidate)) ||
-                             File.Exists(Path.Combine(_mover.FolderFor(desktopKey, DesktopSource.User), candidate)));
+                             File.Exists(Path.Combine(userFolder, candidate)) ||
+                             File.Exists(Path.Combine(publicFolder, candidate)));
 
             var folder = _mover.FolderFor(desktopKey, DesktopSource.User);
             Directory.CreateDirectory(folder);
@@ -1495,7 +1522,13 @@ public sealed class DesktopIconSyncService : IDisposable
                 if (!CanEditDesktop(expectedKey)) break;
                 if (RemoveOne(fileName, isPublic, batchId)) removed++;
             }
-            if (removed > 0) RefreshChangeBackup();
+            if (removed > 0)
+            {
+                // 批量删除只在全部处理完后统一保存配置并通知 Explorer 刷新一次，避免 N 个图标触发 N 次全量写盘
+                _config.Save();
+                DesktopIconLayout.Refresh();
+                RefreshChangeBackup();
+            }
         }
         return removed;
     }
@@ -1563,8 +1596,6 @@ public sealed class DesktopIconSyncService : IDisposable
             {
                 _undo.Push(entry);
             }
-            DesktopIconLayout.Refresh();
-            _config.Save();
             return true;
         }
         catch (Exception ex)
@@ -2066,7 +2097,17 @@ public sealed class DesktopIconSyncService : IDisposable
         });
     }
 
-    public void SetVisible(bool visible) => _ = SetVisibleAsync(visible);
+    public void SetVisible(bool visible) => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await SetVisibleAsync(visible).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"切换桌面图标显示状态异常：{ex.Message}");
+        }
+    });
 
     public async Task SetVisibleAsync(bool visible)
     {

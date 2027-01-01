@@ -77,7 +77,8 @@ public static class IconSyncMath
     public static IReadOnlyList<MergedIcon> MergePhysicalIcons(
         IEnumerable<IconCandidate> candidates,
         string unknownDesktopLabel = "其他桌面",
-        string unknownCountFormat = "{0}（{1} 个）")
+        string unknownCountFormat = "{0}（{1} 个）",
+        string labelSeparator = "、")
     {
         var result = new List<MergedIcon>();
         var groups = candidates.Where(c => !string.IsNullOrWhiteSpace(c.Name))
@@ -96,8 +97,8 @@ public static class IconSyncMath
                     ? string.Format(unknownCountFormat, l, unknown.Length)
                     : l);
             var path = group.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c.SourcePath))?.SourcePath ?? string.Empty;
-            result.Add(new MergedIcon(first.Name, first.IsPublic, string.Join("、", labels), path,
-                keys, string.Join("、", unknown)));
+            result.Add(new MergedIcon(first.Name, first.IsPublic, string.Join(labelSeparator, labels), path,
+                keys, string.Join(labelSeparator, unknown)));
         }
         return result;
     }
@@ -178,6 +179,7 @@ public static class IconSyncMath
         if (!string.Equals(key, value, StringComparison.Ordinal)) return false;
         if (value is "." or ".." || string.Equals(value, "unknown", StringComparison.OrdinalIgnoreCase)) return false;
         if (value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        if (IsReservedDeviceName(value)) return false;
         return Path.GetFileName(value).Equals(value, StringComparison.Ordinal);
     }
 
@@ -201,9 +203,14 @@ public static class IconSyncMath
         if (value is "." or "..") return false;
         if (!Path.GetFileName(name).Equals(name, StringComparison.Ordinal)) return false;
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
+        return !IsReservedDeviceName(name);
+    }
+
+    private static bool IsReservedDeviceName(string name)
+    {
         var dot = name.IndexOf('.');
         var baseName = (dot >= 0 ? name[..dot] : name).TrimEnd(' ');
-        return !ReservedDeviceNames.Contains(baseName);
+        return ReservedDeviceNames.Contains(baseName);
     }
 
     /// <summary>

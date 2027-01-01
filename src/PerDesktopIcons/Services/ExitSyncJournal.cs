@@ -73,6 +73,15 @@ public sealed class ExitSyncJournal
                 var state = JsonSerializer.Deserialize<State>(File.ReadAllText(_path));
                 return state?.Entries?.Where(e => e is not null).ToList() ?? (IReadOnlyList<ExitSyncEntry>)Array.Empty<ExitSyncEntry>();
             }
+            catch (JsonException ex)
+            {
+                // 清单损坏时先保留 .corrupt 备份再按无清单处理，避免本次退出直接覆盖掉可人工排查的原记录
+                var backup = AtomicFileStore.BackupCorruptFile(_path);
+                AppLogger.Warn(backup is null
+                    ? $"读退出同步清单失败（JSON 损坏，且备份失败），按无清单处理：{ex.Message}"
+                    : $"读退出同步清单失败（JSON 损坏），已备份至 {Path.GetFileName(backup)}，按无清单处理：{ex.Message}");
+                return Array.Empty<ExitSyncEntry>();
+            }
             catch (Exception ex)
             {
                 AppLogger.Info($"读退出同步清单失败（按无清单处理）：{ex.Message}");

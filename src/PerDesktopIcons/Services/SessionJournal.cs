@@ -89,6 +89,15 @@ public sealed class SessionJournal
                 return (state.CurrentDesktopKey, state.TargetDesktopKey,
                     (Phase)state.PhaseValue, state.LastWriteUtc);
             }
+            catch (JsonException ex)
+            {
+                // 会话日志损坏时先留一份 .corrupt 备份，后续写入会覆盖原文件
+                var backup = AtomicFileStore.BackupCorruptFile(_path);
+                AppLogger.Warn(backup is null
+                    ? $"读会话日志失败（JSON 损坏，且备份失败）：{ex.Message}"
+                    : $"读会话日志失败（JSON 损坏），已备份至 {Path.GetFileName(backup)}：{ex.Message}");
+                return null;
+            }
             catch (Exception ex)
             {
                 AppLogger.Info($"读会话日志失败：{ex.Message}");

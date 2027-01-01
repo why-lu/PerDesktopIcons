@@ -327,7 +327,8 @@ public sealed class AppHost
         {
             if (Icons is not null)
             {
-                await Icons.SetVisibleAsync(visible);
+                // 显隐切换会搬移整桌图标文件，放到后台线程避免阻塞托盘消息循环
+                await Task.Run(() => Icons.SetVisibleAsync(visible));
             }
         }
         catch (Exception ex)

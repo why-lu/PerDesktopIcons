@@ -270,6 +270,69 @@ public sealed class ReliabilityAndSwitchTests
     }
 
     [Fact]
+    public void AppConfig_NormalizeDictionaries_SanitizesNullWallpaperStrings()
+    {
+        const string json = """
+        {
+          "AppTheme": null,
+          "AppLanguage": null,
+          "BaselineDesktopKey": null,
+          "OriginalWallpaper": null,
+          "DesktopWallpapers": { "bad": null, "blank": "   ", "ok": "C:\\wall.jpg" },
+          "DesktopWeWallpapers": { "bad": null },
+          "DesktopLivelyWallpapers": { "bad": "" },
+          "DesktopFrameRustWallpapers": { "bad": null }
+        }
+        """;
+        var config = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(json)!;
+        config.NormalizeDictionaries();
+
+        Assert.Equal("System", config.AppTheme);
+        Assert.Equal(string.Empty, config.AppLanguage);
+        Assert.Equal(string.Empty, config.BaselineDesktopKey);
+        Assert.Equal(string.Empty, config.OriginalWallpaper);
+        Assert.False(config.DesktopWallpapers.ContainsKey("bad"));
+        Assert.False(config.DesktopWallpapers.ContainsKey("blank"));
+        Assert.Equal("C:\\wall.jpg", config.DesktopWallpapers["ok"]);
+        Assert.Empty(config.DesktopWeWallpapers);
+        Assert.Empty(config.DesktopLivelyWallpapers);
+        Assert.Empty(config.DesktopFrameRustWallpapers);
+    }
+
+    [Fact]
+    public void ConfigService_LoadIoFailure_UsesDefaultsWithoutOverwritingExistingFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pdi-config-io-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var configPath = Path.Combine(dir, "config.json");
+            const string original = "{\"EnableLog\":false,\"AppLanguage\":\"en-US\"}";
+            File.WriteAllText(configPath, original);
+            var service = new ConfigService(dir);
+
+            using (File.Open(configPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                service.Load();
+            }
+
+            // 读取被长期占用时使用默认值，但 Save 不得把默认配置写回覆盖原文件
+            Assert.True(service.Current.EnableLog);
+            service.Save();
+            Assert.Equal(original, File.ReadAllText(configPath));
+
+            // 占用解除后重新加载应恢复正常并允许保存
+            service.Load();
+            Assert.False(service.Current.EnableLog);
+            Assert.Equal("en-US", service.Current.AppLanguage);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task ConfigService_SerializeCurrent_RetriesWhileOtherThreadMutatesConfig()
     {
         var service = new ConfigService();

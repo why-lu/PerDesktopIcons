@@ -17,6 +17,7 @@ public sealed class ConfigService
     };
 
     private readonly object _ioLock = new();
+    private bool _loadFailedDueToIo;
 
     public string ConfigDirectory { get; }
 
@@ -25,15 +26,28 @@ public sealed class ConfigService
     public AppConfig Current { get; private set; } = new();
 
     public ConfigService()
+        : this(null)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        ConfigDirectory = Path.Combine(local, "PerDesktopIcons");
+    }
+
+    public ConfigService(string? configDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(configDirectory))
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            ConfigDirectory = Path.Combine(local, "PerDesktopIcons");
+        }
+        else
+        {
+            ConfigDirectory = Path.GetFullPath(configDirectory);
+        }
     }
 
     public void Load()
     {
         lock (_ioLock)
         {
+            _loadFailedDueToIo = false;
             // 配置目录或 config.json 被替换为目录联接/符号链接时拒绝读取/写入，避免高权限进程读写目录外文件。
             if (!IconFileMover.IsPathChainFreeOfLinks(ConfigDirectory) ||
                 !IconFileMover.IsPathChainFreeOfLinks(ConfigPath))
@@ -47,10 +61,10 @@ public sealed class ConfigService
                 Directory.CreateDirectory(ConfigDirectory);
                 if (File.Exists(ConfigPath))
                 {
-                    // 杀毒/索引器可能短暂占用配置文件：先重试读取，避免一次瞬时 IO 失败就把配置重置成默认值。
+                    // 杀毒/索引器可能短暂占用配置文件：先退避重试读取，避免一次瞬时 IO 失败就把配置重置成默认值。
                     string? json = null;
                     Exception? lastError = null;
-                    for (var attempt = 0; attempt < 3 && json is null; attempt++)
+                    for (var attempt = 0; attempt < 5 && json is null; attempt++)
                     {
                         try
                         {
@@ -59,7 +73,10 @@ public sealed class ConfigService
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                         {
                             lastError = ex;
-                            Thread.Sleep(50);
+                            if (attempt < 4)
+                            {
+                                Thread.Sleep(80 * (attempt + 1));
+                            }
                         }
                     }
                     if (json is null)
@@ -68,6 +85,23 @@ public sealed class ConfigService
                     }
                     Current = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? new AppConfig();
                 }
+                else
+                {
+                    Current = new AppConfig();
+                }
+            }
+            catch (JsonException ex)
+            {
+                var backup = AtomicFileStore.BackupCorruptFile(ConfigPath);
+                AppLogger.Error($"读取配置失败（原文件已备份至 {backup ?? "无"}），使用默认配置：{ex.Message}");
+                Current = new AppConfig();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 文件被长期占用/无权限时不能把默认配置写回覆盖原配置，本次会话只读内存默认值并在 Save 时拒绝落盘。
+                _loadFailedDueToIo = true;
+                AppLogger.Error($"读取配置失败（文件被占用或无权访问），本次会话暂用默认配置且不写回，避免覆盖原配置：{ex.Message}");
+                Current = new AppConfig();
             }
             catch (Exception ex)
             {
@@ -88,6 +122,11 @@ public sealed class ConfigService
     {
         lock (_ioLock)
         {
+            if (_loadFailedDueToIo && File.Exists(ConfigPath))
+            {
+                AppLogger.Error("配置此前因读取失败未能加载，已跳过保存以避免覆盖原配置文件。");
+                return;
+            }
             if (!IconFileMover.IsPathChainFreeOfLinks(ConfigDirectory) ||
                 !IconFileMover.IsPathChainFreeOfLinks(ConfigPath))
             {
@@ -99,6 +138,7 @@ public sealed class ConfigService
                 Directory.CreateDirectory(ConfigDirectory);
                 var json = SerializeCurrent();
                 AtomicFileStore.WriteAllTextAtomic(ConfigPath, json);
+                _loadFailedDueToIo = false;
             }
             catch (Exception ex)
             {

@@ -310,6 +310,34 @@ public sealed class UiStateMathTests
     }
 
     [Fact]
+    public void SyncCollectionWithKey_ReusesMatchingItemsAndAppliesReorderingWithoutClear()
+    {
+        var rowA = new TestIconRow { Name = "A", Tag = "oldA" };
+        var rowB = new TestIconRow { Name = "B", Tag = "oldB" };
+        var rowC = new TestIconRow { Name = "C", Tag = "oldC" };
+        var target = new System.Collections.ObjectModel.ObservableCollection<TestIconRow> { rowA, rowB, rowC };
+
+        var incomingC = new TestIconRow { Name = "c", Tag = "newC" };
+        var incomingD = new TestIconRow { Name = "D", Tag = "newD" };
+        var incomingA = new TestIconRow { Name = "A", Tag = "newA" };
+        var desired = new[] { incomingC, incomingD, incomingA };
+
+        UiStateMath.SyncCollection(
+            target,
+            desired,
+            item => item.Name,
+            (existing, inc) => existing.Tag = inc.Tag,
+            StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(3, target.Count);
+        Assert.Same(rowC, target[0]);
+        Assert.Equal("newC", target[0].Tag);
+        Assert.Same(incomingD, target[1]);
+        Assert.Same(rowA, target[2]);
+        Assert.Equal("newA", target[2].Tag);
+    }
+
+    [Fact]
     public void MatchesIconFilter_FiltersByOriginAndOptionalDesktopsLabel()
     {
         Assert.True(UiStateMath.MatchesIconFilter(

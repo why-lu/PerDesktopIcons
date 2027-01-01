@@ -54,7 +54,7 @@ public static class BingWallpaperService
     /// <summary>拉取壁纸并有界并发原子下载到缓存，自动清理超额旧图。</summary>
     public static async Task<IReadOnlyList<WallpaperItem>> FetchAsync(int batchSize = 8)
     {
-        var (items, _) = await FetchResultAsync(batchSize);
+        var (items, _) = await FetchResultAsync(batchSize).ConfigureAwait(false);
         return items;
     }
 
@@ -74,14 +74,14 @@ public static class BingWallpaperService
             foreach (var offset in offsets)
             {
                 var url = WallpaperSourceMath.BingArchiveUrl(batchSize, offset: offset);
-                using var resp = await Http.GetAsync(url);
+                using var resp = await Http.GetAsync(url).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode)
                 {
                     lastHttpError = $"HTTP {(int)resp.StatusCode}";
                     AppLogger.Info($"Bing 壁纸接口失败：{lastHttpError} idx={offset}");
                     continue;
                 }
-                var json = await resp.Content.ReadAsStringAsync();
+                var json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var data = JsonSerializer.Deserialize<BingResponse>(json, JsonOptions);
                 if (data?.Images is null) continue;
 
@@ -102,12 +102,12 @@ public static class BingWallpaperService
             using var gate = new SemaphoreSlim(MaxConcurrentDownloads);
             var tasks = jobs.Select(async job =>
             {
-                await gate.WaitAsync();
+                await gate.WaitAsync().ConfigureAwait(false);
                 try
                 {
                     if (!File.Exists(job.LocalPath))
                     {
-                        await DownloadToFileAsync(job.FullUrl, job.LocalPath);
+                        await DownloadToFileAsync(job.FullUrl, job.LocalPath).ConfigureAwait(false);
                     }
                     return new WallpaperItem
                     {
@@ -128,7 +128,7 @@ public static class BingWallpaperService
                 }
             });
 
-            var downloaded = (await Task.WhenAll(tasks)).OfType<WallpaperItem>().ToList();
+            var downloaded = (await Task.WhenAll(tasks).ConfigureAwait(false)).OfType<WallpaperItem>().ToList();
             PruneOldCache(cacheDir, protectedPaths);
             // 清理也可能删除本次拉取列表里原本命中的旧缓存文件，过滤掉已不存在的路径，
             // 避免界面展示点击后已失效的壁纸项。
@@ -150,7 +150,7 @@ public static class BingWallpaperService
     private static async Task DownloadToFileAsync(string url, string localPath)
     {
         // 流式写入磁盘并限制最大体积：避免 4 个并发任务同时把整张图片读入内存（或异常超大响应打爆内存）。
-        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         if (resp.Content.Headers.ContentLength is long declared && declared > MaxImageBytes)
         {
@@ -159,22 +159,22 @@ public static class BingWallpaperService
         var tmp = $"{localPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            await using (var src = await resp.Content.ReadAsStreamAsync())
+            await using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
             await using (var dst = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
                 var buffer = new byte[81920];
                 long total = 0;
                 int n;
-                while ((n = await src.ReadAsync(buffer)) > 0)
+                while ((n = await src.ReadAsync(buffer).ConfigureAwait(false)) > 0)
                 {
                     total += n;
                     if (total > MaxImageBytes)
                     {
                         throw new InvalidDataException("Bing 壁纸图片超过大小上限");
                     }
-                    await dst.WriteAsync(buffer.AsMemory(0, n));
+                    await dst.WriteAsync(buffer.AsMemory(0, n)).ConfigureAwait(false);
                 }
-                await dst.FlushAsync();
+                await dst.FlushAsync().ConfigureAwait(false);
             }
             File.Move(tmp, localPath, overwrite: true);
         }

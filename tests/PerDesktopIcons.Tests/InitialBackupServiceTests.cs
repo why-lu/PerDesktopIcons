@@ -179,12 +179,13 @@ public sealed class InitialBackupServiceTests
             var dir = Path.Combine(root, "Manual-null");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, InitialBackupService.ManifestFileName),
-                "{\"CreatedAtUtc\":\"2026-01-01T00:00:00Z\",\"Kind\":\"Manual\",\"CopiedCount\":1,\"SkippedLargeFiles\":null,\"FailedFiles\":null}");
+                "{\"CreatedAtUtc\":\"2026-01-01T00:00:00Z\",\"Kind\":null,\"CopiedCount\":1,\"SkippedLargeFiles\":null,\"FailedFiles\":null}");
 
             var manifest = InitialBackupService.TryReadManifest(dir);
 
             Assert.NotNull(manifest);
-            Assert.NotNull(manifest!.SkippedLargeFiles);
+            Assert.Equal("Initial", manifest!.Kind);
+            Assert.NotNull(manifest.SkippedLargeFiles);
             Assert.NotNull(manifest.FailedFiles);
             var (latest, count) = InitialBackupService.GetBackupSummary(root);
             Assert.Equal(1, count);
@@ -193,6 +194,63 @@ public sealed class InitialBackupServiceTests
         finally
         {
             Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void GetBackupSummary_IgnoresNonDesktopBackupDirectories()
+    {
+        var root = CreateTempDir();
+        try
+        {
+            var manual = Path.Combine(root, "Manual-20260101-000000");
+            Directory.CreateDirectory(manual);
+            File.WriteAllText(Path.Combine(manual, InitialBackupService.ManifestFileName),
+                "{\"CreatedAtUtc\":\"2026-01-01T00:00:00Z\",\"Kind\":\"Manual\",\"CopiedCount\":2}");
+
+            // Backups\IconChanges 若残留下同名 manifest.json，也不能被当成桌面备份或“最新备份”
+            var changes = Path.Combine(root, "IconChanges");
+            Directory.CreateDirectory(changes);
+            File.WriteAllText(Path.Combine(changes, InitialBackupService.ManifestFileName),
+                "{\"CreatedAtUtc\":\"2030-01-01T00:00:00Z\",\"Snapshots\":1}");
+
+            var (latest, count) = InitialBackupService.GetBackupSummary(root);
+
+            Assert.Equal(1, count);
+            Assert.NotNull(latest);
+            Assert.Equal("Manual", latest!.Kind);
+            Assert.Equal(2, latest.CopiedCount);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void GetBackupSummary_IgnoresSnapshotDirectoryBehindJunction()
+    {
+        var root = CreateTempDir();
+        var link = Path.Combine(root, "Manual-linked");
+        var createdLink = false;
+        try
+        {
+            var outside = Path.Combine(root, "Outside");
+            Directory.CreateDirectory(outside);
+            File.WriteAllText(Path.Combine(outside, InitialBackupService.ManifestFileName),
+                "{\"CreatedAtUtc\":\"2030-01-01T00:00:00Z\",\"Kind\":\"Manual\",\"CopiedCount\":9}");
+            if (!TestJunctions.TryCreate(link, outside)) return;
+            createdLink = true;
+
+            var (latest, count) = InitialBackupService.GetBackupSummary(root);
+
+            Assert.Null(latest);
+            Assert.Equal(0, count);
+        }
+        finally
+        {
+            if (createdLink) TestJunctions.Remove(link);
+            try { Directory.Delete(root, true); } catch { }
         }
     }
 

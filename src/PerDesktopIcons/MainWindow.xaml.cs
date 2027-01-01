@@ -394,13 +394,13 @@ public sealed partial class MainWindow : Window
     private void OnIconsChanged()
     {
         if (_closed) return;
-        DispatcherQueue.TryEnqueue(LoadState);
+        try { DispatcherQueue.TryEnqueue(LoadState); } catch { /* 窗口关闭过程中队列可能已不可用 */ }
     }
 
     private void OnUpdateStateChanged()
     {
         if (_closed) return;
-        DispatcherQueue.TryEnqueue(SyncUpdateUi);
+        try { DispatcherQueue.TryEnqueue(SyncUpdateUi); } catch { /* 窗口关闭过程中队列可能已不可用 */ }
     }
 
     /// <summary>供 AppHost 在重新打开设置窗口时强制刷新状态。</summary>

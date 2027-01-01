@@ -73,12 +73,12 @@ public sealed class UpdateService : IDisposable
     /// </summary>
     public async Task<UpdateInfo?> CheckAsync(CancellationToken ct = default)
     {
-        var viaRedirect = await CheckViaRedirectAsync(ct);
+        var viaRedirect = await CheckViaRedirectAsync(ct).ConfigureAwait(false);
         if (viaRedirect is not null)
         {
             return viaRedirect;
         }
-        return await CheckViaApiAsync(ct);
+        return await CheckViaApiAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<UpdateInfo?> CheckViaRedirectAsync(CancellationToken ct)
@@ -88,12 +88,12 @@ public sealed class UpdateService : IDisposable
         try
         {
             using var headReq = new HttpRequestMessage(HttpMethod.Head, LatestWebUrl);
-            using var resp = await _noRedirectHttp.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+            using var resp = await _noRedirectHttp.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
             var location = resp.Headers.Location?.ToString();
             if (string.IsNullOrWhiteSpace(location))
             {
                 using var getReq = new HttpRequestMessage(HttpMethod.Get, LatestWebUrl);
-                using var getResp = await _noRedirectHttp.SendAsync(getReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+                using var getResp = await _noRedirectHttp.SendAsync(getReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
                 location = getResp.Headers.Location?.ToString();
             }
 
@@ -105,14 +105,14 @@ public sealed class UpdateService : IDisposable
             }
 
             var zipUrl = UpdateMath.BuildReleaseAssetUrl(Repo, tag, AssetName);
-            if (!await AssetExistsAsync(zipUrl, timeoutCts.Token))
+            if (!await AssetExistsAsync(zipUrl, timeoutCts.Token).ConfigureAwait(false))
             {
                 AppLogger.Info($"检查更新（重定向）：{tag} 尚未包含 {AssetName} 资产");
                 return null;
             }
 
             var shaUrl = UpdateMath.BuildReleaseAssetUrl(Repo, tag, ChecksumAssetName);
-            if (!await AssetExistsAsync(shaUrl, timeoutCts.Token))
+            if (!await AssetExistsAsync(shaUrl, timeoutCts.Token).ConfigureAwait(false))
             {
                 AppLogger.Warn("更新校验文件探测失败，将回退 API 检查");
                 return null;
@@ -137,7 +137,7 @@ public sealed class UpdateService : IDisposable
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Head, url);
-            using var resp = await _noRedirectHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var resp = await _noRedirectHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             var code = (int)resp.StatusCode;
             return code is (>= 200 and < 400);
         }
@@ -153,13 +153,13 @@ public sealed class UpdateService : IDisposable
         timeoutCts.CancelAfter(MetadataTimeout);
         try
         {
-            using var resp = await _http.GetAsync(LatestApi, timeoutCts.Token);
+            using var resp = await _http.GetAsync(LatestApi, timeoutCts.Token).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
             {
                 AppLogger.Info($"检查更新失败：HTTP {(int)resp.StatusCode}");
                 return null;
             }
-            var json = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
+            var json = await resp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
             var tag = root.GetProperty("tag_name").GetString() ?? string.Empty;
@@ -242,13 +242,13 @@ public sealed class UpdateService : IDisposable
             Directory.CreateDirectory(StagingDir);
 
             var zipPath = Path.Combine(DownloadDir, AssetName);
-            var downloaded = await DownloadWithRetryAsync(info.DownloadUrl, zipPath, progress, ct);
+            var downloaded = await DownloadWithRetryAsync(info.DownloadUrl, zipPath, progress, ct).ConfigureAwait(false);
             if (!downloaded)
             {
                 return false;
             }
 
-            var verified = await VerifyDownloadedZipAsync(zipPath, checksumUrl, ct);
+            var verified = await VerifyDownloadedZipAsync(zipPath, checksumUrl, ct).ConfigureAwait(false);
             if (!verified)
             {
                 AppLogger.Error("更新包 SHA-256 校验失败，已放弃安装");
@@ -285,18 +285,18 @@ public sealed class UpdateService : IDisposable
             try
             {
                 progress?.Report(0);
-                using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token);
+                using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, attemptCts.Token).ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();
                 var total = resp.Content.Headers.ContentLength ?? 0;
-                await using var src = await resp.Content.ReadAsStreamAsync(attemptCts.Token);
+                await using var src = await resp.Content.ReadAsStreamAsync(attemptCts.Token).ConfigureAwait(false);
                 await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
                 var buffer = new byte[81920];
                 long read = 0;
                 var lastPercent = 0;
                 int n;
-                while ((n = await src.ReadAsync(buffer, attemptCts.Token)) > 0)
+                while ((n = await src.ReadAsync(buffer, attemptCts.Token).ConfigureAwait(false)) > 0)
                 {
-                    await dst.WriteAsync(buffer.AsMemory(0, n), attemptCts.Token);
+                    await dst.WriteAsync(buffer.AsMemory(0, n), attemptCts.Token).ConfigureAwait(false);
                     read += n;
                     if (total > 0)
                     {
@@ -321,7 +321,7 @@ public sealed class UpdateService : IDisposable
                 {
                     return false;
                 }
-                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct);
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt), ct).ConfigureAwait(false);
             }
         }
         return false;
@@ -331,13 +331,13 @@ public sealed class UpdateService : IDisposable
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(MetadataTimeout);
-        using var resp = await _http.GetAsync(sha256Url, timeoutCts.Token);
+        using var resp = await _http.GetAsync(sha256Url, timeoutCts.Token).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
         {
             AppLogger.Error($"拉取 SHA-256 校验文件失败：HTTP {(int)resp.StatusCode}");
             return false;
         }
-        var checksumText = await resp.Content.ReadAsStringAsync(timeoutCts.Token);
+        var checksumText = await resp.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
         var expected = UpdateMath.ParseSha256(checksumText, AssetName);
         if (string.IsNullOrEmpty(expected))
         {
@@ -345,7 +345,7 @@ public sealed class UpdateService : IDisposable
             return false;
         }
         await using var fs = File.OpenRead(zipPath);
-        var hash = await SHA256.HashDataAsync(fs, ct);
+        var hash = await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
         var actual = Convert.ToHexString(hash).ToLowerInvariant();
         if (!UpdateMath.VerifySha256(actual, expected))
         {

@@ -74,11 +74,19 @@ public static class UpdateMath
             return null;
         }
         var tag = clean[(idx + marker.Length)..].Trim();
-        if (string.IsNullOrEmpty(tag) || tag.Contains('/'))
+        if (string.IsNullOrEmpty(tag) || tag.Contains('/') || tag.Contains('\\'))
         {
             return null;
         }
-        return Uri.UnescapeDataString(tag);
+        var decoded = Uri.UnescapeDataString(tag);
+        // 百分号编码可能把 %2F / %5C 解码回路径分隔符或控制字符：解码后再次校验，避免拼出越界或异常资产地址
+        if (string.IsNullOrEmpty(decoded) ||
+            decoded.Contains('/') || decoded.Contains('\\') ||
+            decoded.Any(char.IsControl))
+        {
+            return null;
+        }
+        return decoded;
     }
 
     /// <summary>拼接 GitHub Release 资产直链。</summary>

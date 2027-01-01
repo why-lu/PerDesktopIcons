@@ -91,6 +91,15 @@ public sealed class UndoStore
                     }
                 }
             }
+            catch (JsonException ex)
+            {
+                // undo.json 损坏时先保留一份 .corrupt 备份，后续 SaveLocked 覆盖原文件后仍可人工恢复
+                var backup = AtomicFileStore.BackupCorruptFile(_undoFilePath);
+                _stack.Clear();
+                AppLogger.Warn(backup is null
+                    ? $"加载撤销栈失败（JSON 损坏，且备份损坏文件失败）：{ex.Message}"
+                    : $"加载撤销栈失败（JSON 损坏），已备份至 {Path.GetFileName(backup)}：{ex.Message}");
+            }
             catch (Exception ex)
             {
                 AppLogger.Info($"加载撤销栈失败：{ex.Message}");

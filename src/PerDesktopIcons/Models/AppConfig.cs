@@ -102,6 +102,10 @@ public sealed class AppConfig
     /// </summary>
     public void NormalizeDictionaries()
     {
+        AppTheme ??= "System";
+        AppLanguage ??= string.Empty;
+        BaselineDesktopKey ??= string.Empty;
+        OriginalWallpaper ??= string.Empty;
         Desktops = ToIgnoreCase(Desktops);
         foreach (var key in Desktops.Keys.ToArray())
         {
@@ -121,10 +125,11 @@ public sealed class AppConfig
             }
         }
         VirtualItemPositions = ToValidPositions(VirtualItemPositions);
-        DesktopWallpapers = ToIgnoreCase(DesktopWallpapers);
-        DesktopWeWallpapers = ToIgnoreCase(DesktopWeWallpapers);
-        DesktopLivelyWallpapers = ToIgnoreCase(DesktopLivelyWallpapers);
-        DesktopFrameRustWallpapers = ToIgnoreCase(DesktopFrameRustWallpapers);
+        // 手工编辑的 JSON 可能把壁纸路径写成 null 或空串，读取后统一丢弃，避免界面/退出恢复拿到 null 路径
+        DesktopWallpapers = ToValidStringMap(DesktopWallpapers);
+        DesktopWeWallpapers = ToValidStringMap(DesktopWeWallpapers);
+        DesktopLivelyWallpapers = ToValidStringMap(DesktopLivelyWallpapers);
+        DesktopFrameRustWallpapers = ToValidStringMap(DesktopFrameRustWallpapers);
 
         var normalizedSlots = new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase);
         if (IconSlots is not null)
@@ -163,6 +168,22 @@ public sealed class AppConfig
             }
         }
         IconPositionsByDisplay = normalizedByDisplay;
+    }
+
+    private static Dictionary<string, string> ToValidStringMap(Dictionary<string, string>? source)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var (key, value) in source)
+            {
+                if (!string.IsNullOrWhiteSpace(key) && !string.IsNullOrWhiteSpace(value))
+                {
+                    result[key] = value;
+                }
+            }
+        }
+        return result;
     }
 
     private static Dictionary<string, T> ToIgnoreCase<T>(Dictionary<string, T>? source)

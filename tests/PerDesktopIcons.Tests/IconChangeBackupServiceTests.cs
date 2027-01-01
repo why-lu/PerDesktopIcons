@@ -148,6 +148,10 @@ public sealed class IconChangeBackupServiceTests
             Assert.NotNull(latest);
             Assert.Equal("recovered", File.ReadAllText(Path.Combine(latest!, file.RelativePath)));
             Assert.NotNull(service.GetLatestManifest());
+
+            // 损坏的 state.json 被替换前先保留 .corrupt 备份
+            var backup = Assert.Single(Directory.GetFiles(backupRoot, "state.json.corrupt.*"));
+            Assert.Equal("{ not valid json", File.ReadAllText(backup));
         }
         finally { Directory.Delete(root, true); }
     }

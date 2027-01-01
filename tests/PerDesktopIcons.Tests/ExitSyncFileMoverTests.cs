@@ -211,6 +211,52 @@ public sealed class ExitSyncFileMoverTests : IDisposable
     }
 
     [Fact]
+    public void MoveIn_ReportsFailureWithoutOverwritingExistingDesktopFile()
+    {
+        StoreFile("key-1", DesktopSource.User, "dup.lnk", "from-store");
+        StoreFile("key-1", DesktopSource.User, "ok.lnk", "from-store-ok");
+        var desktopFile = Path.Combine(_userDesktop, "dup.lnk");
+        File.WriteAllText(desktopFile, "user-desktop");
+
+        var ok = _mover.MoveIn("key-1", new[]
+        {
+            ("dup.lnk", DesktopSource.User),
+            ("ok.lnk", DesktopSource.User),
+        });
+
+        Assert.False(ok);
+        Assert.Equal("user-desktop", File.ReadAllText(desktopFile));
+        Assert.Equal("from-store", File.ReadAllText(Path.Combine(_storeRoot, "key-1", "User", "dup.lnk")));
+        Assert.Equal("from-store-ok", File.ReadAllText(Path.Combine(_userDesktop, "ok.lnk")));
+        Assert.False(File.Exists(Path.Combine(_storeRoot, "key-1", "User", "ok.lnk")));
+    }
+
+    [Fact]
+    public void MigrateLegacyStores_MovesReadOnlyLegacyFileIntoUserFolder()
+    {
+        var key = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        var legacyDir = Path.Combine(_storeRoot, IconFileMover.Sanitize(key));
+        Directory.CreateDirectory(legacyDir);
+        var legacyFile = Path.Combine(legacyDir, "old.lnk");
+        File.WriteAllText(legacyFile, "legacy-data");
+        File.SetAttributes(legacyFile, FileAttributes.ReadOnly);
+        try
+        {
+            _mover.MigrateLegacyStores(new[] { key }, string.Empty);
+
+            var migrated = Path.Combine(_storeRoot, key, "User", "old.lnk");
+            Assert.True(File.Exists(migrated));
+            Assert.Equal("legacy-data", File.ReadAllText(migrated));
+            Assert.False(File.Exists(legacyFile));
+        }
+        finally
+        {
+            var migrated = Path.Combine(_storeRoot, key, "User", "old.lnk");
+            if (File.Exists(migrated)) File.SetAttributes(migrated, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public void DeleteFileForce_RemovesReadOnlyFileAndIsIdempotent()
     {
         var path = Path.Combine(_userDesktop, "readonly.lnk");

@@ -150,10 +150,10 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         _isSyncing = syncing;
         _applying = applying;
-        var enabled = !syncing && !applying && !_removing;
+        var enabled = !syncing && !applying && !_removing && !_dropping;
         IconsList.IsEnabled = IconsGrid.IsEnabled = OverlayToggle.IsEnabled = enabled;
         AddButton.IsEnabled = enabled && !_adding;
-        BrowseLibraryButton.IsEnabled = enabled;
+        BrowseLibraryButton.IsEnabled = enabled && !_adding;
         DesktopList.IsEnabled = !applying && !_removing;
         UndoButton.IsEnabled = enabled && _host.Icons?.CanUndo == true;
         _syncMessage = syncing ? (message ?? LocalizationService.T("Desktop.SyncingDefault")) : string.Empty;
@@ -185,7 +185,7 @@ public sealed partial class DesktopIconsTab : UserControl
         UiStateMath.SyncCollection(
             _icons,
             currentInfos,
-            AreSameIcon,
+            IconKey,
             (existing, incoming) => existing.UpdateMetadataFrom(incoming));
 
         ApplyIconFilter();
@@ -213,9 +213,8 @@ public sealed partial class DesktopIconsTab : UserControl
         _loading = false;
     }
 
-    private static bool AreSameIcon(ManagedIconInfo a, ManagedIconInfo b) =>
-        a.IsPublic == b.IsPublic &&
-        string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+    private static string IconKey(ManagedIconInfo info) =>
+        (info.IsPublic ? "P|" : "U|") + info.Name;
 
     public void UpdateUndoEnabled(bool canUndo) => UndoButton.IsEnabled = canUndo && !_applying && !_isSyncing && !_removing;
 
@@ -275,7 +274,7 @@ public sealed partial class DesktopIconsTab : UserControl
                 info.Name, info.FileName, info.OriginLabel, info.DesktopsLabel, info.IsPublic, query))
             .ToList();
 
-        UiStateMath.SyncCollection(_iconsView, filtered, AreSameIcon);
+        UiStateMath.SyncCollection(_iconsView, filtered, IconKey);
 
         var isEmpty = _iconsView.Count == 0;
         EmptyStatePanel.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
@@ -636,18 +635,19 @@ public sealed partial class DesktopIconsTab : UserControl
             if (!_closed)
             {
                 _adding = false;
-                AddButton.IsEnabled = !_isSyncing && !_applying && !_removing;
-                BrowseLibraryButton.IsEnabled = !_isSyncing && !_applying && !_removing;
+                // 统一由 UpdateSelectionBar 计算按钮可用状态，避免遗漏 _dropping/_removing 等并发标志
+                UpdateSelectionBar();
             }
         }
     }
 
     private void BrowseLibraryButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isSyncing && !_applying && !_closed)
+        if (_closed || !BrowseLibraryButton.IsEnabled || _isSyncing || _applying || _removing || _adding || _dropping)
         {
-            BrowseLibraryRequested?.Invoke();
+            return;
         }
+        BrowseLibraryRequested?.Invoke();
     }
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e) =>

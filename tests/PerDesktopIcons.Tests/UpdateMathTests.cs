@@ -185,6 +185,8 @@ public sealed class UpdateMathTests
     [InlineData("http://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
     [InlineData("https://github.com:8443/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
     [InlineData("https://user@github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1%2Fevil", null)]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1%5Cevil", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
     public void ParseTagFromReleaseRedirectUrl_ExtractsTagSafely(string? location, string? expectedTag)

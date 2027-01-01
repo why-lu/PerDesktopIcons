@@ -194,6 +194,7 @@ public sealed class IconFileMover
             return Directory.GetFiles(directory)
                 .Select(path => Path.GetFileName(path) ?? string.Empty)
                 .Where(name => !IconSyncMath.IsIgnoredDesktopFile(name))
+                .Where(IconSyncMath.IsSafeIconFileName)
                 .Where(name => !VirtualNames.Contains(name))
                 .ToList();
         }
@@ -257,13 +258,26 @@ public sealed class IconFileMover
         }
     }
 
-    /// <summary>把指定桌面的图标从分组目录移回真实桌面（不覆盖已有文件）。</summary>
+    /// <summary>
+    /// 把指定桌面的图标从分组目录移回真实桌面（不覆盖已有文件）。
+    /// 存在因桌面已有同名文件或 IO 失败而未能移入的图标时返回 false，供调用方提示与诊断。
+    /// </summary>
     public bool MoveIn(string key, IEnumerable<(string Name, DesktopSource Source)> icons)
     {
+        if (!IconSyncMath.IsValidDesktopKey(key))
+        {
+            return false;
+        }
         var success = true;
+        var safeSources = new Dictionary<DesktopSource, bool>();
         foreach (var (name, source) in icons)
         {
-            if (!IconSyncMath.IsValidDesktopKey(key) || !IsStoreFolderSafe(key, source))
+            if (!safeSources.TryGetValue(source, out var isSafe))
+            {
+                isSafe = IsStoreFolderSafe(key, source);
+                safeSources[source] = isSafe;
+            }
+            if (!isSafe)
             {
                 success = false;
                 continue;
@@ -272,8 +286,16 @@ public sealed class IconFileMover
             var realDesktop = RealDesktopFor(source);
             try
             {
-                if (File.Exists(src) && !File.Exists(dst))
+                if (File.Exists(src))
                 {
+                    if (File.Exists(dst))
+                    {
+                        // 桌面已有同名文件（用户新放置或残留）：按不覆盖原则跳过，但必须报告未移入，
+                        // 否则调用方会误以为该图标已回到桌面。
+                        success = false;
+                        AppLogger.Info($"移入桌面图标 {name} 跳过：桌面已存在同名文件");
+                        continue;
+                    }
                     Directory.CreateDirectory(realDesktop);
                     File.Move(src, dst);
                 }
@@ -354,7 +376,7 @@ public sealed class IconFileMover
                     var dst = Path.Combine(userFolder, Path.GetFileName(file));
                     if (!File.Exists(dst))
                     {
-                        File.Move(file, dst);
+                        MoveLegacyFileBestEffort(file, dst);
                     }
                 }
             }
@@ -405,8 +427,7 @@ public sealed class IconFileMover
                         var dst = Path.Combine(newSub, Path.GetFileName(file));
                         if (!File.Exists(dst))
                         {
-                            File.Move(file, dst);
-                            migrated++;
+                            if (MoveLegacyFileBestEffort(file, dst)) migrated++;
                         }
                     }
                 }
@@ -419,8 +440,7 @@ public sealed class IconFileMover
                     var dst = Path.Combine(targetUser, Path.GetFileName(file));
                     if (!File.Exists(dst))
                     {
-                        File.Move(file, dst);
-                        migrated++;
+                        if (MoveLegacyFileBestEffort(file, dst)) migrated++;
                     }
                 }
             }
@@ -432,6 +452,29 @@ public sealed class IconFileMover
         catch (Exception ex)
         {
             AppLogger.Warn($"迁移跨盘旧分组目录时出现异常（未覆盖已有文件）：{ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 单个旧图标文件迁移：跨盘移动只读源文件时删除源文件会失败，先清掉只读属性；
+    /// 单个文件失败只记录日志不中断其余文件迁移。
+    /// </summary>
+    private static bool MoveLegacyFileBestEffort(string source, string destination)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(source);
+            if ((attributes & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(source, attributes & ~FileAttributes.ReadOnly);
+            }
+            File.Move(source, destination);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"迁移旧图标文件 {Path.GetFileName(source)} 失败：{ex.Message}");
+            return false;
         }
     }
 

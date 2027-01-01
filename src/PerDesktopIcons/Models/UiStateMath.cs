@@ -425,6 +425,82 @@ public static class UiStateMath
         }
     }
 
+    /// <summary>
+    /// 带键选择器的增量同步：按键 O(n) 匹配已有项与目标项，避免大列表下 areSame 两两比较的 O(n²) 开销。
+    /// 匹配到的已有项保留对象实例并就地更新元数据，未匹配的旧项移除，缺失的目标项插入，最终顺序与 desired 一致。
+    /// </summary>
+    public static void SyncCollection<T, TKey>(
+        IList<T> target,
+        IReadOnlyList<T> desired,
+        Func<T, TKey> keyOf,
+        Action<T, T>? updateInPlace = null,
+        IEqualityComparer<TKey>? keyComparer = null) where TKey : notnull
+    {
+        var comparer = keyComparer ?? EqualityComparer<TKey>.Default;
+        var reusablePositions = new Dictionary<TKey, Queue<int>>(comparer);
+        for (var i = 0; i < target.Count; i++)
+        {
+            var key = keyOf(target[i]);
+            if (!reusablePositions.TryGetValue(key, out var queue))
+            {
+                queue = new Queue<int>();
+                reusablePositions[key] = queue;
+            }
+            queue.Enqueue(i);
+        }
+
+        var matched = new HashSet<int>();
+        var result = new List<T>(desired.Count);
+        foreach (var desiredItem in desired)
+        {
+            var key = keyOf(desiredItem);
+            if (reusablePositions.TryGetValue(key, out var queue) && queue.Count > 0)
+            {
+                var existingIndex = queue.Dequeue();
+                var existing = target[existingIndex];
+                updateInPlace?.Invoke(existing, desiredItem);
+                result.Add(existing);
+                matched.Add(existingIndex);
+            }
+            else
+            {
+                result.Add(desiredItem);
+            }
+        }
+
+        // 倒序移除不再需要的旧项：索引向前移动不影响尚未处理的前面元素
+        for (var i = target.Count - 1; i >= 0; i--)
+        {
+            if (!matched.Contains(i))
+            {
+                target.RemoveAt(i);
+            }
+        }
+
+        for (var i = 0; i < result.Count; i++)
+        {
+            var wanted = result[i];
+            if (i < target.Count && EqualityComparer<T>.Default.Equals(target[i], wanted))
+            {
+                continue;
+            }
+            var found = -1;
+            for (var j = i + 1; j < target.Count; j++)
+            {
+                if (EqualityComparer<T>.Default.Equals(target[j], wanted))
+                {
+                    found = j;
+                    break;
+                }
+            }
+            if (found >= 0)
+            {
+                target.RemoveAt(found);
+            }
+            target.Insert(i, wanted);
+        }
+    }
+
     /// <summary>图标列表来源过滤枚举。</summary>
     public enum IconOriginFilter
     {

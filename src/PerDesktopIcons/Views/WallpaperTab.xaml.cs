@@ -441,12 +441,8 @@ public sealed partial class WallpaperTab : UserControl
         }
         else
         {
-            var original = _host.Config.Current.OriginalWallpaper;
-            if (!string.IsNullOrEmpty(original))
-            {
-                WallpaperService.Set(original);
-            }
-            _host.Icons?.ApplyCurrentWallpaper();
+            // 原壁纸恢复统一交给协调器在串行闸门内完成，避免与在途的动态壁纸任务交错导致恢复被覆盖
+            _host.Icons?.ApplyCurrentWallpaper(restoreOriginalWhenStaticDisabled: true);
         }
         // 开关关闭时该来源不再生效：清掉“已生效”角标与选中；重新开启时按已保存配置恢复
         SyncStaticGridSelections(enabled ? _host.Icons?.GetWallpaper(ActiveDesktopKey) : null);
@@ -908,6 +904,7 @@ public sealed partial class WallpaperTab : UserControl
 
         _customBusy = true;
         CustomImportButton.IsEnabled = false;
+        PickWallpaperButton.IsEnabled = false;
         try
         {
             var outcome = _host.Icons?.RemoveCustomWallpaper(item.Path) ?? (Deleted: false, ClearedDesktops: 0, CurrentDesktopAffected: false);
@@ -926,12 +923,25 @@ public sealed partial class WallpaperTab : UserControl
             _ = RefreshHeroAsync();
             StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.CustomDeleted"));
         }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"删除自定义壁纸异常：{ex.Message}");
+            if (!_closed)
+            {
+                try { await LoadCustomWallpapersAsync(ActiveDesktopKey); } catch { }
+                if (!_closed)
+                {
+                    StatusMessage?.Invoke(LocalizationService.T("Wallpaper.Status.CustomDeleteFailed"));
+                }
+            }
+        }
         finally
         {
             _customBusy = false;
             if (!_closed)
             {
                 CustomImportButton.IsEnabled = true;
+                PickWallpaperButton.IsEnabled = true;
             }
         }
     }
@@ -968,6 +978,7 @@ public sealed partial class WallpaperTab : UserControl
                 WeStatusText.Text = LocalizationService.T("Wallpaper.WeNotDetected");
                 WeSyncToggle.IsEnabled = false;
                 WeClearButton.IsEnabled = false;
+                WeWallpaperGrid.ItemsSource = null;
                 WeWallpaperGrid.Visibility = Visibility.Collapsed;
                 WeEmptyTitle.Text = LocalizationService.T("Wallpaper.WeEmptyTitle");
                 WeEmptySubtitle.Text = LocalizationService.T("Wallpaper.WeEmptySubtitle");
@@ -1144,6 +1155,7 @@ public sealed partial class WallpaperTab : UserControl
                 LivelyStatusText.Text = LocalizationService.T("Wallpaper.LivelyNotDetected");
                 LivelySyncToggle.IsEnabled = false;
                 LivelyClearButton.IsEnabled = false;
+                LivelyWallpaperGrid.ItemsSource = null;
                 LivelyWallpaperGrid.Visibility = Visibility.Collapsed;
                 LivelyEmptyTitle.Text = LocalizationService.T("Wallpaper.LivelyEmptyTitle");
                 LivelyEmptySubtitle.Text = LocalizationService.T("Wallpaper.LivelyEmptySubtitle");
@@ -1320,6 +1332,7 @@ public sealed partial class WallpaperTab : UserControl
                 FrameRustStatusText.Text = LocalizationService.T("Wallpaper.FrameRustNotDetected");
                 FrameRustSyncToggle.IsEnabled = false;
                 FrameRustClearButton.IsEnabled = false;
+                FrameRustWallpaperGrid.ItemsSource = null;
                 FrameRustWallpaperGrid.Visibility = Visibility.Collapsed;
                 FrameRustEmptyTitle.Text = LocalizationService.T("Wallpaper.FrameRustEmptyTitle");
                 FrameRustEmptySubtitle.Text = LocalizationService.T("Wallpaper.FrameRustEmptySubtitle");
@@ -1548,9 +1561,10 @@ public sealed partial class WallpaperTab : UserControl
         var all = await Task.Run(() =>
         {
             var cache = new List<WallpaperItem>();
-            if (Directory.Exists(BingWallpaperService.CacheDirectory))
+            var cacheDir = BingWallpaperService.CacheDirectory;
+            if (Directory.Exists(cacheDir))
             {
-                foreach (var f in Directory.GetFiles(BingWallpaperService.CacheDirectory, "bing_*.jpg")
+                foreach (var f in Directory.GetFiles(cacheDir, "bing_*.jpg")
                              .OrderByDescending(File.GetLastWriteTimeUtc))
                 {
                     cache.Add(new WallpaperItem

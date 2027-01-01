@@ -608,11 +608,15 @@ public sealed class TrayHost : IDisposable
                 _customIcon = IntPtr.Zero;
             }
 
-            foreach (var (id, _) in HotkeySlots)
+            // 与 FailedHotkeys / RegisterHotKeysLocked 共用 _hotkeyLock：避免枚举失败清单时与销毁并发修改字典
+            lock (_hotkeyLock)
             {
-                NativeMethods.UnregisterHotKey(_hwnd, id);
+                foreach (var (id, _) in HotkeySlots)
+                {
+                    NativeMethods.UnregisterHotKey(_hwnd, id);
+                }
+                _failedHotkeyLabels.Clear();
             }
-            _failedHotkeyLabels.Clear();
             NativeMethods.DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }

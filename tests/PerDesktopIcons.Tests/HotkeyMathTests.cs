@@ -89,6 +89,7 @@ public sealed class HotkeyMathTests
     [InlineData(HotkeyMath.ModControl, 0xBD, "Ctrl+-")]
     [InlineData(HotkeyMath.ModControl | HotkeyMath.ModAlt, 0x65, "Ctrl+Alt+Num5")]
     [InlineData(HotkeyMath.ModControl, 0x7B, "Ctrl+F12")]
+    [InlineData(HotkeyMath.ModControl, 0xE2, "Ctrl+OEM_102")]
     [InlineData(HotkeyMath.ModAlt, 0xFF, "Alt+VK(0xFF)")]
     public void FormatBinding_UsesReadableNames(int modifiers, int vk, string expected)
     {

@@ -53,7 +53,7 @@ public sealed class WallpaperCoordinator
         _originalWallpaper = _config.Current.OriginalWallpaper;
     }
 
-    public void ApplyForDesktop(string key, bool forceCloseDynamic = false)
+    public void ApplyForDesktop(string key, bool forceCloseDynamic = false, bool restoreOriginalWhenStaticDisabled = false)
     {
         if (!IconSyncMath.IsValidDesktopKey(key))
         {
@@ -79,22 +79,26 @@ public sealed class WallpaperCoordinator
         var frameRustPath = ResolveExistingPath(wpFrameRust, allowDirectory: true);
         var staticPath = ResolveExistingImage(wpStatic);
 
-        // 静态壁纸同步立即生效（若该桌面不是动态壁纸桌面）
+        // 静态壁纸立即生效（若该桌面不是动态壁纸桌面）；关闭静态同步时允许一次性恢复原壁纸
         var isDynamicDesktop = (enableWe && wePath is not null) ||
                                (enableLively && livelyPath is not null) ||
                                (enableFrameRust && frameRustPath is not null);
         string? immediateStatic = null;
-        if (!isDynamicDesktop && enableStatic)
+        if (!isDynamicDesktop)
         {
-            immediateStatic = staticPath ?? (!string.IsNullOrEmpty(_originalWallpaper) ? _originalWallpaper : null);
-            if (!string.IsNullOrEmpty(immediateStatic))
+            if (enableStatic)
             {
-                WallpaperService.Set(immediateStatic);
-                AppLogger.Info($"切换壁纸：{Path.GetFileName(immediateStatic)}");
+                immediateStatic = staticPath ?? (!string.IsNullOrEmpty(_originalWallpaper) ? _originalWallpaper : null);
+            }
+            else if (restoreOriginalWhenStaticDisabled)
+            {
+                immediateStatic = !string.IsNullOrEmpty(_originalWallpaper) ? _originalWallpaper : null;
             }
         }
 
-        // 动态壁纸引擎状态必须在串行锁内按真实已完成状态实时裁决，避免快速切桌面导致 Close 被吞或状态漂移
+        // 版本号必须在任何实际壁纸写入前递增；静态壁纸写入与动态引擎调度统一放进串行闸门，
+        // 否则快速连续切换桌面时，旧任务的动态打开/静态回写可能与新桌面的静态写入交错，
+        // 导致后一次切换的壁纸被已过期的旧任务覆盖。
         var version = Interlocked.Increment(ref _dynamicOpVersion);
         _ = Task.Run(async () =>
         {
@@ -104,6 +108,11 @@ public sealed class WallpaperCoordinator
                 if (version != Volatile.Read(ref _dynamicOpVersion))
                 {
                     return;
+                }
+
+                if (!string.IsNullOrEmpty(immediateStatic))
+                {
+                    SetStaticWallpaperIfChanged(immediateStatic);
                 }
 
                 var isWeRunning = WallpaperEngineService.IsRunning();
@@ -247,14 +256,10 @@ public sealed class WallpaperCoordinator
                     }
                 }
                 else if (closedAny &&
-                         !string.IsNullOrEmpty(immediateStatic) &&
-                         WallpaperService.IsValidImage(immediateStatic))
+                         !string.IsNullOrEmpty(immediateStatic))
                 {
-                    var currentStatic = WallpaperService.GetCurrent();
-                    if (!string.Equals(currentStatic, immediateStatic, StringComparison.OrdinalIgnoreCase))
-                    {
-                        WallpaperService.Set(immediateStatic);
-                    }
+                    // 动态引擎退让时可能把系统壁纸还原成它接管前的旧图，退让完成后需要重新校正为目标静态壁纸
+                    SetStaticWallpaperIfChanged(immediateStatic);
                 }
             }
             catch (Exception ex)
@@ -266,6 +271,24 @@ public sealed class WallpaperCoordinator
                 _dynamicGate.Release();
             }
         });
+    }
+
+    /// <summary>仅在当前系统壁纸与目标不同时才写入，避免重复设置同一路径导致桌面闪烁。</summary>
+    private static void SetStaticWallpaperIfChanged(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return;
+        }
+        var current = WallpaperService.GetCurrent();
+        if (string.Equals(current, path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+        if (WallpaperService.Set(path))
+        {
+            AppLogger.Info($"切换壁纸：{Path.GetFileName(path)}");
+        }
     }
 
     private void CaptureOriginalWeOnce(bool runningNow)
