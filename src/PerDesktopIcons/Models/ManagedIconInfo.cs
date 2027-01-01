@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using PerDesktopIcons.Services;
 
@@ -20,6 +21,9 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
     private string _unknownDesktopDetails = string.Empty;
     private bool _isOnCurrentDesktop;
     private ImageSource? _icon;
+
+    /// <summary>当前 Icon 对应的源文件修改时间戳（用于源文件变化后重新提取真实图标）。</summary>
+    public string IconStamp { get; set; } = string.Empty;
 
     public string Name
     {
@@ -160,11 +164,15 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
             {
                 _icon = value;
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(IconPlaceholderVisibility));
             }
         }
     }
 
-    /// <summary>原地刷新元数据；若源路径变更则清掉旧位图以便重采。</summary>
+    /// <summary>图标尚未加载（或加载失败）时显示通用文件占位符，避免列表出现空白格子。</summary>
+    public Visibility IconPlaceholderVisibility => _icon is null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>原地刷新元数据；若源路径或源文件修改时间变化则清掉旧位图以便重采真实图标。</summary>
     public void UpdateMetadataFrom(ManagedIconInfo source)
     {
         var pathChanged = !string.Equals(_sourcePath, source.SourcePath, StringComparison.OrdinalIgnoreCase);
@@ -180,6 +188,17 @@ public sealed class ManagedIconInfo : INotifyPropertyChanged
         if (pathChanged)
         {
             Icon = source.Icon;
+            IconStamp = source.IconStamp;
+        }
+        else
+        {
+            var currentStamp = FileIconService.GetFileStamp(_sourcePath);
+            if (!string.Equals(IconStamp, currentStamp, StringComparison.Ordinal))
+            {
+                // 图标文件被重新创建/修改（例如更换快捷方式图标）：清掉旧位图，交由预览加载按新时间戳重新提取
+                IconStamp = currentStamp;
+                Icon = null;
+            }
         }
         NotifyLocalizationChanged();
     }

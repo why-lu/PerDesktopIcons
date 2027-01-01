@@ -47,9 +47,12 @@ public sealed record HotkeyDisplayItem(
     string ActionKey,
     string Description,
     string ShortcutLabel,
-    bool IsConflicted)
+    bool IsConflicted,
+    bool IsCustomized = false)
 {
     public string ConflictedLabel => LocalizationService.T("Settings.HotkeyConflicted");
+    public string CustomizedLabel => LocalizationService.T("Settings.HotkeyCustomized");
+    public string EditTooltip => LocalizationService.Format("Settings.HotkeyEditTooltip", Description);
 }
 
 /// <summary>
@@ -58,17 +61,6 @@ public sealed record HotkeyDisplayItem(
 /// </summary>
 public static class UiStateMath
 {
-    private static readonly (string ActionKey, string DescKey, string DefaultLabel)[] DefaultHotkeys =
-    {
-        ("desktop1", "Settings.Hotkey.Desktop1", "Ctrl+Alt+1"),
-        ("desktop2", "Settings.Hotkey.Desktop2", "Ctrl+Alt+2"),
-        ("desktop3", "Settings.Hotkey.Desktop3", "Ctrl+Alt+3"),
-        ("desktop4", "Settings.Hotkey.Desktop4", "Ctrl+Alt+4"),
-        ("prev",     "Settings.Hotkey.Prev",     "Ctrl+Alt+Left"),
-        ("next",     "Settings.Hotkey.Next",     "Ctrl+Alt+Right"),
-        ("toggle",   "Settings.Hotkey.Toggle",   "Ctrl+Alt+S"),
-    };
-
     /// <summary>将配置中的主题字符串归一化为 "System" / "Light" / "Dark"。</summary>
     public static string NormalizeAppTheme(string? raw)
     {
@@ -196,31 +188,36 @@ public static class UiStateMath
 
     /// <summary>构建设置页全局快捷键列表，并与 TrayHost.FailedHotkeys 匹配冲突状态。</summary>
     public static IReadOnlyList<HotkeyDisplayItem> BuildHotkeyDisplayItems(
-        IReadOnlyDictionary<string, int>? customHotkeys,
-        IReadOnlyList<string>? failedHotkeys)
+        IReadOnlyDictionary<string, HotkeyBinding>? customBindings,
+        IReadOnlyList<string>? failedHotkeys,
+        IReadOnlyDictionary<string, int>? legacyHotkeys = null)
     {
         var failedSet = failedHotkeys is { Count: > 0 }
             ? new HashSet<string>(failedHotkeys, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var effective = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys);
 
-        var result = new List<HotkeyDisplayItem>(DefaultHotkeys.Length);
-        foreach (var (actionKey, descKey, defaultLabel) in DefaultHotkeys)
+        var result = new List<HotkeyDisplayItem>(HotkeyMath.Actions.Count);
+        foreach (var action in HotkeyMath.Actions)
         {
-            var label = defaultLabel;
-            if (customHotkeys is not null &&
-                customHotkeys.TryGetValue(actionKey, out var customVk) &&
-                customVk > 0)
-            {
-                label = $"Ctrl+Alt+VK(0x{(uint)customVk:X2})";
-            }
+            var binding = effective[action.ActionKey];
+            var label = HotkeyMath.FormatBinding(binding);
+            var isCustomized = !HotkeyMath.AreEqual(binding, HotkeyMath.CreateDefault(action.ActionKey));
             result.Add(new HotkeyDisplayItem(
-                ActionKey: actionKey,
-                Description: LocalizationService.T(descKey),
+                ActionKey: action.ActionKey,
+                Description: LocalizationService.T(action.DescriptionKey),
                 ShortcutLabel: label,
-                IsConflicted: failedSet.Contains(label)));
+                IsConflicted: failedSet.Contains(label),
+                IsCustomized: isCustomized));
         }
         return result;
     }
+
+    /// <summary>兼容旧版仅虚拟键码（固定 Ctrl+Alt）的调用。</summary>
+    public static IReadOnlyList<HotkeyDisplayItem> BuildHotkeyDisplayItems(
+        IReadOnlyDictionary<string, int>? customHotkeys,
+        IReadOnlyList<string>? failedHotkeys) =>
+        BuildHotkeyDisplayItems(null, failedHotkeys, customHotkeys);
 
     private static bool IsPathInsideDirectory(string filePath, string? directoryPath)
     {

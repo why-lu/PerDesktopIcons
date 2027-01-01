@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using PerDesktopIcons.Models;
 using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
@@ -14,6 +15,7 @@ public sealed class TrayHost : IDisposable
     private const uint IDI_APPLICATION = 32512;
 
     private readonly DesktopService _desktops;
+    private readonly Func<bool>? _iconsVisibleProvider;
     private readonly NativeMethods.WndProc _wndProc;
     private static NativeMethods.WndProc? s_rootedProc;
     private readonly uint _taskbarCreatedMsg;
@@ -25,21 +27,48 @@ public sealed class TrayHost : IDisposable
     private volatile bool _disposed;
     private Timer? _trayRetryTimer;
     private int _trayRetryAttempts;
-    private readonly List<string> _failedHotkeys = new();
-    private readonly IReadOnlyDictionary<string, int>? _customHotkeys;
+    private readonly object _hotkeyLock = new();
+    private readonly Dictionary<string, HotkeyBinding> _bindings;
+    private readonly Dictionary<string, string> _failedHotkeyLabels = new(StringComparer.OrdinalIgnoreCase);
+    private bool _hotkeysSuspended;
+    private static readonly (int Id, string ActionKey)[] HotkeySlots =
+    {
+        (1, "desktop1"),
+        (2, "desktop2"),
+        (3, "desktop3"),
+        (4, "desktop4"),
+        (5, "prev"),
+        (6, "next"),
+        (7, "toggle"),
+    };
 
     /// <summary>注册失败的全局热键标签（供设置窗口展示冲突提醒）。</summary>
-    public IReadOnlyList<string> FailedHotkeys => _failedHotkeys;
+    public IReadOnlyList<string> FailedHotkeys
+    {
+        get
+        {
+            lock (_hotkeyLock)
+            {
+                return _failedHotkeyLabels.Values.ToArray();
+            }
+        }
+    }
 
+    public event Action? HotkeysChanged;
     public event Action? RequestSettings;
     public event Action? RequestToggleOverlay;
     public event Action? RequestExit;
     public event Action<string>? RequestOpenDesktopFolder;
 
-    public TrayHost(DesktopService desktops, IReadOnlyDictionary<string, int>? customHotkeys = null)
+    public TrayHost(
+        DesktopService desktops,
+        IReadOnlyDictionary<string, HotkeyBinding>? customBindings = null,
+        IReadOnlyDictionary<string, int>? legacyHotkeys = null,
+        Func<bool>? iconsVisibleProvider = null)
     {
         _desktops = desktops;
-        _customHotkeys = customHotkeys;
+        _iconsVisibleProvider = iconsVisibleProvider;
+        _bindings = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys);
         _wndProc = WndProc;
         s_rootedProc = _wndProc;
         _taskbarCreatedMsg = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
@@ -156,36 +185,198 @@ public sealed class TrayHost : IDisposable
 
     private void RegisterHotKeys()
     {
-        _failedHotkeys.Clear();
-        var modifiers = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT;
-        var bindings = new (int Id, string ActionKey, uint DefaultVk, string DefaultLabel)[]
+        lock (_hotkeyLock)
         {
-            (1, "desktop1", 0x31, "Ctrl+Alt+1"),
-            (2, "desktop2", 0x32, "Ctrl+Alt+2"),
-            (3, "desktop3", 0x33, "Ctrl+Alt+3"),
-            (4, "desktop4", 0x34, "Ctrl+Alt+4"),
-            (5, "prev",     0x25, "Ctrl+Alt+Left"),
-            (6, "next",     0x27, "Ctrl+Alt+Right"),
-            (7, "toggle",   0x53, "Ctrl+Alt+S"),
-        };
+            RegisterHotKeysLocked();
+        }
+    }
 
-        foreach (var (id, actionKey, defaultVk, defaultLabel) in bindings)
+    /// <summary>在已持有 _hotkeyLock 的前提下注册全部全局热键并重建失败清单。</summary>
+    private void RegisterHotKeysLocked()
+    {
+        _failedHotkeyLabels.Clear();
+        foreach (var (id, actionKey) in HotkeySlots)
         {
-            var vk = defaultVk;
-            var label = defaultLabel;
-            if (_customHotkeys is not null &&
-                _customHotkeys.TryGetValue(actionKey, out var customVk) &&
-                customVk > 0)
+            if (!_bindings.TryGetValue(actionKey, out var binding))
             {
-                vk = (uint)customVk;
-                label = $"Ctrl+Alt+VK(0x{vk:X2})";
+                binding = HotkeyMath.CreateDefault(actionKey);
+                _bindings[actionKey] = binding;
             }
-            if (!NativeMethods.RegisterHotKey(_hwnd, id, modifiers, vk))
+            if (!NativeMethods.RegisterHotKey(_hwnd, id, (uint)binding.Modifiers, (uint)binding.VirtualKey))
             {
-                _failedHotkeys.Add(label);
+                var label = HotkeyMath.FormatBinding(binding);
+                _failedHotkeyLabels[actionKey] = label;
                 AppLogger.Warn($"全局热键 {label} 注册失败（可能已被其他软件占用）");
             }
         }
+    }
+
+    /// <summary>
+    /// 录制新快捷键期间临时注销全部全局热键：否则用户在对话框里按下当前已注册的组合键时，
+    /// 系统会直接触发对应动作（如切换桌面）而不会把按键送进录制框。
+    /// </summary>
+    public void SuspendHotKeys()
+    {
+        lock (_hotkeyLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero || _hotkeysSuspended)
+            {
+                return;
+            }
+            foreach (var (id, _) in HotkeySlots)
+            {
+                NativeMethods.UnregisterHotKey(_hwnd, id);
+            }
+            _hotkeysSuspended = true;
+        }
+    }
+
+    /// <summary>录制结束后按当前绑定统一重新注册全部全局热键，并刷新失败清单。</summary>
+    public void ResumeHotKeys()
+    {
+        var changed = false;
+        lock (_hotkeyLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero || !_hotkeysSuspended)
+            {
+                return;
+            }
+            _hotkeysSuspended = false;
+            var before = SnapshotFailuresLocked();
+            RegisterHotKeysLocked();
+            changed = !string.Equals(before, SnapshotFailuresLocked(), StringComparison.Ordinal);
+        }
+        if (changed)
+        {
+            HotkeysChanged?.Invoke();
+        }
+    }
+
+    private string SnapshotFailuresLocked()
+    {
+        if (_failedHotkeyLabels.Count == 0)
+        {
+            return string.Empty;
+        }
+        var parts = new List<string>(_failedHotkeyLabels.Count);
+        foreach (var (key, label) in _failedHotkeyLabels.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            parts.Add(key + "=" + label);
+        }
+        return string.Join("|", parts);
+    }
+
+    /// <summary>
+    /// 尝试把指定动作的全局快捷键改为新组合并立即生效（须在托盘窗口所属 UI 线程调用）。
+    /// 注册失败时自动恢复原快捷键；成功更新绑定后触发 HotkeysChanged。
+    /// </summary>
+    public bool TryChangeHotkey(string actionKey, HotkeyBinding binding, out string failureReason)
+    {
+        failureReason = string.Empty;
+        var normalized = HotkeyMath.Normalize(binding);
+        if (normalized is null || !HotkeyMath.IsAcceptableGlobalBinding(normalized))
+        {
+            failureReason = "invalid";
+            return false;
+        }
+
+        var slotId = -1;
+        var slotActionKey = string.Empty;
+        foreach (var slot in HotkeySlots)
+        {
+            if (string.Equals(slot.ActionKey, actionKey, StringComparison.OrdinalIgnoreCase))
+            {
+                slotId = slot.Id;
+                slotActionKey = slot.ActionKey;
+                break;
+            }
+        }
+        if (slotId < 0)
+        {
+            failureReason = "unknown-action";
+            return false;
+        }
+
+        var changed = false;
+        lock (_hotkeyLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero)
+            {
+                failureReason = "unavailable";
+                return false;
+            }
+            if (!_bindings.TryGetValue(slotActionKey, out var previous))
+            {
+                previous = HotkeyMath.CreateDefault(slotActionKey);
+                _bindings[slotActionKey] = previous;
+            }
+            if (_hotkeysSuspended)
+            {
+                // 录制对话框打开期间全部热键已临时注销：这里只做一次可用性探测并立即注销，
+                // 绑定的正式注册统一交给对话框关闭后的 ResumeHotKeys，避免出现半注册状态。
+                if (!NativeMethods.RegisterHotKey(_hwnd, slotId, (uint)normalized.Modifiers, (uint)normalized.VirtualKey))
+                {
+                    failureReason = "occupied";
+                    return false;
+                }
+                NativeMethods.UnregisterHotKey(_hwnd, slotId);
+                if (!HotkeyMath.AreEqual(previous, normalized))
+                {
+                    _bindings[slotActionKey] = normalized;
+                    changed = true;
+                }
+                _failedHotkeyLabels.Remove(slotActionKey);
+            }
+            else if (HotkeyMath.AreEqual(previous, normalized) && !_failedHotkeyLabels.ContainsKey(slotActionKey))
+            {
+                // 已在使用该组合且注册正常：视为成功，无需重新注册
+                return true;
+            }
+            else if (HotkeyMath.AreEqual(previous, normalized))
+            {
+                // 之前因被占用注册失败：再次尝试自愈
+                if (NativeMethods.RegisterHotKey(_hwnd, slotId, (uint)normalized.Modifiers, (uint)normalized.VirtualKey))
+                {
+                    _failedHotkeyLabels.Remove(slotActionKey);
+                    changed = true;
+                }
+                else
+                {
+                    failureReason = "occupied";
+                }
+            }
+            else
+            {
+                NativeMethods.UnregisterHotKey(_hwnd, slotId);
+                if (NativeMethods.RegisterHotKey(_hwnd, slotId, (uint)normalized.Modifiers, (uint)normalized.VirtualKey))
+                {
+                    _bindings[slotActionKey] = normalized;
+                    _failedHotkeyLabels.Remove(slotActionKey);
+                    changed = true;
+                }
+                else
+                {
+                    // 回滚为原快捷键，避免该动作失效
+                    if (NativeMethods.RegisterHotKey(_hwnd, slotId, (uint)previous.Modifiers, (uint)previous.VirtualKey))
+                    {
+                        _failedHotkeyLabels.Remove(slotActionKey);
+                    }
+                    else
+                    {
+                        _failedHotkeyLabels[slotActionKey] = HotkeyMath.FormatBinding(previous);
+                    }
+                    failureReason = "occupied";
+                    AppLogger.Warn(
+                        $"全局热键 {HotkeyMath.FormatBinding(normalized)} 注册失败（可能已被其他软件占用），已保留原快捷键 {HotkeyMath.FormatBinding(previous)}");
+                }
+            }
+        }
+        if (changed)
+        {
+            HotkeysChanged?.Invoke();
+            return true;
+        }
+        return failureReason.Length == 0;
     }
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -292,7 +483,10 @@ public sealed class TrayHost : IDisposable
             return;
         }
         NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(1), LocalizationService.T("Tray.Settings"));
-        NativeMethods.AppendMenuW(menu, NativeMethods.MF_STRING, new UIntPtr(2), LocalizationService.T("Tray.ToggleIcons"));
+        var iconsVisible = _iconsVisibleProvider?.Invoke() ?? true;
+        NativeMethods.AppendMenuW(menu,
+            NativeMethods.MF_STRING | (iconsVisible ? NativeMethods.MF_CHECKED : 0),
+            new UIntPtr(2), LocalizationService.T("Tray.ToggleIcons"));
         var desktopIds = _desktops.GetDesktopIds();
 
         // “切换桌面”子菜单：列出当前所有虚拟桌面
@@ -414,10 +608,11 @@ public sealed class TrayHost : IDisposable
                 _customIcon = IntPtr.Zero;
             }
 
-            for (var id = 1; id <= 7; id++)
+            foreach (var (id, _) in HotkeySlots)
             {
                 NativeMethods.UnregisterHotKey(_hwnd, id);
             }
+            _failedHotkeyLabels.Clear();
             NativeMethods.DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
         }

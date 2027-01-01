@@ -1,4 +1,4 @@
-using PerDesktopIcons.Models;
+﻿using PerDesktopIcons.Models;
 
 namespace PerDesktopIcons.Services;
 
@@ -13,7 +13,7 @@ public sealed class WallpaperCoordinator
     // 配置里的壁纸字典会被 UI 线程（选择/清除壁纸）与切换线程（ExecuteSwitchAsync 调用 ApplyForDesktop）
     // 同时读写；Dictionary 并发读写没有线程安全保证，这里统一加锁保护。
     private readonly object _configLock = new();
-    private readonly string _originalWallpaper;
+    private string _originalWallpaper;
     private readonly SemaphoreSlim _dynamicGate = new(1, 1);
     private string? _originalWeWallpaper;
     private string? _originalLivelyWallpaper;
@@ -512,6 +512,89 @@ public sealed class WallpaperCoordinator
         {
             return _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var p) ? p : null;
         }
+    }
+
+    /// <summary>统计当前有多少个虚拟桌面把该路径设为静态/Bing 壁纸。</summary>
+    public int CountDesktopsUsingWallpaper(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return 0;
+        lock (_configLock)
+        {
+            return _config.Current.DesktopWallpapers.Values.Count(
+                value => string.Equals(value, path, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>
+    /// 从自定义壁纸库删除一张导入的图片：同时清除引用它的所有桌面绑定，若当前桌面正在使用则立即回落。
+    /// 只允许删除自定义壁纸库目录内的普通文件（拒绝链接与被重定向的目录链）。
+    /// </summary>
+    public (bool Deleted, int ClearedDesktops, bool CurrentDesktopAffected) RemoveCustomWallpaper(string path, string currentKey)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return (false, 0, false);
+        }
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return (false, 0, false);
+        }
+        if (!CustomWallpaperService.IsPathInsideLibrary(full))
+        {
+            return (false, 0, false);
+        }
+        if (!IconFileMover.IsPathChainFreeOfLinks(CustomWallpaperService.DirectoryPath) ||
+            !File.Exists(full) || IconFileMover.IsLinkFile(full))
+        {
+            return (false, 0, false);
+        }
+        try
+        {
+            IconFileMover.DeleteFileForce(full);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"删除自定义壁纸失败：{ex.Message}");
+            return (false, 0, false);
+        }
+        WallpaperService.EvictThumbnailCache(full);
+
+        var clearedKeys = new List<string>();
+        var originalCleared = false;
+        lock (_configLock)
+        {
+            foreach (var (key, value) in _config.Current.DesktopWallpapers.ToList())
+            {
+                if (string.Equals(value, full, StringComparison.OrdinalIgnoreCase))
+                {
+                    clearedKeys.Add(key);
+                    _config.Current.DesktopWallpapers.Remove(key);
+                }
+            }
+            // 若该文件恰好是启动时记录的“原壁纸”基线（例如用户曾把导入的图片设为系统壁纸后再启动程序），
+            // 一并清掉引用，避免退出恢复或回退时再去设置一个已删除的文件。
+            if (string.Equals(_config.Current.OriginalWallpaper, full, StringComparison.OrdinalIgnoreCase))
+            {
+                _config.Current.OriginalWallpaper = string.Empty;
+                _originalWallpaper = string.Empty;
+                originalCleared = true;
+            }
+        }
+        if (clearedKeys.Count > 0 || originalCleared)
+        {
+            _config.Save();
+        }
+        var currentAffected = clearedKeys.Any(key => string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase));
+        if (currentAffected)
+        {
+            ApplyForDesktop(currentKey);
+        }
+        return (true, clearedKeys.Count, currentAffected);
     }
 
     public bool RestoreOriginal()

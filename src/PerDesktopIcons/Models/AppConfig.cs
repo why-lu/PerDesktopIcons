@@ -28,8 +28,11 @@ public sealed class AppConfig
     /// <summary>图标边长（DIP），默认与原生桌面大图标接近。</summary>
     public int IconSize { get; set; } = 48;
 
-    /// <summary>动作 -&gt; 虚拟键码（RegisterHotKey 使用）。</summary>
+    /// <summary>动作 -&gt; 虚拟键码（旧版配置，固定使用 Ctrl+Alt；保留读取兼容，新版本写入 HotkeyBindings）。</summary>
     public Dictionary<string, int> Hotkeys { get; set; } = new();
+
+    /// <summary>动作 -&gt; 自定义快捷键（修饰键 + 虚拟键码）；未配置或无效时回退旧版 Hotkeys 或默认值。</summary>
+    public Dictionary<string, HotkeyBinding> HotkeyBindings { get; set; } = new();
 
     /// <summary>A2 模式：每个桌面管理的用户桌面图标文件名。</summary>
     public Dictionary<string, List<string>> DesktopIconSets { get; set; } = new();
@@ -107,6 +110,7 @@ public sealed class AppConfig
                 .ToList();
         }
         Hotkeys = ToIgnoreCase(Hotkeys);
+        HotkeyBindings = ToValidHotkeyBindings(HotkeyBindings);
         DesktopIconSets = ToIgnoreCase(DesktopIconSets);
         PublicDesktopIconSets = ToIgnoreCase(PublicDesktopIconSets);
         foreach (var sets in new[] { DesktopIconSets, PublicDesktopIconSets })
@@ -169,6 +173,23 @@ public sealed class AppConfig
             foreach (var (key, value) in source)
             {
                 result[key] = value;
+            }
+        }
+        return result;
+    }
+
+    private static Dictionary<string, HotkeyBinding> ToValidHotkeyBindings(Dictionary<string, HotkeyBinding>? source)
+    {
+        var result = new Dictionary<string, HotkeyBinding>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var (key, value) in source)
+            {
+                // 手工编辑的 JSON 可能把某个绑定写成 null，读取后使用会直接空引用崩溃
+                if (!string.IsNullOrWhiteSpace(key) && value is not null)
+                {
+                    result[key.Trim()] = value;
+                }
             }
         }
         return result;

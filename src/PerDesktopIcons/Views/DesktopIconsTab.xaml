@@ -23,8 +23,14 @@
                 </Grid.ColumnDefinitions>
 
                 <Border Grid.Column="0" Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
-                    <Image Source="{x:Bind Icon, Mode=OneWay}" Width="22" Height="22"
-                           Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Grid>
+                        <FontIcon Glyph="&#xE7C3;" FontSize="15"
+                                  Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                                  Visibility="{x:Bind IconPlaceholderVisibility, Mode=OneWay}" />
+                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="22" Height="22"
+                               Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
                 </Border>
 
                 <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="13.5" FontWeight="Medium"
@@ -68,8 +74,14 @@
 
                     <Border Grid.Row="0" Width="44" Height="44" HorizontalAlignment="Center"
                             Style="{StaticResource IconWellBorderStyle}">
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28"
-                               Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Grid>
+                            <FontIcon Glyph="&#xE7C3;" FontSize="18"
+                                      Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Visibility="{x:Bind IconPlaceholderVisibility, Mode=OneWay}" />
+                            <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28"
+                                   Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
 
                     <Button x:Name="RowDeleteButton" Grid.Row="0"
@@ -117,10 +129,20 @@
 
             <TextBlock x:Name="DesktopPageTitle" Text="桌面管理" Style="{StaticResource PageTitleTextStyle}" VerticalAlignment="Center" />
 
-            <AutoSuggestBox x:Name="IconSearchBox" Grid.Column="1"
-                            MinWidth="128" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                            PlaceholderText="搜索当前桌面的图标" QueryIcon="Find"
-                            TextChanged="IconSearchBox_TextChanged" />
+            <Grid Grid.Column="1" MinWidth="128" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <AutoSuggestBox x:Name="IconSearchBox"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                PlaceholderText="搜索当前桌面的图标" QueryIcon="Find"
+                                TextChanged="IconSearchBox_TextChanged" />
+                <Button x:Name="IconSearchClearButton" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Margin="0,0,4,0" Width="28" Height="28" Padding="0"
+                        Style="{StaticResource SubtleIconButtonStyle}"
+                        Visibility="Collapsed"
+                        ToolTipService.ToolTip="清除搜索" AutomationProperties.Name="清除搜索"
+                        Click="IconSearchClearButton_Click">
+                    <FontIcon Glyph="&#xE711;" FontSize="10" />
+                </Button>
+            </Grid>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 
@@ -432,35 +454,17 @@
                     <StackPanel Grid.Row="4" Padding="14,12,14,14" Spacing="9">
                         <Grid>
                             <TextBlock x:Name="ShortcutSwitchLabel" Text="切换桌面" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
-                            <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="Alt" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="1~4" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                            </StackPanel>
+                            <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2" HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="176">
+                                <TextBlock x:Name="ShortcutSwitchKeycap" Text="Ctrl+Alt+1~4" FontSize="10" FontFamily="Consolas"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Border>
                         </Grid>
                         <Grid>
                             <TextBlock x:Name="ShortcutToggleLabel" Text="显隐图标" Style="{StaticResource SmallBadgeTextStyle}" VerticalAlignment="Center" />
-                            <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="Ctrl" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="Alt" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                                <TextBlock Text="+" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2">
-                                    <TextBlock Text="S" FontSize="10" FontFamily="Consolas" />
-                                </Border>
-                            </StackPanel>
+                            <Border Style="{StaticResource KeycapBorderStyle}" Padding="5,2" HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="176">
+                                <TextBlock x:Name="ShortcutToggleKeycap" Text="Ctrl+Alt+S" FontSize="10" FontFamily="Consolas"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Border>
                         </Grid>
                     </StackPanel>
                 </Grid>

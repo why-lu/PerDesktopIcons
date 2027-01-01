@@ -24,6 +24,7 @@ public sealed partial class DesktopIconsTab : UserControl
     private bool _applying;
     private bool _adding;
     private bool _removing;
+    private bool _dropping;
     private string _currentKey = string.Empty;
     private string _syncMessage = string.Empty;
     private bool _syncingSelection;
@@ -68,6 +69,10 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         DesktopPageTitle.Text = LocalizationService.T("Desktop.Title");
         IconSearchBox.PlaceholderText = LocalizationService.T("Desktop.SearchPlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(IconSearchBox, LocalizationService.T("Desktop.SearchPlaceholder"));
+        var clearSearchLabel = LocalizationService.T("Desktop.ClearSearch");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(IconSearchClearButton, clearSearchLabel);
+        ToolTipService.SetToolTip(IconSearchClearButton, clearSearchLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ListModeButton, LocalizationService.T("Desktop.ViewList"));
         ToolTipService.SetToolTip(ListModeButton, LocalizationService.T("Desktop.ViewList"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(GridModeButton, LocalizationService.T("Desktop.ViewGrid"));
@@ -108,6 +113,36 @@ public sealed partial class DesktopIconsTab : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayToggle, LocalizationService.T("Desktop.ShowCurrentIcons"));
         ShortcutSwitchLabel.Text = LocalizationService.T("Desktop.ShortcutSwitch");
         ShortcutToggleLabel.Text = LocalizationService.T("Desktop.ShortcutToggle");
+        RefreshHotkeyLabels();
+    }
+
+    /// <summary>按当前配置刷新右下角快捷键速查（用户可在设置页自定义后即时更新）。</summary>
+    public void RefreshHotkeyLabels()
+    {
+        var bindings = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
+        UpdateHotkeyLabels(bindings);
+    }
+
+    public void UpdateHotkeyLabels(IReadOnlyDictionary<string, HotkeyBinding> bindings)
+    {
+        ShortcutSwitchKeycap.Text = HotkeyMath.FormatDesktopSwitchSummary(
+            bindings, LocalizationService.T("Desktop.ShortcutCustom"));
+        var switchLines = new List<string>(4);
+        foreach (var actionKey in new[] { "desktop1", "desktop2", "desktop3", "desktop4" })
+        {
+            var action = HotkeyMath.FindAction(actionKey);
+            if (action is not null && bindings.TryGetValue(actionKey, out var binding))
+            {
+                switchLines.Add($"{LocalizationService.T(action.DescriptionKey)}: {HotkeyMath.FormatBinding(binding)}");
+            }
+        }
+        ToolTipService.SetToolTip(ShortcutSwitchKeycap, string.Join("\n", switchLines));
+        if (bindings.TryGetValue("toggle", out var toggleBinding))
+        {
+            var label = HotkeyMath.FormatBinding(toggleBinding);
+            ShortcutToggleKeycap.Text = label;
+            ToolTipService.SetToolTip(ShortcutToggleKeycap, $"{LocalizationService.T("Settings.Hotkey.Toggle")}: {label}");
+        }
     }
 
     /// <summary>在虚拟桌面切换等待搬移期间显示顶部流光进度条与同步提示。</summary>
@@ -186,10 +221,50 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void IconSearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
     {
+        UpdateSearchChrome();
         if (!_loading)
         {
             ApplyIconFilter();
         }
+    }
+
+    /// <summary>有搜索词时在输入框右端显示一键清除按钮，并收起放大镜图标避免重叠。</summary>
+    private void UpdateSearchChrome()
+    {
+        var hasText = !string.IsNullOrEmpty(IconSearchBox.Text);
+        IconSearchClearButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+        if (hasText)
+        {
+            if (IconSearchBox.QueryIcon is not null)
+            {
+                IconSearchBox.QueryIcon = null;
+            }
+        }
+        else if (IconSearchBox.QueryIcon is null)
+        {
+            IconSearchBox.QueryIcon = new SymbolIcon(Symbol.Find);
+        }
+    }
+
+    /// <summary>把键盘焦点移到搜索框（供 Ctrl+F 快捷键调用）；页签隐藏时返回 false。</summary>
+    public bool FocusSearch()
+    {
+        if (_closed || Visibility != Visibility.Visible) return false;
+        try
+        {
+            return IconSearchBox.Focus(FocusState.Programmatic);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void IconSearchClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(IconSearchBox.Text)) return;
+        IconSearchBox.Text = string.Empty;
+        try { IconSearchBox.Focus(FocusState.Programmatic); } catch { }
     }
 
     private void ApplyIconFilter()
@@ -285,14 +360,16 @@ public sealed partial class DesktopIconsTab : UserControl
             return;
         }
 
-        var selectedSnapshot = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        var previousSelector = ActiveSelector;
+        var selectedSnapshot = previousSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
         _isGridMode = targetGrid;
 
         IconsList.Visibility = _isGridMode ? Visibility.Collapsed : Visibility.Visible;
         IconsGrid.Visibility = _isGridMode ? Visibility.Visible : Visibility.Collapsed;
 
         _syncingSelection = true;
-        ActiveSelector.SelectedItems.Clear();
+        // 切到新模式后 ActiveSelector 已是新列表，必须清空切换前的旧列表选择，避免隐藏列表残留选中项
+        previousSelector.SelectedItems.Clear();
         foreach (var item in selectedSnapshot)
         {
             if (_iconsView.Contains(item))
@@ -340,9 +417,10 @@ public sealed partial class DesktopIconsTab : UserControl
             if (string.IsNullOrWhiteSpace(item.SourcePath) || !File.Exists(item.SourcePath)) continue;
             try
             {
-                var icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
+                var icon = await FileIconService.GetIconAsync(item.SourcePath, 64);
                 if (_closed || version != _previewVersion) return;
                 item.Icon = icon;
+                item.IconStamp = FileIconService.GetFileStamp(item.SourcePath);
             }
             catch (Exception ex)
             {
@@ -358,16 +436,19 @@ public sealed partial class DesktopIconsTab : UserControl
         var changed = hasSelection != (SelectionActionBar.Visibility == Visibility.Visible);
         DesktopIdleBar.Visibility = hasSelection ? Visibility.Collapsed : Visibility.Visible;
         SelectionActionBar.Visibility = hasSelection ? Visibility.Visible : Visibility.Collapsed;
-        SelectAllDesktopButton.IsEnabled = _iconsView.Count > 0 && !_isSyncing && !_applying;
+        var enabled = !_isSyncing && !_applying && !_removing && !_dropping;
+        SelectAllDesktopButton.IsEnabled = _iconsView.Count > 0 && enabled;
+        AddButton.IsEnabled = enabled && !_adding;
+        BrowseLibraryButton.IsEnabled = enabled && !_adding;
         if (changed && !_loading)
         {
             MotionHelper.AnimateFadeIn(hasSelection ? SelectionActionBar : DesktopIdleBar, MotionHelper.MicroMs);
         }
-
-        var enabled = !_isSyncing && !_applying && !_removing;
-        SelectedCountText.Text = _applying || _removing
+        SelectedCountText.Text = _applying
             ? LocalizationService.T("Desktop.Organizing")
-            : LocalizationService.Format("Desktop.SelectedCount", count);
+            : _removing
+                ? LocalizationService.T("Desktop.Deleting")
+                : LocalizationService.Format("Desktop.SelectedCount", count);
         var index = count == 1 && ActiveSelector.SelectedItem is ManagedIconInfo info
             ? _iconsView.IndexOf(info) : -1;
         UpButton.IsEnabled = enabled && index > 0;
@@ -417,19 +498,23 @@ public sealed partial class DesktopIconsTab : UserControl
         return null;
     }
 
-    private void RowDeleteButton_Click(object sender, RoutedEventArgs e)
+    private async void RowDeleteButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || _applying || _isSyncing) return;
-        if (sender is Button btn)
-        {
-            btn.IsHitTestVisible = false;
-            MotionHelper.AnimateOpacity(btn, 0f, 0);
-        }
-        if ((sender as FrameworkElement)?.DataContext is not ManagedIconInfo info)
+        // 其它操作进行期间忽略点击：否则按钮会被隐藏却因 RemoveFromCurrentAsync 重入保护而不会真正删除
+        if (_closed || _applying || _isSyncing || _removing || _adding || _dropping) return;
+        if (sender is not Button btn || btn.DataContext is not ManagedIconInfo info)
         {
             return;
         }
-        _ = RemoveFromCurrentAsync(new[] { info });
+        btn.IsHitTestVisible = false;
+        MotionHelper.AnimateOpacity(btn, 0f, 0);
+        await RemoveFromCurrentAsync(new[] { info });
+        // 删除失败（图标仍在列表中）时恢复该行的悬停删除按钮，避免它一直不可见/不可点
+        if (!_closed && _iconsView.Contains(info))
+        {
+            btn.IsHitTestVisible = true;
+            MotionHelper.AnimateOpacity(btn, 1f, MotionHelper.MicroMs);
+        }
     }
 
     private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
@@ -451,7 +536,8 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void IconsSurface_DragOver(object sender, DragEventArgs e)
     {
-        if (_closed || _isSyncing || _applying || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (_closed || _isSyncing || _applying || _removing || _adding || _dropping ||
+            !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.None;
             DropOverlay.Visibility = Visibility.Collapsed;
@@ -475,10 +561,13 @@ public sealed partial class DesktopIconsTab : UserControl
     private async void IconsSurface_Drop(object sender, DragEventArgs e)
     {
         DropOverlay.Visibility = Visibility.Collapsed;
-        if (_closed || _isSyncing || _applying || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        if (_closed || _isSyncing || _applying || _removing || _adding || _dropping ||
+            !e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             return;
         }
+        _dropping = true;
+        UpdateSelectionBar();
         try
         {
             var desktopKey = _currentKey;
@@ -497,16 +586,33 @@ public sealed partial class DesktopIconsTab : UserControl
                 StateRefreshRequested?.Invoke();
                 StatusMessage?.Invoke(LocalizationService.Format("Desktop.Status.AddedMultiple", count));
             }
+            else if (!_closed && items.Count > 0)
+            {
+                // 拖入的全部是文件夹或添加失败：给出明确反馈，避免看起来“什么都没发生”
+                StatusMessage?.Invoke(LocalizationService.T("Desktop.Status.AddFailed"));
+            }
         }
         catch (Exception ex)
         {
             AppLogger.Info($"拖入当前桌面失败：{ex.Message}");
+            if (!_closed)
+            {
+                StatusMessage?.Invoke(LocalizationService.T("Desktop.Status.AddFailed"));
+            }
+        }
+        finally
+        {
+            _dropping = false;
+            if (!_closed)
+            {
+                UpdateSelectionBar();
+            }
         }
     }
 
     private async void AddButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!AddButton.IsEnabled) return;
+        if (!AddButton.IsEnabled || _closed || _removing || _dropping) return;
         _adding = true;
         AddButton.IsEnabled = false;
         try
@@ -530,8 +636,8 @@ public sealed partial class DesktopIconsTab : UserControl
             if (!_closed)
             {
                 _adding = false;
-                AddButton.IsEnabled = !_isSyncing && !_applying;
-                BrowseLibraryButton.IsEnabled = !_isSyncing && !_applying;
+                AddButton.IsEnabled = !_isSyncing && !_applying && !_removing;
+                BrowseLibraryButton.IsEnabled = !_isSyncing && !_applying && !_removing;
             }
         }
     }
@@ -549,7 +655,7 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private async Task RemoveFromCurrentAsync(IReadOnlyList<ManagedIconInfo> selected)
     {
-        if (_closed || _applying || _isSyncing || _removing || selected.Count == 0) return;
+        if (_closed || _applying || _isSyncing || _removing || _adding || _dropping || selected.Count == 0) return;
         var key = _currentKey;
         var targets = selected.Select(i => (i.FileName, i.IsPublic)).ToList();
         _removing = true;
@@ -591,6 +697,7 @@ public sealed partial class DesktopIconsTab : UserControl
             return;
         }
         var selectedName = selected.Name;
+        var selectedPublic = selected.IsPublic;
         var index = _icons.IndexOf(selected);
         var target = UiStateMath.ComputeFilteredMoveTargetIndex(_icons, _iconsView, selected, delta);
         if (index < 0 || target < 0 || target >= _icons.Count || index == target)
@@ -599,8 +706,10 @@ public sealed partial class DesktopIconsTab : UserControl
         }
         _host.Icons?.MoveIcon(index, target, _currentKey);
         StateRefreshRequested?.Invoke();
+        // 同名用户/公共图标可能同时存在，按名称 + 来源匹配，避免移动后选中错误的另一项
         var reselected = _iconsView.FirstOrDefault(i =>
-            string.Equals(i.Name, selectedName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(i.Name, selectedName, StringComparison.OrdinalIgnoreCase) &&
+            i.IsPublic == selectedPublic);
         if (reselected is not null)
         {
             ActiveSelector.SelectedItem = reselected;
@@ -617,7 +726,7 @@ public sealed partial class DesktopIconsTab : UserControl
 
     private void RequestSelection(bool keepOnly)
     {
-        if (_closed || _applying || _isSyncing || MoveTargetCombo.SelectedItem is not DesktopSummaryItem target)
+        if (_closed || _applying || _isSyncing || _removing || _dropping || MoveTargetCombo.SelectedItem is not DesktopSummaryItem target)
         {
             return;
         }

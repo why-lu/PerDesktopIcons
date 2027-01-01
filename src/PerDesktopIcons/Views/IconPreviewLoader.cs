@@ -17,7 +17,8 @@ internal static class IconPreviewLoader
             }
             try
             {
-                item.Icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
+                item.Icon = await FileIconService.GetIconAsync(item.SourcePath, 64);
+                item.IconStamp = FileIconService.GetFileStamp(item.SourcePath);
             }
             catch (Exception ex)
             {

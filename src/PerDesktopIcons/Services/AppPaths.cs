@@ -2,7 +2,7 @@ namespace PerDesktopIcons.Services;
 
 /// <summary>
 /// 统一的数据目录解析：
-/// - Update / Undo / BingWallpapers 放在 exe 所在盘的 PerDesktopIcons 目录（大文件不挤占 C 盘）；
+/// - Update / Undo / BingWallpapers / CustomWallpapers 放在 exe 所在盘的 PerDesktopIcons 目录（大文件不挤占 C 盘）；
 /// - DesktopIcons（每次切换虚拟桌面都要高频搬移）优先放在与用户桌面同一盘符的目录，
 ///   让 NTFS File.Move 保持微秒级原子重命名（零拷贝），避免 exe 在 D 盘而桌面在 C 盘时
 ///   每次切桌面退化为跨卷完整拷贝。
@@ -49,6 +49,9 @@ public static class AppPaths
 
     /// <summary>Bing 壁纸缓存。</summary>
     public static string BingWallpapers => Path.Combine(_root, "Wallpapers", "Bing");
+
+    /// <summary>用户导入的自定义壁纸库（位于 exe 所在盘，避免占用 C 盘空间）。</summary>
+    public static string CustomWallpapers => Path.Combine(_root, "Wallpapers", "Custom");
 
     /// <summary>纯路径计算（便于单元测试）：决定 DesktopIcons 的同盘存放位置。</summary>
     public static string ResolveDesktopIconsRoot(

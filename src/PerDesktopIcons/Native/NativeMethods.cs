@@ -134,6 +134,18 @@ public static class NativeMethods
         public BITMAPINFOHEADER bmiHeader;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct BITMAP
+    {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public ushort bmPlanes;
+        public ushort bmBitsPixel;
+        public IntPtr bmBits;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct WNDCLASSEXW
     {
@@ -277,6 +289,9 @@ public static class NativeMethods
 
     [DllImport("gdi32.dll")]
     public static extern IntPtr SelectObject(IntPtr hdc, IntPtr hObject);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetObjectW", SetLastError = true)]
+    public static extern int GetObjectW(IntPtr hgdiobj, int cbBuffer, out BITMAP lpvObject);
 
     [DllImport("gdi32.dll", SetLastError = true)]
     public static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
@@ -451,6 +466,7 @@ public static class NativeMethods
     public const int OFN_PATHMUSTEXIST = 0x00000800;
     public const int OFN_HIDEREADONLY = 0x00000004;
     public const int OFN_NOCHANGEDIR = 0x00000008;
+    public const int OFN_ALLOWMULTISELECT = 0x00000200;
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -483,6 +499,65 @@ public static class NativeMethods
             }
             var result = Marshal.PtrToStringUni(ofn.lpstrFile);
             return string.IsNullOrWhiteSpace(result) ? null : result;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(fileBuffer);
+        }
+    }
+
+    /// <summary>
+    /// 多选版原生文件对话框：用户取消返回空列表；单选时缓冲区只有一个完整路径，
+    /// 多选时为“目录\0文件名1\0文件名2\0\0”，需要自行拼接回完整路径。
+    /// </summary>
+    public static IReadOnlyList<string> ShowOpenFilesDialog(IntPtr owner, string title, string filter)
+    {
+        const int capacity = 32768; // 字符数，足够容纳数百个长路径文件
+        var fileBuffer = Marshal.AllocHGlobal(capacity * 2);
+        for (var i = 0; i < capacity * 2; i++) Marshal.WriteByte(fileBuffer, i, 0);
+        var ofn = new OPENFILENAMEW
+        {
+            lStructSize = Marshal.SizeOf<OPENFILENAMEW>(),
+            hwndOwner = owner,
+            lpstrFilter = filter,
+            nFilterIndex = 1,
+            lpstrFile = fileBuffer,
+            nMaxFile = capacity,
+            lpstrTitle = title,
+            Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY |
+                    OFN_NOCHANGEDIR | OFN_ALLOWMULTISELECT,
+        };
+        try
+        {
+            if (!GetOpenFileNameW(ref ofn))
+            {
+                return Array.Empty<string>();
+            }
+            var parts = new List<string>();
+            string? first = null;
+            var offset = 0;
+            while (offset < capacity)
+            {
+                var value = Marshal.PtrToStringUni(IntPtr.Add(fileBuffer, offset * 2));
+                if (string.IsNullOrEmpty(value))
+                {
+                    break;
+                }
+                offset += value.Length + 1;
+                if (first is null)
+                {
+                    first = value;
+                }
+                else
+                {
+                    parts.Add(Path.Combine(first, value));
+                }
+            }
+            if (parts.Count == 0 && !string.IsNullOrEmpty(first))
+            {
+                parts.Add(first);
+            }
+            return parts;
         }
         finally
         {

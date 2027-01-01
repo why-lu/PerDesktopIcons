@@ -85,6 +85,7 @@ public sealed partial class MainWindow : Window
         SettingsView.CheckUpdateRequested += () => _ = _host.CheckUpdateAsync(silent: false);
         SettingsView.InstallUpdateRequested += () => _ = _host.InstallUpdateAsync();
         SettingsView.StatusMessage += ShowStatus;
+        SettingsView.HotkeysChanged += OnHotkeysChanged;
 
         ApplyTheme(UiStateMath.NormalizeAppTheme(_host.Config.Current.AppTheme));
         LoadState();
@@ -103,14 +104,10 @@ public sealed partial class MainWindow : Window
         {
             OneDriveWarningBar.IsOpen = true;
         }
-        if (_host.Tray is { FailedHotkeys.Count: > 0 })
+        if (_host.Icons is null)
         {
-            HotkeyWarningBar.Message = LocalizationService.Format(
-                "Main.HotkeyWarning.Message",
-                string.Join(LocalizationService.IsEnglish ? ", " : "、", _host.Tray.FailedHotkeys));
-            HotkeyWarningBar.IsOpen = true;
+            ServiceErrorBar.IsOpen = true;
         }
-
         SyncUpdateUi();
         if (!_host.IsCheckingUpdate && !_host.IsInstallingUpdate && _host.AvailableUpdate is null)
         {
@@ -245,6 +242,7 @@ public sealed partial class MainWindow : Window
         }
         _host.UpdateStateChanged -= OnUpdateStateChanged;
         LocalizationService.LanguageChanged -= OnLanguageChanged;
+        SettingsView.HotkeysChanged -= OnHotkeysChanged;
 
         DesktopIconsView.OnHostClosed();
         IconLibraryView.OnHostClosed();
@@ -447,7 +445,12 @@ public sealed partial class MainWindow : Window
 
     private void TitleUpdateButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();
 
-    private void OpenHotkeySettingsButton_Click(object sender, RoutedEventArgs e) => NavigateToSettings();
+    private void OpenHotkeySettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        NavigateToSettings();
+        // 等待导航完成布局后把“全局快捷键”列表滚入视口，用户不必手动寻找
+        DispatcherQueue.TryEnqueue(() => SettingsView.BringHotkeysIntoView());
+    }
 
     private void DesktopQuickSwitchFlyout_Opening(object sender, object e)
     {
@@ -500,22 +503,62 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(DesktopQuickSwitchButton, LocalizationService.T("Main.QuickSwitch.Tooltip"));
         FlyoutSwitchHeaderText.Text = LocalizationService.T("Main.QuickSwitch.Header");
         FlyoutShowIconsTitle.Text = LocalizationService.T("Main.QuickSwitch.ShowIcons");
-        FlyoutShowIconsHint.Text = LocalizationService.T("Main.QuickSwitch.ShowIconsHint");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             QuickOverlayToggle, LocalizationService.T("Main.QuickSwitch.ShowIcons"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             TitleUpdateButton, LocalizationService.T("Main.TitleUpdate.AutoName"));
 
         SupportErrorBar.Title = LocalizationService.T("Main.SupportError.Title");
+        ServiceErrorBar.Title = LocalizationService.T("Main.ServiceError.Title");
+        ServiceErrorBar.Message = LocalizationService.T("Main.ServiceError.Message");
         OneDriveWarningBar.Title = LocalizationService.T("Main.OneDrive.Title");
         OneDriveWarningBar.Message = LocalizationService.T("Main.OneDrive.Message");
         HotkeyWarningBar.Title = LocalizationService.T("Main.HotkeyWarning.Title");
         ViewHotkeysButton.Content = LocalizationService.T("Main.HotkeyWarning.Action");
-        if (_host.Tray is { FailedHotkeys.Count: > 0 })
+        ApplyHotkeyIndicators();
+    }
+
+    private void OnHotkeysChanged()
+    {
+        if (_closed) return;
+        ApplyHotkeyIndicators();
+    }
+
+    /// <summary>刷新依赖当前快捷键绑定的提示文案、右下角键帽与热键占用警告条。</summary>
+    private void ApplyHotkeyIndicators()
+    {
+        if (_closed) return;
+        var bindings = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
+        if (bindings.TryGetValue("toggle", out var toggleBinding))
+        {
+            FlyoutShowIconsHint.Text = LocalizationService.Format(
+                "Main.QuickSwitch.ShowIconsHint", HotkeyMath.FormatBinding(toggleBinding));
+        }
+        FlyoutSwitchShortcutText.Text = HotkeyMath.FormatDesktopSwitchSummary(
+            bindings, LocalizationService.T("Desktop.ShortcutCustom"));
+        var switchLines = new List<string>(4);
+        foreach (var actionKey in new[] { "desktop1", "desktop2", "desktop3", "desktop4" })
+        {
+            var action = HotkeyMath.FindAction(actionKey);
+            if (action is not null && bindings.TryGetValue(actionKey, out var switchBinding))
+            {
+                switchLines.Add($"{LocalizationService.T(action.DescriptionKey)}: {HotkeyMath.FormatBinding(switchBinding)}");
+            }
+        }
+        ToolTipService.SetToolTip(FlyoutSwitchShortcutText, string.Join("\n", switchLines));
+        DesktopIconsView.UpdateHotkeyLabels(bindings);
+
+        var failed = _host.Tray?.FailedHotkeys;
+        if (failed is { Count: > 0 })
         {
             HotkeyWarningBar.Message = LocalizationService.Format(
                 "Main.HotkeyWarning.Message",
-                string.Join(LocalizationService.IsEnglish ? ", " : "、", _host.Tray.FailedHotkeys));
+                string.Join(LocalizationService.IsEnglish ? ", " : "、", failed));
+            HotkeyWarningBar.IsOpen = true;
+        }
+        else
+        {
+            HotkeyWarningBar.IsOpen = false;
         }
     }
 
@@ -615,6 +658,24 @@ public sealed partial class MainWindow : Window
         _statusTimer.Start();
     }
 
+    /// <summary>Ctrl+F：在带搜索框的页签（桌面管理 / 图标库）把焦点移到搜索框。</summary>
+    private void FocusSearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_closed)
+        {
+            args.Handled = true;
+            return;
+        }
+        if (_activeNavIndex == 0)
+        {
+            args.Handled = DesktopIconsView.FocusSearch();
+        }
+        else if (_activeNavIndex == 1)
+        {
+            args.Handled = IconLibraryView.FocusSearch();
+        }
+    }
+
     private async void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         if (_closed) return;
@@ -637,13 +698,20 @@ public sealed partial class MainWindow : Window
         _undoing = true;
         try
         {
+            var hadUndoable = _host.Icons?.CanUndo == true;
             var ok = await _host.UndoRemoveAsync();
             if (_closed) return;
-            DesktopIconsView.UpdateUndoEnabled(_host.Icons?.CanUndo ?? false);
+            var stillUndoable = _host.Icons?.CanUndo == true;
+            DesktopIconsView.UpdateUndoEnabled(stillUndoable);
             LoadState();
             if (ok)
             {
                 ShowStatus(LocalizationService.T("Main.Status.UndoSuccess"));
+            }
+            else if (hadUndoable && stillUndoable)
+            {
+                // 存在可撤销批次但本次未成功（如文件冲突/被占用）：明确提示，而不是静默无反应
+                ShowStatus(LocalizationService.T("Main.Status.UndoFailed"));
             }
             else
             {

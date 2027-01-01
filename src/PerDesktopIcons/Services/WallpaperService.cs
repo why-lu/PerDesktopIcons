@@ -42,6 +42,30 @@ public static class WallpaperService
         }
     }
 
+    /// <summary>移除指定图片路径对应的全部缩略图缓存（删除自定义壁纸后调用，避免已删图片的位图继续占用内存）。</summary>
+    public static void EvictThumbnailCache(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var prefix = path + "|";
+        lock (ThumbCacheLock)
+        {
+            var keys = ThumbCache.Keys
+                .Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (keys.Count == 0) return;
+            foreach (var key in keys)
+            {
+                ThumbCache.Remove(key);
+            }
+            var remaining = ThumbCacheOrder.Where(ThumbCache.ContainsKey).ToList();
+            ThumbCacheOrder.Clear();
+            foreach (var key in remaining)
+            {
+                ThumbCacheOrder.Enqueue(key);
+            }
+        }
+    }
+
     /// <summary>读取当前壁纸路径。</summary>
     public static string GetCurrent()
     {

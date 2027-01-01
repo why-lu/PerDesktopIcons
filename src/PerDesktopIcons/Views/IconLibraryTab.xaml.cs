@@ -56,6 +56,10 @@ public sealed partial class IconLibraryTab : UserControl
     {
         LibraryPageTitle.Text = LocalizationService.T("Library.Title");
         LibrarySearchBox.PlaceholderText = LocalizationService.T("Library.SearchPlaceholder");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibrarySearchBox, LocalizationService.T("Library.SearchPlaceholder"));
+        var clearSearchLabel = LocalizationService.T("Desktop.ClearSearch");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LibrarySearchClearButton, clearSearchLabel);
+        ToolTipService.SetToolTip(LibrarySearchClearButton, clearSearchLabel);
         FilterAllChip.Content = LocalizationService.T("Library.FilterAll");
         FilterUserChip.Content = LocalizationService.T("Library.FilterUser");
         FilterPublicChip.Content = LocalizationService.T("Library.FilterPublic");
@@ -155,12 +159,13 @@ public sealed partial class IconLibraryTab : UserControl
             }
             try
             {
-                var icon = await FileIconService.GetIconAsync(item.SourcePath, 32);
+                var icon = await FileIconService.GetIconAsync(item.SourcePath, 64);
                 if (_closed || version != _loadVersion)
                 {
                     return;
                 }
                 item.Icon = icon;
+                item.IconStamp = FileIconService.GetFileStamp(item.SourcePath);
             }
             catch (Exception ex)
             {
@@ -171,10 +176,50 @@ public sealed partial class IconLibraryTab : UserControl
 
     private void LibrarySearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
     {
+        UpdateSearchChrome();
         if (!_loading)
         {
             ApplyLibraryFilter();
         }
+    }
+
+    /// <summary>有搜索词时在输入框右端显示一键清除按钮，并收起放大镜图标避免重叠。</summary>
+    private void UpdateSearchChrome()
+    {
+        var hasText = !string.IsNullOrEmpty(LibrarySearchBox.Text);
+        LibrarySearchClearButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+        if (hasText)
+        {
+            if (LibrarySearchBox.QueryIcon is not null)
+            {
+                LibrarySearchBox.QueryIcon = null;
+            }
+        }
+        else if (LibrarySearchBox.QueryIcon is null)
+        {
+            LibrarySearchBox.QueryIcon = new SymbolIcon(Symbol.Find);
+        }
+    }
+
+    /// <summary>把键盘焦点移到搜索框（供 Ctrl+F 快捷键调用）；页签隐藏时返回 false。</summary>
+    public bool FocusSearch()
+    {
+        if (_closed || Visibility != Visibility.Visible) return false;
+        try
+        {
+            return LibrarySearchBox.Focus(FocusState.Programmatic);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void LibrarySearchClearButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(LibrarySearchBox.Text)) return;
+        LibrarySearchBox.Text = string.Empty;
+        try { LibrarySearchBox.Focus(FocusState.Programmatic); } catch { }
     }
 
     private void OriginFilterChip_Click(object sender, RoutedEventArgs e)
@@ -209,7 +254,8 @@ public sealed partial class IconLibraryTab : UserControl
             return;
         }
 
-        var selectedSnapshot = ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
+        var previousSelector = ActiveSelector;
+        var selectedSnapshot = previousSelector.SelectedItems.OfType<ManagedIconInfo>().ToList();
         _isGridMode = targetGrid;
 
         LibraryColumnHeader.Visibility = _isGridMode ? Visibility.Collapsed : Visibility.Visible;
@@ -217,7 +263,8 @@ public sealed partial class IconLibraryTab : UserControl
         LibraryGrid.Visibility = _isGridMode ? Visibility.Visible : Visibility.Collapsed;
 
         _syncingSelection = true;
-        ActiveSelector.SelectedItems.Clear();
+        // 切到新模式后 ActiveSelector 已是新列表，必须清空切换前的旧列表选择，避免隐藏列表残留选中项
+        previousSelector.SelectedItems.Clear();
         foreach (var item in selectedSnapshot)
         {
             if (_libraryView.Contains(item))

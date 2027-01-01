@@ -26,7 +26,14 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border Width="34" Height="34" Style="{StaticResource IconWellBorderStyle}">
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="22" Height="22" Stretch="Uniform" />
+                        <Grid>
+                            <FontIcon Glyph="&#xE7C3;" FontSize="15"
+                                      Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Visibility="{x:Bind IconPlaceholderVisibility, Mode=OneWay}" />
+                            <Image Source="{x:Bind Icon, Mode=OneWay}" Width="22" Height="22" Stretch="Uniform"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
                     <TextBlock Grid.Column="1" Text="{x:Bind DisplayName, Mode=OneWay}" FontSize="14"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -72,8 +79,14 @@
 
                     <Border Grid.Row="0" Width="44" Height="44" HorizontalAlignment="Center"
                             Style="{StaticResource IconWellBorderStyle}">
-                        <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28"
-                               Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Grid>
+                            <FontIcon Glyph="&#xE7C3;" FontSize="18"
+                                      Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Visibility="{x:Bind IconPlaceholderVisibility, Mode=OneWay}" />
+                            <Image Source="{x:Bind Icon, Mode=OneWay}" Width="28" Height="28"
+                                   Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
 
                     <Button x:Name="RowQuickAddButton" Grid.Row="0"
@@ -130,10 +143,20 @@
                 </Border>
             </StackPanel>
 
-            <AutoSuggestBox x:Name="LibrarySearchBox" Grid.Column="1"
-                            MinWidth="128" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                            PlaceholderText="搜索图标或桌面" QueryIcon="Find"
-                            TextChanged="LibrarySearchBox_TextChanged" />
+            <Grid Grid.Column="1" MinWidth="128" MaxWidth="320" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                <AutoSuggestBox x:Name="LibrarySearchBox"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                PlaceholderText="搜索图标或桌面" QueryIcon="Find"
+                                TextChanged="LibrarySearchBox_TextChanged" />
+                <Button x:Name="LibrarySearchClearButton" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Margin="0,0,4,0" Width="28" Height="28" Padding="0"
+                        Style="{StaticResource SubtleIconButtonStyle}"
+                        Visibility="Collapsed"
+                        ToolTipService.ToolTip="清除搜索" AutomationProperties.Name="清除搜索"
+                        Click="LibrarySearchClearButton_Click">
+                    <FontIcon Glyph="&#xE711;" FontSize="10" />
+                </Button>
+            </Grid>
 
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
 
@@ -256,9 +279,11 @@
                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Border>
                     <TextBlock x:Name="LibraryEmptyTitle" Text="还没有可用图标"
-                               FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                               FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
                     <TextBlock x:Name="LibraryEmptySubtitle" Text="在“桌面管理”添加图标或直接拖入文件后会在此汇总"
-                               Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center" />
+                               Style="{StaticResource CaptionMutedTextStyle}" HorizontalAlignment="Center"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="420" />
                     <Button x:Name="ClearLibrarySearchButton" Content="清除搜索与筛选" Visibility="Collapsed"
                             Click="ClearLibrarySearchButton_Click" HorizontalAlignment="Center" />
                 </StackPanel>

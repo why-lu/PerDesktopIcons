@@ -1222,6 +1222,9 @@ public sealed class DesktopIconSyncService : IDisposable
     public bool SetFrameRustWallpaper(string key, string? path) => _wallpapers.SetFrameRustWallpaper(key, path, _currentKey);
     public string? GetFrameRustWallpaper(string key) => _wallpapers.GetFrameRustWallpaper(key);
     public void ApplyCurrentWallpaper(bool forceCloseDynamic = false) => _wallpapers.ApplyForDesktop(_currentKey, forceCloseDynamic);
+    public int CountDesktopsUsingWallpaper(string path) => _wallpapers.CountDesktopsUsingWallpaper(path);
+    public (bool Deleted, int ClearedDesktops, bool CurrentDesktopAffected) RemoveCustomWallpaper(string path) =>
+        _wallpapers.RemoveCustomWallpaper(path, _currentKey);
 
     // ---------------------------------------------------------------- 图标库与增删改移
 

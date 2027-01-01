@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -6,6 +7,9 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using PerDesktopIcons.Models;
 using PerDesktopIcons.Services;
+using Windows.System;
+using Windows.UI.Core;
+using Microsoft.UI.Text;
 
 namespace PerDesktopIcons.Views;
 
@@ -17,8 +21,14 @@ public sealed partial class SettingsTab : UserControl
     private bool _closed;
     private bool _autostartInitialized;
     private int _autostartQueryVersion;
+    private bool _hotkeyDialogOpen;
+    private ContentDialog? _hotkeyDialog;
+    private bool _backupRunning;
+    private string _autostartCaptionKey = "Settings.AutoStartCaption";
+    private IReadOnlyList<HotkeyDisplayItem> _hotkeyItems = Array.Empty<HotkeyDisplayItem>();
 
     public event Action<string>? ThemeChanged;
+    public event Action? HotkeysChanged;
     public event Action? CheckUpdateRequested;
     public event Action? InstallUpdateRequested;
     public event Action<string>? StatusMessage;
@@ -35,6 +45,7 @@ public sealed partial class SettingsTab : UserControl
         InitializeComponent();
         VersionBadgeText.Text = $"v{UpdateService.CurrentVersion}";
         StoragePathText.Text = AppPaths.DesktopIcons;
+        ToolTipService.SetToolTip(StoragePathText, AppPaths.DesktopIcons);
         LocalizationService.LanguageChanged += OnLanguageChanged;
         ApplyLocalization();
     }
@@ -44,6 +55,13 @@ public sealed partial class SettingsTab : UserControl
         _closed = true;
         LocalizationService.LanguageChanged -= OnLanguageChanged;
         Interlocked.Increment(ref _autostartQueryVersion);
+        var dialog = _hotkeyDialog;
+        _hotkeyDialog = null;
+        _hotkeyDialogOpen = false;
+        if (dialog is not null)
+        {
+            try { dialog.Hide(); } catch { }
+        }
     }
 
     private void OnLanguageChanged()
@@ -68,7 +86,7 @@ public sealed partial class SettingsTab : UserControl
 
         GeneralSectionTitle.Text = LocalizationService.T("Settings.Section.General");
         AutoStartTitleText.Text = LocalizationService.T("Settings.AutoStart");
-        AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartCaption");
+        AutoStartCaptionText.Text = LocalizationService.T(_autostartCaptionKey);
         AutoStartToggle.OnContent = LocalizationService.T("Common.On");
         AutoStartToggle.OffContent = LocalizationService.T("Common.Off");
 
@@ -96,7 +114,7 @@ public sealed partial class SettingsTab : UserControl
         LogToggle.OffContent = LocalizationService.T("Common.Off");
 
         BackupTitleText.Text = LocalizationService.T("Settings.Backup");
-        BackupNowButton.Content = LocalizationService.T("Settings.BackupNow");
+        BackupNowButton.Content = LocalizationService.T(_backupRunning ? "Settings.BackupRunning" : "Settings.BackupNow");
         OpenBackupFolderButton.Content = LocalizationService.T("Settings.OpenBackupFolder");
         OpenLatestAutoBackupButton.Content = LocalizationService.T("Settings.OpenLatestAutoBackup");
         EnvExpanderTitle.Text = LocalizationService.T("Settings.EnvExpander");
@@ -134,9 +152,7 @@ public sealed partial class SettingsTab : UserControl
         var normalizedLanguage = LocalizationService.NormalizeAppLanguage(_host.Config.Current.AppLanguage);
         SelectLanguageOption(normalizedLanguage);
 
-        HotkeysList.ItemsSource = UiStateMath.BuildHotkeyDisplayItems(
-            _host.Config.Current.Hotkeys,
-            _host.Tray?.FailedHotkeys);
+        RefreshHotkeysList();
 
         DisplaySignatureText.Text = string.IsNullOrWhiteSpace(displaySignature) ? "default" : displaySignature;
         StoragePathText.Text = AppPaths.DesktopIcons;
@@ -157,6 +173,398 @@ public sealed partial class SettingsTab : UserControl
         }
         RefreshBackupSummary();
         RefreshAutoBackupSummary();
+    }
+
+    private void RefreshHotkeysList()
+    {
+        var items = UiStateMath.BuildHotkeyDisplayItems(
+            _host.Config.Current.HotkeyBindings,
+            _host.Tray?.FailedHotkeys,
+            _host.Config.Current.Hotkeys);
+        // 每次状态刷新都重建 ItemsSource 会让正在用键盘浏览的焦点与悬停高亮丢失；
+        // 仅在显示内容真的变化时才替换列表。
+        if (HotkeyItemsEqual(_hotkeyItems, items))
+        {
+            return;
+        }
+        _hotkeyItems = items;
+        HotkeysList.ItemsSource = items;
+    }
+
+    private static bool HotkeyItemsEqual(IReadOnlyList<HotkeyDisplayItem> a, IReadOnlyList<HotkeyDisplayItem> b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            if (!string.Equals(a[i].ActionKey, b[i].ActionKey, StringComparison.Ordinal) ||
+                !string.Equals(a[i].Description, b[i].Description, StringComparison.Ordinal) ||
+                !string.Equals(a[i].ShortcutLabel, b[i].ShortcutLabel, StringComparison.Ordinal) ||
+                a[i].IsConflicted != b[i].IsConflicted ||
+                a[i].IsCustomized != b[i].IsCustomized)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>从全局警告条跳转到设置页时，把“全局快捷键”列表滚动到可见区域。</summary>
+    public void BringHotkeysIntoView()
+    {
+        if (_closed) return;
+        try
+        {
+            HotkeysList.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = true });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"滚动到快捷键区域失败：{ex.Message}");
+        }
+    }
+
+    private async void HotkeyEditButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_closed || _hotkeyDialogOpen) return;
+        if ((sender as FrameworkElement)?.DataContext is not HotkeyDisplayItem item) return;
+        var action = HotkeyMath.FindAction(item.ActionKey);
+        if (action is null || XamlRoot is null) return;
+        try
+        {
+            await ShowHotkeyEditorAsync(action);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"打开快捷键编辑器失败：{ex.Message}");
+            StatusMessage?.Invoke(LocalizationService.T("Settings.HotkeyUnavailable"));
+        }
+    }
+
+    /// <summary>
+    /// 快捷键录制对话框：捕获新组合键 → 检查合法性与冲突 → 在 TrayHost 中即时重新注册 →
+    /// 注册成功后才写入配置；注册失败保留原快捷键并允许用户重试或取消。
+    /// </summary>
+    private async Task ShowHotkeyEditorAsync(HotkeyActionDefinition action)
+    {
+        var effective = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
+        if (!effective.TryGetValue(action.ActionKey, out var original))
+        {
+            original = HotkeyMath.CreateDefault(action.ActionKey);
+        }
+        var defaultBinding = HotkeyMath.CreateDefault(action.ActionKey);
+        var description = LocalizationService.T(action.DescriptionKey);
+        HotkeyBinding? candidate = original;
+        HotkeyBinding? applied = null;
+
+        var captureBox = new TextBox
+        {
+            IsReadOnly = true,
+            IsSpellCheckEnabled = false,
+            AcceptsReturn = false,
+            Text = HotkeyMath.FormatBinding(original),
+            FontFamily = new FontFamily("Consolas"),
+            FontSize = 15,
+            TextAlignment = TextAlignment.Center,
+            MinHeight = 44,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var hintBlock = new TextBlock
+        {
+            Text = LocalizationService.T("Settings.HotkeyDialog.Hint"),
+            Opacity = 0.72,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var errorBar = new InfoBar
+        {
+            Severity = InfoBarSeverity.Error,
+            IsClosable = false,
+            IsOpen = false,
+        };
+        var resetButton = new Button
+        {
+            Content = LocalizationService.T("Settings.HotkeyRestoreDefault"),
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var panel = new StackPanel { Spacing = 10, MinWidth = 360 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.Format("Settings.HotkeyDialog.Header", description),
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+        });
+        panel.Children.Add(captureBox);
+        panel.Children.Add(hintBlock);
+        panel.Children.Add(errorBar);
+        panel.Children.Add(resetButton);
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = LocalizationService.T("Settings.HotkeyDialog.Title"),
+            Content = panel,
+            PrimaryButtonText = LocalizationService.T("Settings.HotkeySave"),
+            CloseButtonText = LocalizationService.T("Common.Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        void ShowError(string? message)
+        {
+            errorBar.IsOpen = !string.IsNullOrEmpty(message);
+            errorBar.Message = message ?? string.Empty;
+        }
+
+        void SetCandidate(HotkeyBinding? binding, string? error)
+        {
+            candidate = binding is not null && HotkeyMath.IsAcceptableGlobalBinding(binding)
+                ? HotkeyMath.Normalize(binding)
+                : null;
+            if (binding is not null)
+            {
+                captureBox.Text = HotkeyMath.FormatBinding(binding);
+            }
+            ShowError(error);
+            dialog.IsPrimaryButtonEnabled = candidate is not null;
+        }
+
+        // 校验并应用当前候选绑定；返回 true 表示可以关闭对话框（未修改也视为成功）。
+        bool SaveCandidate()
+        {
+            var chosen = candidate;
+            if (chosen is null || !HotkeyMath.IsAcceptableGlobalBinding(chosen))
+            {
+                return false;
+            }
+            var conflictKey = HotkeyMath.FindConflict(effective, action.ActionKey, chosen);
+            if (conflictKey is not null)
+            {
+                ShowError(DuplicateMessage(conflictKey));
+                return false;
+            }
+            if (HotkeyMath.AreEqual(chosen, original))
+            {
+                return true; // 未修改，直接关闭
+            }
+            var tray = _host.Tray;
+            var reason = string.Empty;
+            if (tray is null || !tray.TryChangeHotkey(action.ActionKey, chosen, out reason))
+            {
+                ShowError(reason == "occupied"
+                    ? LocalizationService.Format("Settings.HotkeyDialog.RegisterFailed", HotkeyMath.FormatBinding(chosen))
+                    : LocalizationService.T("Settings.HotkeyUnavailable"));
+                return false;
+            }
+
+            // 注册成功后才写入配置：与默认一致则删除自定义项，保持配置整洁；
+            // 同时清理旧版 Hotkeys 中该动作的条目，避免旧值继续参与解析。
+            if (HotkeyMath.AreEqual(chosen, defaultBinding))
+            {
+                _host.Config.Current.HotkeyBindings.Remove(action.ActionKey);
+            }
+            else
+            {
+                _host.Config.Current.HotkeyBindings[action.ActionKey] = chosen;
+            }
+            _host.Config.Current.Hotkeys.Remove(action.ActionKey);
+            _host.Config.Save();
+            applied = chosen;
+            return true;
+        }
+
+        captureBox.PreviewKeyDown += (_, args) =>
+        {
+            if (_closed) return;
+            var key = (int)args.Key;
+            if (key == 0) return;
+            var modifiers = GetCurrentHotkeyModifiers();
+            if (key == 0x1B && modifiers == 0)
+            {
+                // 未按修饰键的 Esc：取消对话框
+                args.Handled = true;
+                dialog.Hide();
+                return;
+            }
+            if (key == 0x0D && modifiers == 0)
+            {
+                // 未按修饰键的 Enter：候选有效时等同点击“保存”（带修饰键的 Ctrl+Enter 等仍按组合键录制）
+                args.Handled = true;
+                if (candidate is not null && SaveCandidate())
+                {
+                    dialog.Hide();
+                }
+                return;
+            }
+            if (key == 0x09 && (modifiers & ~HotkeyMath.ModShift) == 0)
+            {
+                // 不按其它修饰键的 Tab / Shift+Tab 保留焦点导航，键盘用户可切到“恢复默认 / 保存 / 取消”
+                return;
+            }
+            args.Handled = true;
+
+            if (HotkeyMath.IsModifierKey(key))
+            {
+                // 只按下了修饰键：预览修饰键，等待主键
+                var preview = HotkeyMath.FormatModifiers(modifiers);
+                captureBox.Text = string.IsNullOrEmpty(preview)
+                    ? LocalizationService.T("Settings.HotkeyDialog.PressKeys")
+                    : preview + "+…";
+                candidate = null;
+                dialog.IsPrimaryButtonEnabled = false;
+                ShowError(null);
+                return;
+            }
+
+            var pressed = new HotkeyBinding { Modifiers = modifiers, VirtualKey = key };
+            if (!HotkeyMath.IsSupportedVirtualKey(key))
+            {
+                SetCandidate(null, LocalizationService.T("Settings.HotkeyDialog.UnsupportedKey"));
+                captureBox.Text = HotkeyMath.FormatBinding(pressed);
+                return;
+            }
+            if (!HotkeyMath.IsAcceptableGlobalBinding(pressed))
+            {
+                SetCandidate(null, LocalizationService.T("Settings.HotkeyDialog.NeedModifier"));
+                captureBox.Text = HotkeyMath.FormatBinding(pressed);
+                return;
+            }
+            var normalized = HotkeyMath.Normalize(pressed)!;
+            var conflictKey = HotkeyMath.FindConflict(effective, action.ActionKey, normalized);
+            if (conflictKey is not null)
+            {
+                SetCandidate(null, DuplicateMessage(conflictKey));
+                captureBox.Text = HotkeyMath.FormatBinding(normalized);
+                return;
+            }
+            SetCandidate(normalized, null);
+        };
+
+        resetButton.Click += (_, _) =>
+        {
+            // 恢复默认但暂不关闭对话框；点击“保存”后才会应用。按钮会抢走焦点，处理完要还给录制框。
+            var conflictKey = HotkeyMath.FindConflict(effective, action.ActionKey, defaultBinding);
+            if (conflictKey is not null)
+            {
+                SetCandidate(null, DuplicateMessage(conflictKey));
+                captureBox.Text = HotkeyMath.FormatBinding(defaultBinding);
+            }
+            else
+            {
+                SetCandidate(defaultBinding, null);
+            }
+            try { captureBox.Focus(FocusState.Programmatic); } catch { }
+        };
+
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            if (!SaveCandidate())
+            {
+                args.Cancel = true;
+            }
+        };
+
+        dialog.Opened += (_, _) =>
+        {
+            // 录制期间挂起全局热键，保证按下已注册组合时按键进入录制框而不是直接触发动作
+            try
+            {
+                _host.Tray?.SuspendHotKeys();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"挂起全局热键失败：{ex.Message}");
+            }
+            try
+            {
+                captureBox.Focus(FocusState.Programmatic);
+                captureBox.SelectAll();
+            }
+            catch
+            {
+                // 聚焦失败不影响按键捕获
+            }
+        };
+
+        _hotkeyDialogOpen = true;
+        _hotkeyDialog = dialog;
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"显示快捷键编辑对话框失败：{ex.Message}");
+        }
+        finally
+        {
+            _hotkeyDialog = null;
+            _hotkeyDialogOpen = false;
+            // 无论正常保存、取消还是窗口被关闭，都必须恢复全局热键注册
+            try
+            {
+                _host.Tray?.ResumeHotKeys();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"恢复全局热键失败：{ex.Message}");
+            }
+        }
+
+        if (_closed)
+        {
+            return;
+        }
+        RefreshHotkeysList();
+        // 恢复热键后“被占用”清单可能变化（例如探测通过但恢复瞬间被其他程序抢占），
+        // 因此即使未修改也通知主窗口重新读取失败清单以刷新提示条与快捷键标签。
+        HotkeysChanged?.Invoke();
+        if (applied is not null)
+        {
+            StatusMessage?.Invoke(LocalizationService.Format(
+                "Settings.HotkeyChanged", description, HotkeyMath.FormatBinding(applied)));
+        }
+    }
+
+    private static string DuplicateMessage(string conflictActionKey)
+    {
+        var other = HotkeyMath.FindAction(conflictActionKey);
+        return LocalizationService.Format(
+            "Settings.HotkeyDialog.Duplicate",
+            LocalizationService.T(other?.DescriptionKey ?? conflictActionKey));
+    }
+
+    private static int GetCurrentHotkeyModifiers()
+    {
+        var modifiers = 0;
+        if (IsAnyHotkeyKeyDown(VirtualKey.Control, VirtualKey.LeftControl, VirtualKey.RightControl))
+        {
+            modifiers |= HotkeyMath.ModControl;
+        }
+        if (IsAnyHotkeyKeyDown(VirtualKey.Menu, VirtualKey.LeftMenu, VirtualKey.RightMenu))
+        {
+            modifiers |= HotkeyMath.ModAlt;
+        }
+        if (IsAnyHotkeyKeyDown(VirtualKey.Shift, VirtualKey.LeftShift, VirtualKey.RightShift))
+        {
+            modifiers |= HotkeyMath.ModShift;
+        }
+        if (IsAnyHotkeyKeyDown(VirtualKey.LeftWindows, VirtualKey.RightWindows))
+        {
+            modifiers |= HotkeyMath.ModWin;
+        }
+        return modifiers;
+    }
+
+    private static bool IsAnyHotkeyKeyDown(params VirtualKey[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var state = InputKeyboardSource.GetKeyStateForCurrentThread(key);
+            if ((state & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void SettingsCard_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -219,6 +627,8 @@ public sealed partial class SettingsTab : UserControl
         AutoBackupStatusText.Text = manifest is null
             ? LocalizationService.T("Settings.AutoBackupDefault")
             : LocalizationService.Format("Settings.AutoBackupSummary", manifest.CreatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"), manifest.Files.Count);
+        // 尚无恢复快照时禁用“打开最新操作快照”，避免点击后毫无反馈
+        OpenLatestAutoBackupButton.IsEnabled = manifest is not null;
     }
 
     private async Task LoadAutostartStateAsync()
@@ -227,7 +637,7 @@ public sealed partial class SettingsTab : UserControl
         AutoStartLoadingRing.Visibility = Visibility.Visible;
         AutoStartLoadingRing.IsActive = true;
         AutoStartToggle.IsEnabled = false;
-        AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartQuerying");
+        SetAutoStartCaption("Settings.AutoStartQuerying");
 
         try
         {
@@ -239,14 +649,14 @@ public sealed partial class SettingsTab : UserControl
             _loading = true;
             AutoStartToggle.IsOn = enabled;
             _loading = false;
-            AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartCaption");
+            SetAutoStartCaption("Settings.AutoStartCaption");
         }
         catch (Exception ex)
         {
             AppLogger.Info($"查询开机自启状态失败：{ex.Message}");
             if (!_closed && version == _autostartQueryVersion)
             {
-                AutoStartCaptionText.Text = LocalizationService.T("Settings.AutoStartQueryFailed");
+                SetAutoStartCaption("Settings.AutoStartQueryFailed");
             }
         }
         finally
@@ -258,6 +668,13 @@ public sealed partial class SettingsTab : UserControl
                 AutoStartToggle.IsEnabled = true;
             }
         }
+    }
+
+    /// <summary>记录开机自启说明当前所处的状态（查询中/正常/失败），语言切换后按状态重新本地化。</summary>
+    private void SetAutoStartCaption(string localizationKey)
+    {
+        _autostartCaptionKey = localizationKey;
+        AutoStartCaptionText.Text = LocalizationService.T(localizationKey);
     }
 
     public void ApplyUpdateState(
@@ -387,13 +804,22 @@ public sealed partial class SettingsTab : UserControl
 
     private void OpenLogFolderButton_Click(object sender, RoutedEventArgs e)
     {
+        // 日志与配置同目录：优先在资源管理器中选中 app.log，方便直接打开排障
+        var logPath = Path.Combine(_host.Config.ConfigDirectory, "app.log");
+        if (File.Exists(logPath))
+        {
+            OpenDirectoryWithSelection(logPath);
+            return;
+        }
         OpenDirectory(_host.Config.ConfigDirectory);
     }
 
     private async void BackupNowButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_closed || !BackupNowButton.IsEnabled) return;
+        if (_closed || !BackupNowButton.IsEnabled || _backupRunning) return;
+        _backupRunning = true;
         BackupNowButton.IsEnabled = false;
+        BackupNowButton.Content = LocalizationService.T("Settings.BackupRunning");
         try
         {
             var manifest = await Task.Run(() => _host.Icons is not null
@@ -419,8 +845,10 @@ public sealed partial class SettingsTab : UserControl
         }
         finally
         {
+            _backupRunning = false;
             if (!_closed)
             {
+                BackupNowButton.Content = LocalizationService.T("Settings.BackupNow");
                 BackupNowButton.IsEnabled = true;
             }
         }
@@ -446,7 +874,31 @@ public sealed partial class SettingsTab : UserControl
     private void OpenLatestAutoBackupButton_Click(object sender, RoutedEventArgs e)
     {
         var path = _host.Icons?.LatestChangeBackupDirectory;
-        if (!string.IsNullOrWhiteSpace(path)) OpenDirectory(path);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            StatusMessage?.Invoke(LocalizationService.T("Settings.NoAutoBackupYet"));
+            return;
+        }
+        OpenDirectory(path);
+    }
+
+    private void OpenDirectoryWithSelection(string filePath)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo("explorer.exe")
+            {
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("/select,");
+            psi.ArgumentList.Add(filePath);
+            using var _ = Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"定位文件失败：{ex.Message}");
+            OpenDirectory(Path.GetDirectoryName(filePath) ?? _host.Config.ConfigDirectory);
+        }
     }
 
     private void OpenDirectory(string path)

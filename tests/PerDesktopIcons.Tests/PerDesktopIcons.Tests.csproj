@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <IsPackable>false</IsPackable>
@@ -16,6 +16,8 @@
     <Compile Include="../../src/PerDesktopIcons/Models/AppConfig.cs" Link="AppConfig.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/ExitSyncEntry.cs" Link="ExitSyncEntry.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/ExitSyncMath.cs" Link="ExitSyncMath.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Models/HotkeyBinding.cs" Link="HotkeyBinding.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Models/HotkeyMath.cs" Link="HotkeyMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/AutostartTaskMath.cs" Link="AutostartTaskMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconLayoutMath.cs" Link="IconLayoutMath.cs" />
     <Compile Include="../../src/PerDesktopIcons/Models/IconSyncMath.cs" Link="IconSyncMath.cs" />
@@ -34,6 +36,7 @@
     <Compile Include="../../src/PerDesktopIcons/Services/InitialBackupService.cs" Link="InitialBackupService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/IconChangeBackupService.cs" Link="IconChangeBackupService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/ConfigService.cs" Link="ConfigService.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/CustomWallpaperService.cs" Link="CustomWallpaperService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/LocalizationService.cs" Link="LocalizationService.cs" />
   </ItemGroup>
 </Project>

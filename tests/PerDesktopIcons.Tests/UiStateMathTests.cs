@@ -152,18 +152,20 @@ public sealed class UiStateMathTests
             ["desktop2"] = 0,    // invalid -> fallback to default Ctrl+Alt+2
             ["toggle"] = -5,     // invalid -> fallback to default Ctrl+Alt+S
         };
-        var failed = new[] { "Ctrl+Alt+VK(0x70)", "Ctrl+Alt+S" };
+        var failed = new[] { "Ctrl+Alt+F1", "Ctrl+Alt+S" };
 
         var items = UiStateMath.BuildHotkeyDisplayItems(custom, failed);
 
         Assert.Equal(7, items.Count);
         var d1 = Assert.Single(items, i => i.ActionKey == "desktop1");
-        Assert.Equal("Ctrl+Alt+VK(0x70)", d1.ShortcutLabel);
+        Assert.Equal("Ctrl+Alt+F1", d1.ShortcutLabel);
         Assert.True(d1.IsConflicted);
+        Assert.True(d1.IsCustomized);
 
         var d2 = Assert.Single(items, i => i.ActionKey == "desktop2");
         Assert.Equal("Ctrl+Alt+2", d2.ShortcutLabel);
         Assert.False(d2.IsConflicted);
+        Assert.False(d2.IsCustomized);
 
         var toggle = Assert.Single(items, i => i.ActionKey == "toggle");
         Assert.Equal("Ctrl+Alt+S", toggle.ShortcutLabel);

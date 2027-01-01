@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using PerDesktopIcons.Models;
@@ -72,7 +72,11 @@ public sealed class AppHost
             AppLogger.Error($"初始化桌面图标服务失败，本次以仅托盘模式运行：{ex}");
         }
 
-        Tray = new TrayHost(Desktops, Config.Current.Hotkeys);
+        Tray = new TrayHost(
+            Desktops,
+            Config.Current.HotkeyBindings,
+            Config.Current.Hotkeys,
+            () => Icons?.IsVisible ?? true);
         Tray.RequestSettings += OpenSettings;
         Tray.RequestToggleOverlay += () => _ = SetIconsVisibleSafeAsync(!(Icons?.IsVisible ?? true));
         Tray.RequestExit += Exit;
@@ -127,9 +131,17 @@ public sealed class AppHost
         try
         {
             // 关键：先强制同步图标服务到系统当前桌面，再显示设置窗口。
+            // 同步失败（如桌面目录暂时不可用）不应阻止设置窗口打开，否则用户点托盘图标毫无反应。
             if (Icons is not null)
             {
-                await Icons.EnsureSyncedAsync();
+                try
+                {
+                    await Icons.EnsureSyncedAsync();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn($"打开设置前同步桌面图标失败，继续打开设置窗口：{ex.Message}");
+                }
             }
 
             if (Volatile.Read(ref _exiting) != 0)

@@ -20,6 +20,7 @@
           ActualThemeChanged="RootGrid_ActualThemeChanged">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="Z" Modifiers="Control" Invoked="UndoAccelerator_Invoked" />
+            <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="FocusSearchAccelerator_Invoked" />
         </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
@@ -84,7 +85,7 @@
                                         <TextBlock x:Name="FlyoutDisplaySigText" Text=""
                                                    Style="{StaticResource SmallBadgeTextStyle}" />
                                     </StackPanel>
-                                    <TextBlock Text="Ctrl+Alt+1~4" FontSize="11" HorizontalAlignment="Right"
+                                    <TextBlock x:Name="FlyoutSwitchShortcutText" Text="Ctrl+Alt+1~4" FontSize="11" HorizontalAlignment="Right"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                VerticalAlignment="Top" />
                                 </Grid>
@@ -140,7 +141,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
                                         <TextBlock x:Name="FlyoutShowIconsTitle" Text="显示当前桌面图标" FontSize="12" FontWeight="SemiBold" />
-                                        <TextBlock x:Name="FlyoutShowIconsHint" Text="快捷键 Ctrl+Alt+S" Style="{StaticResource SmallBadgeTextStyle}" />
+                                        <TextBlock x:Name="FlyoutShowIconsHint" Text="快捷键" Style="{StaticResource SmallBadgeTextStyle}" />
                                     </StackPanel>
                                     <ToggleSwitch x:Name="QuickOverlayToggle" Grid.Column="1"
                                                   OnContent="" OffContent="" MinWidth="0"
@@ -213,6 +214,9 @@
                 <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
                     <InfoBar x:Name="SupportErrorBar" Severity="Error" IsOpen="False" IsClosable="False"
                              Title="当前系统虚拟桌面接口不可用" />
+                    <InfoBar x:Name="ServiceErrorBar" Severity="Error" IsOpen="False" IsClosable="False"
+                             Title="桌面图标服务初始化失败"
+                             Message="本次以仅托盘与设置模式运行，桌面图标暂未接管。请查看运行日志后重启应用。" />
                     <InfoBar x:Name="OneDriveWarningBar" Severity="Warning" IsOpen="False" IsClosable="True"
                              Title="检测到桌面位于 OneDrive 同步目录"
                              Message="切换虚拟桌面会高频移动桌面文件，可能触发 OneDrive 反复同步或产生冲突副本。建议在 OneDrive 设置中关闭“桌面”文件夹备份后再使用。" />
@@ -248,6 +252,7 @@
                                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
                                   VerticalAlignment="Center" />
                         <TextBlock x:Name="ActionStatusText" Grid.Column="1" TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"
                                    Text="" FontSize="12" FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
                     </Grid>
