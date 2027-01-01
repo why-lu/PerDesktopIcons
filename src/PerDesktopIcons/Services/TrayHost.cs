@@ -31,16 +31,22 @@ public sealed class TrayHost : IDisposable
     private readonly Dictionary<string, HotkeyBinding> _bindings;
     private readonly Dictionary<string, string> _failedHotkeyLabels = new(StringComparer.OrdinalIgnoreCase);
     private bool _hotkeysSuspended;
-    private static readonly (int Id, string ActionKey)[] HotkeySlots =
+    private int _desktopActionCount;
+    private const int PrevHotkeyId = 1001;
+    private const int NextHotkeyId = 1002;
+    private const int ToggleHotkeyId = 1003;
+
+    /// <summary>当前按桌面数量动态生成的全局热键槽位：桌面 1..N 使用 ID 1..N，其余动作使用固定高位 ID。</summary>
+    private IEnumerable<(int Id, string ActionKey)> HotkeySlots()
     {
-        (1, "desktop1"),
-        (2, "desktop2"),
-        (3, "desktop3"),
-        (4, "desktop4"),
-        (5, "prev"),
-        (6, "next"),
-        (7, "toggle"),
-    };
+        for (var i = 1; i <= _desktopActionCount; i++)
+        {
+            yield return (i, $"desktop{i}");
+        }
+        yield return (PrevHotkeyId, "prev");
+        yield return (NextHotkeyId, "next");
+        yield return (ToggleHotkeyId, "toggle");
+    }
 
     /// <summary>注册失败的全局热键标签（供设置窗口展示冲突提醒）。</summary>
     public IReadOnlyList<string> FailedHotkeys
@@ -64,11 +70,13 @@ public sealed class TrayHost : IDisposable
         DesktopService desktops,
         IReadOnlyDictionary<string, HotkeyBinding>? customBindings = null,
         IReadOnlyDictionary<string, int>? legacyHotkeys = null,
-        Func<bool>? iconsVisibleProvider = null)
+        Func<bool>? iconsVisibleProvider = null,
+        int desktopActionCount = HotkeyMath.DefaultDesktopActionCount)
     {
         _desktops = desktops;
         _iconsVisibleProvider = iconsVisibleProvider;
-        _bindings = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys);
+        _desktopActionCount = HotkeyMath.NormalizeDesktopActionCount(desktopActionCount);
+        _bindings = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys, _desktopActionCount);
         _wndProc = WndProc;
         s_rootedProc = _wndProc;
         _taskbarCreatedMsg = NativeMethods.RegisterWindowMessageW("TaskbarCreated");
@@ -195,7 +203,7 @@ public sealed class TrayHost : IDisposable
     private void RegisterHotKeysLocked()
     {
         _failedHotkeyLabels.Clear();
-        foreach (var (id, actionKey) in HotkeySlots)
+        foreach (var (id, actionKey) in HotkeySlots())
         {
             if (!_bindings.TryGetValue(actionKey, out var binding))
             {
@@ -223,11 +231,61 @@ public sealed class TrayHost : IDisposable
             {
                 return;
             }
-            foreach (var (id, _) in HotkeySlots)
-            {
-                NativeMethods.UnregisterHotKey(_hwnd, id);
-            }
+            UnregisterAllLocked();
             _hotkeysSuspended = true;
+        }
+    }
+
+    /// <summary>注销全部可能的桌面与固定动作热键（含刚被移除的桌面槽位）。</summary>
+    private void UnregisterAllLocked()
+    {
+        for (var id = 1; id <= HotkeyMath.MaxDesktopActionCount; id++)
+        {
+            NativeMethods.UnregisterHotKey(_hwnd, id);
+        }
+        NativeMethods.UnregisterHotKey(_hwnd, PrevHotkeyId);
+        NativeMethods.UnregisterHotKey(_hwnd, NextHotkeyId);
+        NativeMethods.UnregisterHotKey(_hwnd, ToggleHotkeyId);
+    }
+
+    /// <summary>
+    /// 虚拟桌面新建或销毁后同步桌面切换热键动作：按最新桌面数量重建绑定并重新注册，
+    /// 移除多余桌面的热键、为新桌面注册默认或用户自定义组合。
+    /// </summary>
+    public void SyncDesktopActions(
+        int desktopCount,
+        IReadOnlyDictionary<string, HotkeyBinding>? customBindings,
+        IReadOnlyDictionary<string, int>? legacyHotkeys = null)
+    {
+        var normalized = HotkeyMath.NormalizeDesktopActionCount(desktopCount);
+        var changed = false;
+        lock (_hotkeyLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+            if (normalized == _desktopActionCount && customBindings is null && legacyHotkeys is null)
+            {
+                return;
+            }
+            var before = SnapshotFailuresLocked();
+            _desktopActionCount = normalized;
+            _bindings.Clear();
+            foreach (var (key, binding) in HotkeyMath.ResolveBindings(customBindings, legacyHotkeys, normalized))
+            {
+                _bindings[key] = binding;
+            }
+            if (!_hotkeysSuspended)
+            {
+                UnregisterAllLocked();
+                RegisterHotKeysLocked();
+            }
+            changed = !string.Equals(before, SnapshotFailuresLocked(), StringComparison.Ordinal);
+        }
+        if (changed)
+        {
+            HotkeysChanged?.Invoke();
         }
     }
 
@@ -282,7 +340,7 @@ public sealed class TrayHost : IDisposable
 
         var slotId = -1;
         var slotActionKey = string.Empty;
-        foreach (var slot in HotkeySlots)
+        foreach (var slot in HotkeySlots())
         {
             if (string.Equals(slot.ActionKey, actionKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -427,19 +485,19 @@ public sealed class TrayHost : IDisposable
             case NativeMethods.WM_HOTKEY:
             {
                 var id = wParam.ToInt32();
-                if (id >= 1 && id <= 4)
+                if (id >= 1 && id <= _desktopActionCount)
                 {
                     _desktops.SwitchTo(id - 1);
                 }
-                else if (id == 5)
+                else if (id == PrevHotkeyId)
                 {
                     _desktops.SwitchRelative(-1);
                 }
-                else if (id == 6)
+                else if (id == NextHotkeyId)
                 {
                     _desktops.SwitchRelative(1);
                 }
-                else if (id == 7)
+                else if (id == ToggleHotkeyId)
                 {
                     RequestToggleOverlay?.Invoke();
                 }
@@ -611,10 +669,7 @@ public sealed class TrayHost : IDisposable
             // 与 FailedHotkeys / RegisterHotKeysLocked 共用 _hotkeyLock：避免枚举失败清单时与销毁并发修改字典
             lock (_hotkeyLock)
             {
-                foreach (var (id, _) in HotkeySlots)
-                {
-                    NativeMethods.UnregisterHotKey(_hwnd, id);
-                }
+                UnregisterAllLocked();
                 _failedHotkeyLabels.Clear();
             }
             NativeMethods.DestroyWindow(_hwnd);

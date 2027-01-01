@@ -884,6 +884,7 @@ public sealed partial class WallpaperTab : UserControl
         {
             XamlRoot = xamlRoot,
             RequestedTheme = ActualTheme,
+            FlowDirection = LocalizationService.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
             Title = LocalizationService.T("Wallpaper.CustomDeleteTitle"),
             Content = LocalizationService.Format("Wallpaper.CustomDeleteContent", item.FileName, inUseSuffix),
             PrimaryButtonText = LocalizationService.T("Wallpaper.CustomDeleteConfirm"),

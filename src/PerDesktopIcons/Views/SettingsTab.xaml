@@ -194,31 +194,11 @@
                                                Style="{StaticResource CaptionMutedTextStyle}" />
                                 </StackPanel>
 
-                                <Border Grid.Column="2" VerticalAlignment="Center"
-                                        Background="{ThemeResource GeekSubtleSurfaceBrush}"
-                                        BorderBrush="{ThemeResource GeekCardRimBrush}"
-                                        BorderThickness="1" CornerRadius="6" Padding="3,2">
-                                    <StackPanel Orientation="Horizontal" Spacing="2">
-                                        <ToggleButton x:Name="LanguageSystemButton" Tag="System"
-                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                      Padding="10,5" FontSize="12"
-                                                      Click="LanguageSegmentButton_Click">
-                                            <TextBlock x:Name="LanguageSystemText" Text="跟随系统" />
-                                        </ToggleButton>
-                                        <ToggleButton x:Name="LanguageZhButton" Tag="zh-CN"
-                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                      Padding="10,5" FontSize="12"
-                                                      Click="LanguageSegmentButton_Click">
-                                            <TextBlock x:Name="LanguageZhText" Text="简体中文" />
-                                        </ToggleButton>
-                                        <ToggleButton x:Name="LanguageEnButton" Tag="en-US"
-                                                      Style="{StaticResource SegmentedToggleButtonStyle}"
-                                                      Padding="10,5" FontSize="12"
-                                                      Click="LanguageSegmentButton_Click">
-                                            <TextBlock x:Name="LanguageEnText" Text="English" />
-                                        </ToggleButton>
-                                    </StackPanel>
-                                </Border>
+                                <ComboBox x:Name="LanguageComboBox" Grid.Column="2"
+                                          MinWidth="200" MaxWidth="260"
+                                          VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          AutomationProperties.Name="Language"
+                                          SelectionChanged="LanguageComboBox_SelectionChanged" />
                             </Grid>
                         </Grid>
                     </StackPanel>

@@ -162,6 +162,67 @@ public sealed class HotkeyMathTests
     }
 
     [Fact]
+    public void GetActions_FollowsDetectedDesktopCountAndFallsBackWhenUnavailable()
+    {
+        var three = HotkeyMath.GetActions(3);
+        Assert.Equal(6, three.Count); // 3 个桌面动作 + prev/next/toggle
+        Assert.Equal(new[] { "desktop1", "desktop2", "desktop3", "prev", "next", "toggle" },
+            three.Select(a => a.ActionKey).ToArray());
+        Assert.Equal(3, three[2].DesktopIndex);
+        Assert.Equal(0x33, three[2].DefaultVirtualKey);
+
+        // 检测失败（0）时回退默认 4 个桌面动作
+        Assert.Equal(7, HotkeyMath.GetActions(0).Count);
+        Assert.Equal(4, HotkeyMath.NormalizeDesktopActionCount(0));
+
+        // 超过 9 个桌面时默认键改用 F1 起，避免数字键越界冲突
+        var twelve = HotkeyMath.GetActions(12);
+        var desktop10 = Assert.Single(twelve, a => a.ActionKey == "desktop10");
+        Assert.Equal(0x70, desktop10.DefaultVirtualKey);
+        Assert.Equal("Ctrl+Alt+F1", HotkeyMath.FormatBinding(HotkeyMath.CreateDefault("desktop10")));
+        Assert.Equal("Ctrl+Alt+9", HotkeyMath.FormatBinding(HotkeyMath.CreateDefault("desktop9")));
+        Assert.Equal(HotkeyMath.MaxDesktopActionCount, HotkeyMath.NormalizeDesktopActionCount(999));
+    }
+
+    [Fact]
+    public void FindAction_RecognizesDynamicallyGeneratedDesktopActions()
+    {
+        var action = HotkeyMath.FindAction("desktop7");
+        Assert.NotNull(action);
+        Assert.Equal(7, action!.DesktopIndex);
+        Assert.Equal("Settings.Hotkey.SwitchToDesktop", action.DescriptionKey);
+        Assert.Null(HotkeyMath.FindAction("desktop0"));
+        Assert.Null(HotkeyMath.FindAction("desktop33"));
+        Assert.Null(HotkeyMath.FindAction("desktop01"));
+        Assert.Equal("toggle", HotkeyMath.FindAction("toggle")!.ActionKey);
+    }
+
+    [Fact]
+    public void FormatDesktopSwitchSummary_UsesActualDesktopCount()
+    {
+        var three = HotkeyMath.ResolveBindings(null, null, desktopCount: 3);
+        Assert.Equal("Ctrl+Alt+1~3", HotkeyMath.FormatDesktopSwitchSummary(three, "自定义", desktopCount: 3));
+
+        var one = HotkeyMath.ResolveBindings(null, null, desktopCount: 1);
+        Assert.Equal("Ctrl+Alt+1", HotkeyMath.FormatDesktopSwitchSummary(one, "自定义", desktopCount: 1));
+
+        var ten = HotkeyMath.ResolveBindings(null, null, desktopCount: 10);
+        Assert.Equal("自定义", HotkeyMath.FormatDesktopSwitchSummary(ten, "自定义", desktopCount: 10));
+    }
+
+    [Fact]
+    public void BuildHotkeyDisplayItems_ShowsOnlyExistingDesktops()
+    {
+        var items = UiStateMath.BuildHotkeyDisplayItems(null, null, null, desktopCount: 3);
+
+        Assert.Equal(6, items.Count);
+        Assert.Equal(new[] { "desktop1", "desktop2", "desktop3", "prev", "next", "toggle" },
+            items.Select(i => i.ActionKey).ToArray());
+        Assert.Contains("3", items.Single(i => i.ActionKey == "desktop3").Description);
+        Assert.DoesNotContain(items, i => i.ActionKey == "desktop4");
+    }
+
+    [Fact]
     public void AppConfig_NormalizeDictionaries_SanitizesHotkeyBindings()
     {
         const string json = """

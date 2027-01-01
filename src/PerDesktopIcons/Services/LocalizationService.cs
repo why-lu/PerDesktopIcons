@@ -2,52 +2,142 @@ using System.Globalization;
 
 namespace PerDesktopIcons.Services;
 
+/// <summary>内置界面语言信息：代码与在语言下拉框中显示的母语名称。</summary>
+public sealed record LanguageInfo(string Code, string NativeName);
+
 /// <summary>
-/// 轻量级双语本地化服务（简体中文 zh-CN / 英文 en-US），支持设置页即时切换、
-/// 安装器默认语言文件（default-language.txt）读取与系统语言自动回退。
+/// 轻量级多语言本地化服务，支持设置页即时切换、安装器默认语言文件（default-language.txt）读取与系统语言自动回退。
+/// 各语言词条表按语言拆分在 Services/Localization 目录的 partial 文件中。
 /// </summary>
-public static class LocalizationService
+public static partial class LocalizationService
 {
     public const string LanguageSystem = "System";
     public const string LanguageZhCn = "zh-CN";
+    public const string LanguageZhTw = "zh-TW";
     public const string LanguageEnUs = "en-US";
+    public const string LanguageJaJp = "ja-JP";
+    public const string LanguageKoKr = "ko-KR";
+    public const string LanguageEsEs = "es-ES";
+    public const string LanguageFrFr = "fr-FR";
+    public const string LanguageDeDe = "de-DE";
+    public const string LanguagePtBr = "pt-BR";
+    public const string LanguageRuRu = "ru-RU";
+    public const string LanguageArSa = "ar-SA";
+    public const string LanguageHiIn = "hi-IN";
+    public const string LanguageItIt = "it-IT";
+    public const string LanguageIdId = "id-ID";
+    public const string LanguageTrTr = "tr-TR";
+    public const string LanguageViVn = "vi-VN";
+    public const string LanguageThTh = "th-TH";
     public const string InstallerDefaultLanguageFileName = "default-language.txt";
+
+    /// <summary>设置页语言下拉框中列出的内置语言（不含“跟随系统”）。</summary>
+    public static IReadOnlyList<LanguageInfo> SupportedLanguages { get; } = new[]
+    {
+        new LanguageInfo(LanguageZhCn, "简体中文"),
+        new LanguageInfo(LanguageZhTw, "繁體中文"),
+        new LanguageInfo(LanguageEnUs, "English"),
+        new LanguageInfo(LanguageJaJp, "日本語"),
+        new LanguageInfo(LanguageKoKr, "한국어"),
+        new LanguageInfo(LanguageEsEs, "Español"),
+        new LanguageInfo(LanguageFrFr, "Français"),
+        new LanguageInfo(LanguageDeDe, "Deutsch"),
+        new LanguageInfo(LanguagePtBr, "Português (Brasil)"),
+        new LanguageInfo(LanguageRuRu, "Русский"),
+        new LanguageInfo(LanguageArSa, "العربية"),
+        new LanguageInfo(LanguageHiIn, "हिन्दी"),
+        new LanguageInfo(LanguageItIt, "Italiano"),
+        new LanguageInfo(LanguageIdId, "Bahasa Indonesia"),
+        new LanguageInfo(LanguageTrTr, "Türkçe"),
+        new LanguageInfo(LanguageViVn, "Tiếng Việt"),
+        new LanguageInfo(LanguageThTh, "ไทย"),
+    };
+
+    // 完整语言代码 -> 支持的语言代码（同时用于解析不带地区后缀的系统语言，如 ja、es-MX）
+    private static readonly (string Prefix, string Code)[] LanguageAliases =
+    {
+        ("zh-tw", LanguageZhTw),
+        ("zh-hk", LanguageZhTw),
+        ("zh-mo", LanguageZhTw),
+        ("zh-hant", LanguageZhTw),
+        ("zh-hans", LanguageZhCn),
+        ("zh", LanguageZhCn),
+        ("en", LanguageEnUs),
+        ("ja", LanguageJaJp),
+        ("ko", LanguageKoKr),
+        ("es", LanguageEsEs),
+        ("fr", LanguageFrFr),
+        ("de", LanguageDeDe),
+        ("pt", LanguagePtBr),
+        ("ru", LanguageRuRu),
+        ("ar", LanguageArSa),
+        ("hi", LanguageHiIn),
+        ("it", LanguageItIt),
+        ("id", LanguageIdId),
+        ("in", LanguageIdId),
+        ("tr", LanguageTrTr),
+        ("vi", LanguageViVn),
+        ("th", LanguageThTh),
+    };
 
     private static string _currentLanguage = LanguageZhCn;
 
     public static string CurrentLanguage => _currentLanguage;
     public static bool IsEnglish => string.Equals(_currentLanguage, LanguageEnUs, StringComparison.OrdinalIgnoreCase);
+    public static bool IsRightToLeft => IsRightToLeftLanguage(_currentLanguage);
+
+    /// <summary>判断某个语言代码是否为从右到左书写的语言（当前为阿拉伯语）。</summary>
+    public static bool IsRightToLeftLanguage(string? language) =>
+        string.Equals(NormalizeAppLanguage(language), LanguageArSa, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>中文/日文使用顿号作为列表分隔符，其余语言使用逗号（阿拉伯语使用阿拉伯逗号）。</summary>
+    public static string ListSeparator =>
+        _currentLanguage is LanguageZhCn or LanguageZhTw or LanguageJaJp ? "、"
+        : _currentLanguage == LanguageArSa ? "، "
+        : ", ";
+
+    /// <summary>中文/日文语句句号，其余语言使用英文句点加空格。</summary>
+    public static string SentenceSeparator =>
+        _currentLanguage is LanguageZhCn or LanguageZhTw or LanguageJaJp ? "。" : ". ";
 
     public static event Action? LanguageChanged;
 
-    /// <summary>将配置中的语言字符串归一化为 "System" / "zh-CN" / "en-US"。</summary>
+    /// <summary>将配置/系统文化中的语言字符串归一化为 "System" 或某个内置语言代码。</summary>
     public static string NormalizeAppLanguage(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
             return LanguageSystem;
         }
-        var trimmed = raw.Trim();
-        if (trimmed.Equals(LanguageEnUs, StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("en", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.StartsWith("en-", StringComparison.OrdinalIgnoreCase))
+        var trimmed = raw.Trim().Replace('_', '-');
+        if (trimmed.Equals(LanguageSystem, StringComparison.OrdinalIgnoreCase))
         {
-            return LanguageEnUs;
+            return LanguageSystem;
         }
-        if (trimmed.Equals(LanguageZhCn, StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("zh", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.StartsWith("zh-", StringComparison.OrdinalIgnoreCase))
+        foreach (var info in SupportedLanguages)
         {
-            return LanguageZhCn;
+            if (trimmed.Equals(info.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                return info.Code;
+            }
+        }
+        var lower = trimmed.ToLowerInvariant();
+        foreach (var (prefix, code) in LanguageAliases)
+        {
+            if (lower.Equals(prefix, StringComparison.Ordinal) ||
+                lower.StartsWith(prefix + "-", StringComparison.Ordinal))
+            {
+                return code;
+            }
         }
         return LanguageSystem;
     }
 
     /// <summary>
-    /// 决定最终生效语言（"zh-CN" 或 "en-US"）：
-    /// 1) 用户在 config.json 中明确选择的 "zh-CN" / "en-US"；
+    /// 决定最终生效语言：
+    /// 1) 用户在 config.json 中明确选择的内置语言；
     /// 2) 若 config 未设置（null/空），优先采用安装器写入的 default-language.txt；
-    /// 3) 否则（包括显式选择 "System"）按系统当前 UI 语言决定（zh-* -> zh-CN，其余 -> en-US）。
+    /// 3) 否则（包括显式选择 "System"）按系统当前 UI 语言匹配内置语言，不支持的界面语言回退英文。
     /// </summary>
     public static string ResolveEffectiveLanguage(
         string? configuredLanguage,
@@ -61,7 +151,7 @@ public static class LocalizationService
             {
                 return normalized;
             }
-            return IsChineseCulture(systemUiCultureName) ? LanguageZhCn : LanguageEnUs;
+            return ResolveSystemLanguage(systemUiCultureName);
         }
 
         if (!string.IsNullOrWhiteSpace(installerDefaultLanguage))
@@ -73,12 +163,16 @@ public static class LocalizationService
             }
         }
 
-        return IsChineseCulture(systemUiCultureName) ? LanguageZhCn : LanguageEnUs;
+        return ResolveSystemLanguage(systemUiCultureName);
     }
 
-    private static bool IsChineseCulture(string? cultureName) =>
-        !string.IsNullOrWhiteSpace(cultureName) &&
-        cultureName.Trim().StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+    private static string ResolveSystemLanguage(string? cultureName)
+    {
+        var normalized = NormalizeAppLanguage(cultureName);
+        return string.Equals(normalized, LanguageSystem, StringComparison.Ordinal)
+            ? LanguageEnUs
+            : normalized;
+    }
 
     /// <summary>读取安装器写入的默认语言文件（不存在或无效时返回 null）。</summary>
     public static string? ReadInstallerDefaultLanguage(string? baseDirectory)
@@ -123,25 +217,57 @@ public static class LocalizationService
 
     public static string T(string key)
     {
-        var table = IsEnglish ? EnUs : ZhCn;
+        var table = GetTable(_currentLanguage);
         if (table.TryGetValue(key, out var value))
         {
             return value;
         }
-        return ZhCn.TryGetValue(key, out var fallback) ? fallback : key;
+        if (ZhCn.TryGetValue(key, out var fallback))
+        {
+            return fallback;
+        }
+        return EnUs.TryGetValue(key, out var enFallback) ? enFallback : key;
     }
 
     public static string Format(string key, params object[] args) =>
         string.Format(CultureInfo.CurrentCulture, T(key), args);
 
-    public static IReadOnlyCollection<string> GetKeys(string language) =>
-        string.Equals(language, LanguageEnUs, StringComparison.OrdinalIgnoreCase) ? EnUs.Keys : ZhCn.Keys;
+    public static IReadOnlyCollection<string> GetKeys(string language)
+    {
+        var code = NormalizeAppLanguage(language);
+        return GetTable(string.Equals(code, LanguageSystem, StringComparison.Ordinal) ? ZhCnLanguage() : code).Keys;
+    }
 
     public static string? GetTemplate(string language, string key)
     {
-        var table = string.Equals(language, LanguageEnUs, StringComparison.OrdinalIgnoreCase) ? EnUs : ZhCn;
+        var code = NormalizeAppLanguage(language);
+        var table = GetTable(string.Equals(code, LanguageSystem, StringComparison.Ordinal) ? ZhCnLanguage() : code);
         return table.TryGetValue(key, out var value) ? value : null;
     }
+
+    private static string ZhCnLanguage() => LanguageZhCn;
+
+    private static Dictionary<string, string> GetTable(string? language) => language switch
+    {
+        LanguageZhCn => ZhCn,
+        LanguageZhTw => ZhTw,
+        LanguageEnUs => EnUs,
+        LanguageJaJp => JaJp,
+        LanguageKoKr => KoKr,
+        LanguageEsEs => EsEs,
+        LanguageFrFr => FrFr,
+        LanguageDeDe => DeDe,
+        LanguagePtBr => PtBr,
+        LanguageRuRu => RuRu,
+        LanguageArSa => ArSa,
+        LanguageHiIn => HiIn,
+        LanguageItIt => ItIt,
+        LanguageIdId => IdId,
+        LanguageTrTr => TrTr,
+        LanguageViVn => ViVn,
+        LanguageThTh => ThTh,
+        _ => EnUs,
+    };
 
     private static readonly Dictionary<string, string> ZhCn = new(StringComparer.Ordinal)
     {
@@ -439,8 +565,6 @@ public static class LocalizationService
         ["Settings.Language"] = "应用语言",
         ["Settings.LanguageCaption"] = "切换界面显示语言，立即生效并自动保存",
         ["Settings.LanguageSystem"] = "跟随系统",
-        ["Settings.LanguageZh"] = "简体中文",
-        ["Settings.LanguageEn"] = "English",
         ["Settings.Section.Hotkeys"] = "全局快捷键",
         ["Settings.OpenConfigFolder"] = "打开配置目录",
         ["Settings.HotkeysHint"] = "点击右侧快捷键即可录制新的组合键，保存后立即生效并写入配置。冲突的快捷键会标注“已被占用”。",
@@ -459,10 +583,7 @@ public static class LocalizationService
         ["Settings.HotkeyDialog.UnsupportedKey"] = "不支持将该按键设为全局快捷键，请换一个按键。",
         ["Settings.HotkeyDialog.Duplicate"] = "与“{0}”的快捷键冲突，请换一个组合。",
         ["Settings.HotkeyDialog.RegisterFailed"] = "快捷键 {0} 注册失败，可能已被其他程序占用；已保留原快捷键。",
-        ["Settings.Hotkey.Desktop1"] = "切换到桌面 1",
-        ["Settings.Hotkey.Desktop2"] = "切换到桌面 2",
-        ["Settings.Hotkey.Desktop3"] = "切换到桌面 3",
-        ["Settings.Hotkey.Desktop4"] = "切换到桌面 4",
+        ["Settings.Hotkey.SwitchToDesktop"] = "切换到桌面 {0}",
         ["Settings.Hotkey.Prev"] = "切换到上一个桌面",
         ["Settings.Hotkey.Next"] = "切换到下一个桌面",
         ["Settings.Hotkey.Toggle"] = "显示 / 隐藏桌面图标",
@@ -810,8 +931,6 @@ public static class LocalizationService
         ["Settings.Language"] = "Language",
         ["Settings.LanguageCaption"] = "Switch display language; applies immediately and saves automatically",
         ["Settings.LanguageSystem"] = "System",
-        ["Settings.LanguageZh"] = "简体中文",
-        ["Settings.LanguageEn"] = "English",
         ["Settings.Section.Hotkeys"] = "Global Hotkeys",
         ["Settings.OpenConfigFolder"] = "Open Config Folder",
         ["Settings.HotkeysHint"] = "Click a shortcut on the right to record a new combination; it takes effect and is saved immediately. Conflicting shortcuts are marked \"In Use\".",
@@ -830,10 +949,7 @@ public static class LocalizationService
         ["Settings.HotkeyDialog.UnsupportedKey"] = "This key cannot be used as a global shortcut. Choose another key.",
         ["Settings.HotkeyDialog.Duplicate"] = "Conflicts with the shortcut for \"{0}\". Choose another combination.",
         ["Settings.HotkeyDialog.RegisterFailed"] = "Failed to register {0}; it may be in use by another program. The previous shortcut was kept.",
-        ["Settings.Hotkey.Desktop1"] = "Switch to Desktop 1",
-        ["Settings.Hotkey.Desktop2"] = "Switch to Desktop 2",
-        ["Settings.Hotkey.Desktop3"] = "Switch to Desktop 3",
-        ["Settings.Hotkey.Desktop4"] = "Switch to Desktop 4",
+        ["Settings.Hotkey.SwitchToDesktop"] = "Switch to desktop {0}",
         ["Settings.Hotkey.Prev"] = "Switch to Previous Desktop",
         ["Settings.Hotkey.Next"] = "Switch to Next Desktop",
         ["Settings.Hotkey.Toggle"] = "Show / Hide Desktop Icons",

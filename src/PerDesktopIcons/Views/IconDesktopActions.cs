@@ -27,6 +27,7 @@ internal static class IconDesktopActions
             {
                 XamlRoot = owner.XamlRoot,
                 RequestedTheme = owner.ActualTheme,
+                FlowDirection = LocalizationService.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
                 Title = LocalizationService.Format("Actions.KeepOnlyTitle", target.Name),
                 Content = LocalizationService.Format("Actions.KeepOnlyContent", subject, target.Name),
                 PrimaryButtonText = LocalizationService.T("Actions.KeepOnlyConfirm"),
@@ -74,6 +75,6 @@ internal static class IconDesktopActions
         if (present > 0) summary.Add(LocalizationService.Format("Actions.SkippedExisting", present));
         if (conflicts > 0) summary.Add(LocalizationService.Format("Actions.ConflictsSkipped", conflicts));
         if (failed > 0) summary.Add(LocalizationService.Format("Actions.FailedItems", failed));
-        return string.Join(LocalizationService.IsEnglish ? ". " : "。", summary);
+        return string.Join(LocalizationService.SentenceSeparator, summary);
     }
 }

@@ -32,6 +32,9 @@ public sealed class DesktopService : IDisposable
 
     public event EventHandler? CurrentChanged;
 
+    /// <summary>虚拟桌面数量/集合发生变化（新建或销毁桌面）时触发，用于同步首页列表、设置页快捷键动作与全局热键注册。</summary>
+    public event EventHandler? DesktopsChanged;
+
     public DesktopService()
     {
         try
@@ -48,16 +51,28 @@ public sealed class DesktopService : IDisposable
         try
         {
             VirtualDesktop.CurrentChanged += OnCurrentChanged;
+            VirtualDesktop.Created += OnDesktopCreated;
+            VirtualDesktop.Destroyed += OnDesktopDestroyed;
         }
         catch (Exception ex)
         {
-            AppLogger.Info($"订阅虚拟桌面切换事件失败：{ex.Message}");
+            AppLogger.Info($"订阅虚拟桌面事件失败：{ex.Message}");
         }
     }
 
     private void OnCurrentChanged(object? sender, VirtualDesktopChangedEventArgs e)
     {
         CurrentChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnDesktopCreated(object? sender, VirtualDesktop desktop)
+    {
+        DesktopsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnDesktopDestroyed(object? sender, VirtualDesktopDestroyEventArgs e)
+    {
+        DesktopsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>当前桌面稳定 key（用于配置字典）。</summary>
@@ -233,6 +248,8 @@ public sealed class DesktopService : IDisposable
         try
         {
             VirtualDesktop.CurrentChanged -= OnCurrentChanged;
+            VirtualDesktop.Created -= OnDesktopCreated;
+            VirtualDesktop.Destroyed -= OnDesktopDestroyed;
         }
         catch
         {

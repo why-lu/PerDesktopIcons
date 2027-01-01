@@ -1319,7 +1319,7 @@ public sealed class DesktopIconSyncService : IDisposable
                 candidates,
                 LocalizationService.T("Common.OtherDesktop"),
                 LocalizationService.T("Library.OtherDesktopCount"),
-                LocalizationService.IsEnglish ? ", " : "、")
+                LocalizationService.ListSeparator)
             .Select(m => new ManagedIconInfo
             {
                 Name = m.Name,

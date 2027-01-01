@@ -72,15 +72,58 @@ public sealed class AppHost
             AppLogger.Error($"初始化桌面图标服务失败，本次以仅托盘模式运行：{ex}");
         }
 
+        var initialDesktopCount = HotkeyMath.NormalizeDesktopActionCount(Desktops.GetDesktopIds().Count);
         Tray = new TrayHost(
             Desktops,
             Config.Current.HotkeyBindings,
             Config.Current.Hotkeys,
-            () => Icons?.IsVisible ?? true);
+            () => Icons?.IsVisible ?? true,
+            initialDesktopCount);
+        Desktops.DesktopsChanged += OnDesktopsChanged;
         Tray.RequestSettings += OpenSettings;
         Tray.RequestToggleOverlay += () => _ = SetIconsVisibleSafeAsync(!(Icons?.IsVisible ?? true));
         Tray.RequestExit += Exit;
         Tray.RequestOpenDesktopFolder += OpenDesktopFolder;
+    }
+
+    /// <summary>虚拟桌面新建/销毁后同步全局快捷键动作数量与注册（桌面 1..N 跟随实际数量）。</summary>
+    private void OnDesktopsChanged(object? sender, EventArgs e)
+    {
+        if (Volatile.Read(ref _exiting) != 0)
+        {
+            return;
+        }
+        void Apply()
+        {
+            if (Volatile.Read(ref _exiting) != 0)
+            {
+                return;
+            }
+            try
+            {
+                var count = Desktops.GetDesktopIds().Count;
+                Tray?.SyncDesktopActions(count, Config.Current.HotkeyBindings, Config.Current.Hotkeys);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"同步桌面数量变化后的快捷键失败：{ex.Message}");
+            }
+        }
+        try
+        {
+            if (_uiDispatcher is not null && !_uiDispatcher.HasThreadAccess)
+            {
+                _uiDispatcher.TryEnqueue(Apply);
+            }
+            else
+            {
+                Apply();
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"调度桌面数量变化后的快捷键同步失败：{ex.Message}");
+        }
     }
 
     private void OpenDesktopFolder(string key)
@@ -391,6 +434,7 @@ public sealed class AppHost
                 // 忽略退出时关闭窗口异常
             }
             _settingsWindow = null;
+            Desktops.DesktopsChanged -= OnDesktopsChanged;
             Icons?.Dispose();
             Tray?.Dispose();
             Update.Dispose();

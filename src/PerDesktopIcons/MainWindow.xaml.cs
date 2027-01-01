@@ -96,6 +96,7 @@ public sealed partial class MainWindow : Window
             _host.Icons.IconsChanged += OnIconsChanged;
         }
         _host.UpdateStateChanged += OnUpdateStateChanged;
+        _host.Desktops.DesktopsChanged += OnDesktopsChanged;
         LocalizationService.LanguageChanged += OnLanguageChanged;
         Closed += OnWindowClosed;
 
@@ -241,6 +242,7 @@ public sealed partial class MainWindow : Window
             _host.Icons.IconsChanged -= OnIconsChanged;
         }
         _host.UpdateStateChanged -= OnUpdateStateChanged;
+        _host.Desktops.DesktopsChanged -= OnDesktopsChanged;
         LocalizationService.LanguageChanged -= OnLanguageChanged;
         SettingsView.HotkeysChanged -= OnHotkeysChanged;
 
@@ -491,8 +493,37 @@ public sealed partial class MainWindow : Window
         SyncUpdateUi();
     }
 
+    private void OnDesktopsChanged(object? sender, EventArgs e)
+    {
+        if (_closed) return;
+        try
+        {
+            if (DispatcherQueue.HasThreadAccess)
+            {
+                LoadState();
+            }
+            else
+            {
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!_closed) LoadState();
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"处理虚拟桌面数量变化失败：{ex.Message}");
+        }
+    }
+
     private void ApplyLocalization()
     {
+        // 阿拉伯语等从右到左语言同步翻转整个窗口布局，其余语言恢复从左到右
+        var flow = LocalizationService.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        if (RootGrid.FlowDirection != flow)
+        {
+            RootGrid.FlowDirection = flow;
+        }
         DesktopNavItem.Content = LocalizationService.T("Main.Nav.Desktop");
         LibraryNavItem.Content = LocalizationService.T("Main.Nav.Library");
         WallpaperNavItem.Content = LocalizationService.T("Main.Nav.Wallpaper");
@@ -525,35 +556,41 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>刷新依赖当前快捷键绑定的提示文案、右下角键帽与热键占用警告条。</summary>
+    private int CurrentDesktopActionCount() =>
+        HotkeyMath.NormalizeDesktopActionCount(
+            _desktopSummaries.Count > 0 ? _desktopSummaries.Count : _host.Desktops.GetDesktopIds().Count);
+
     private void ApplyHotkeyIndicators()
     {
         if (_closed) return;
-        var bindings = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
+        var desktopCount = CurrentDesktopActionCount();
+        var bindings = HotkeyMath.ResolveBindings(
+            _host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys, desktopCount);
         if (bindings.TryGetValue("toggle", out var toggleBinding))
         {
             FlyoutShowIconsHint.Text = LocalizationService.Format(
                 "Main.QuickSwitch.ShowIconsHint", HotkeyMath.FormatBinding(toggleBinding));
         }
         FlyoutSwitchShortcutText.Text = HotkeyMath.FormatDesktopSwitchSummary(
-            bindings, LocalizationService.T("Desktop.ShortcutCustom"));
-        var switchLines = new List<string>(4);
-        foreach (var actionKey in new[] { "desktop1", "desktop2", "desktop3", "desktop4" })
+            bindings, LocalizationService.T("Desktop.ShortcutCustom"), desktopCount);
+        var switchLines = new List<string>(desktopCount);
+        foreach (var action in HotkeyMath.GetActions(desktopCount))
         {
-            var action = HotkeyMath.FindAction(actionKey);
-            if (action is not null && bindings.TryGetValue(actionKey, out var switchBinding))
+            if (action.DesktopIndex <= 0) continue;
+            if (bindings.TryGetValue(action.ActionKey, out var switchBinding))
             {
-                switchLines.Add($"{LocalizationService.T(action.DescriptionKey)}: {HotkeyMath.FormatBinding(switchBinding)}");
+                switchLines.Add($"{HotkeyMath.DescribeAction(action)}: {HotkeyMath.FormatBinding(switchBinding)}");
             }
         }
         ToolTipService.SetToolTip(FlyoutSwitchShortcutText, string.Join("\n", switchLines));
-        DesktopIconsView.UpdateHotkeyLabels(bindings);
+        DesktopIconsView.UpdateHotkeyLabels(bindings, desktopCount);
 
         var failed = _host.Tray?.FailedHotkeys;
         if (failed is { Count: > 0 })
         {
             HotkeyWarningBar.Message = LocalizationService.Format(
                 "Main.HotkeyWarning.Message",
-                string.Join(LocalizationService.IsEnglish ? ", " : "、", failed));
+                string.Join(LocalizationService.ListSeparator, failed));
             HotkeyWarningBar.IsOpen = true;
         }
         else
@@ -613,6 +650,8 @@ public sealed partial class MainWindow : Window
         _stateProbeError = probe.Error;
         _stateVersionLabel = versionLabel;
         _stateOsBuild = build;
+        // 虚拟桌面数量变化（新建/销毁）时无需等待用户切换，首页列表、快捷键速查与设置页动作立即同步
+        ApplyHotkeyIndicators();
         RefreshActiveView();
     }
 

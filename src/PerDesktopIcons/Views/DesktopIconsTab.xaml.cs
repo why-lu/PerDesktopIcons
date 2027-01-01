@@ -116,24 +116,27 @@ public sealed partial class DesktopIconsTab : UserControl
         RefreshHotkeyLabels();
     }
 
-    /// <summary>按当前配置刷新右下角快捷键速查（用户可在设置页自定义后即时更新）。</summary>
+    /// <summary>按当前配置与当前虚拟桌面数量刷新右下角快捷键速查（用户可在设置页自定义后即时更新）。</summary>
     public void RefreshHotkeyLabels()
     {
-        var bindings = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
-        UpdateHotkeyLabels(bindings);
+        var desktopCount = HotkeyMath.NormalizeDesktopActionCount(_host.Desktops.GetDesktopIds().Count);
+        var bindings = HotkeyMath.ResolveBindings(
+            _host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys, desktopCount);
+        UpdateHotkeyLabels(bindings, desktopCount);
     }
 
-    public void UpdateHotkeyLabels(IReadOnlyDictionary<string, HotkeyBinding> bindings)
+    public void UpdateHotkeyLabels(IReadOnlyDictionary<string, HotkeyBinding> bindings, int desktopCount)
     {
+        var count = HotkeyMath.NormalizeDesktopActionCount(desktopCount);
         ShortcutSwitchKeycap.Text = HotkeyMath.FormatDesktopSwitchSummary(
-            bindings, LocalizationService.T("Desktop.ShortcutCustom"));
-        var switchLines = new List<string>(4);
-        foreach (var actionKey in new[] { "desktop1", "desktop2", "desktop3", "desktop4" })
+            bindings, LocalizationService.T("Desktop.ShortcutCustom"), count);
+        var switchLines = new List<string>(count);
+        foreach (var action in HotkeyMath.GetActions(count))
         {
-            var action = HotkeyMath.FindAction(actionKey);
-            if (action is not null && bindings.TryGetValue(actionKey, out var binding))
+            if (action.DesktopIndex <= 0) continue;
+            if (bindings.TryGetValue(action.ActionKey, out var binding))
             {
-                switchLines.Add($"{LocalizationService.T(action.DescriptionKey)}: {HotkeyMath.FormatBinding(binding)}");
+                switchLines.Add($"{HotkeyMath.DescribeAction(action)}: {HotkeyMath.FormatBinding(binding)}");
             }
         }
         ToolTipService.SetToolTip(ShortcutSwitchKeycap, string.Join("\n", switchLines));

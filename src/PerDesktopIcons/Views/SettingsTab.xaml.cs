@@ -98,9 +98,8 @@ public sealed partial class SettingsTab : UserControl
 
         LanguageTitleText.Text = LocalizationService.T("Settings.Language");
         LanguageCaptionText.Text = LocalizationService.T("Settings.LanguageCaption");
-        LanguageSystemText.Text = LocalizationService.T("Settings.LanguageSystem");
-        LanguageZhText.Text = LocalizationService.T("Settings.LanguageZh");
-        LanguageEnText.Text = LocalizationService.T("Settings.LanguageEn");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LanguageComboBox, LocalizationService.T("Settings.Language"));
+        RefreshLanguageOptions();
 
         HotkeysSectionTitle.Text = LocalizationService.T("Settings.Section.Hotkeys");
         OpenConfigFolderText.Text = LocalizationService.T("Settings.OpenConfigFolder");
@@ -149,8 +148,7 @@ public sealed partial class SettingsTab : UserControl
         var normalizedTheme = UiStateMath.NormalizeAppTheme(_host.Config.Current.AppTheme);
         SelectThemeOption(normalizedTheme);
 
-        var normalizedLanguage = LocalizationService.NormalizeAppLanguage(_host.Config.Current.AppLanguage);
-        SelectLanguageOption(normalizedLanguage);
+        RefreshLanguageOptions();
 
         RefreshHotkeysList();
 
@@ -175,12 +173,17 @@ public sealed partial class SettingsTab : UserControl
         RefreshAutoBackupSummary();
     }
 
+    private int CurrentDesktopActionCount() =>
+        HotkeyMath.NormalizeDesktopActionCount(_host.Desktops.GetDesktopIds().Count);
+
     private void RefreshHotkeysList()
     {
+        var desktopCount = CurrentDesktopActionCount();
         var items = UiStateMath.BuildHotkeyDisplayItems(
             _host.Config.Current.HotkeyBindings,
             _host.Tray?.FailedHotkeys,
-            _host.Config.Current.Hotkeys);
+            _host.Config.Current.Hotkeys,
+            desktopCount);
         // 每次状态刷新都重建 ItemsSource 会让正在用键盘浏览的焦点与悬停高亮丢失；
         // 仅在显示内容真的变化时才替换列表。
         if (HotkeyItemsEqual(_hotkeyItems, items))
@@ -246,13 +249,15 @@ public sealed partial class SettingsTab : UserControl
     /// </summary>
     private async Task ShowHotkeyEditorAsync(HotkeyActionDefinition action)
     {
-        var effective = HotkeyMath.ResolveBindings(_host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys);
+        var desktopCount = CurrentDesktopActionCount();
+        var effective = HotkeyMath.ResolveBindings(
+            _host.Config.Current.HotkeyBindings, _host.Config.Current.Hotkeys, desktopCount);
         if (!effective.TryGetValue(action.ActionKey, out var original))
         {
             original = HotkeyMath.CreateDefault(action.ActionKey);
         }
         var defaultBinding = HotkeyMath.CreateDefault(action.ActionKey);
-        var description = LocalizationService.T(action.DescriptionKey);
+        var description = HotkeyMath.DescribeAction(action);
         HotkeyBinding? candidate = original;
         HotkeyBinding? applied = null;
 
@@ -301,6 +306,7 @@ public sealed partial class SettingsTab : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot,
+            FlowDirection = LocalizationService.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
             Title = LocalizationService.T("Settings.HotkeyDialog.Title"),
             Content = panel,
             PrimaryButtonText = LocalizationService.T("Settings.HotkeySave"),
@@ -529,7 +535,7 @@ public sealed partial class SettingsTab : UserControl
         var other = HotkeyMath.FindAction(conflictActionKey);
         return LocalizationService.Format(
             "Settings.HotkeyDialog.Duplicate",
-            LocalizationService.T(other?.DescriptionKey ?? conflictActionKey));
+            other is not null ? HotkeyMath.DescribeAction(other) : conflictActionKey);
     }
 
     private static int GetCurrentHotkeyModifiers()
@@ -717,22 +723,53 @@ public sealed partial class SettingsTab : UserControl
         ThemeChanged?.Invoke(theme);
     }
 
-    private void SelectLanguageOption(string normalizedLanguage)
+    private bool _updatingLanguageCombo;
+
+    /// <summary>重建语言下拉框选项（系统语言 + 全部内置语言，使用各语言母语名称）。</summary>
+    private void RefreshLanguageOptions()
     {
-        LanguageSystemButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageSystem, StringComparison.OrdinalIgnoreCase);
-        LanguageZhButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageZhCn, StringComparison.OrdinalIgnoreCase);
-        LanguageEnButton.IsChecked = string.Equals(normalizedLanguage, LocalizationService.LanguageEnUs, StringComparison.OrdinalIgnoreCase);
+        if (_closed) return;
+        var normalized = LocalizationService.NormalizeAppLanguage(_host.Config.Current.AppLanguage);
+        _updatingLanguageCombo = true;
+        try
+        {
+            var items = new List<ComboBoxItem>
+            {
+                new() { Content = LocalizationService.T("Settings.LanguageSystem"), Tag = LocalizationService.LanguageSystem },
+            };
+            foreach (var language in LocalizationService.SupportedLanguages)
+            {
+                items.Add(new ComboBoxItem { Content = language.NativeName, Tag = language.Code });
+            }
+            LanguageComboBox.ItemsSource = items;
+            LanguageComboBox.SelectedItem = items.FirstOrDefault(item =>
+                string.Equals(item.Tag as string, normalized, StringComparison.OrdinalIgnoreCase)) ?? items[0];
+        }
+        finally
+        {
+            _updatingLanguageCombo = false;
+        }
     }
 
-    private void LanguageSegmentButton_Click(object sender, RoutedEventArgs e)
+    private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading || _closed) return;
-        var tag = (sender as ToggleButton)?.Tag as string;
-        var language = LocalizationService.NormalizeAppLanguage(tag);
-        SelectLanguageOption(language);
-
+        if (_loading || _closed || _updatingLanguageCombo) return;
+        if (LanguageComboBox.SelectedItem is not ComboBoxItem item || item.Tag is not string code) return;
+        var language = LocalizationService.NormalizeAppLanguage(code);
         _host.Config.Current.AppLanguage = language;
         _host.Config.Save();
+        // 延后到当前 SelectionChanged 返回后再切换语言并重建列表，避免在下拉框自身事件中重置 ItemsSource
+        try
+        {
+            if (DispatcherQueue.TryEnqueue(() => LocalizationService.SetLanguage(language)))
+            {
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"调度语言切换失败：{ex.Message}");
+        }
         LocalizationService.SetLanguage(language);
     }
 

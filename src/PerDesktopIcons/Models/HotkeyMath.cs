@@ -2,12 +2,13 @@ using PerDesktopIcons.Services;
 
 namespace PerDesktopIcons.Models;
 
-/// <summary>全局快捷键动作定义：动作键、说明文案键与默认组合。</summary>
+/// <summary>全局快捷键动作定义：动作键、说明文案键与默认组合；DesktopIndex &gt; 0 表示“切换到第 N 个桌面”。</summary>
 public sealed record HotkeyActionDefinition(
     string ActionKey,
     string DescriptionKey,
     int DefaultModifiers,
-    int DefaultVirtualKey);
+    int DefaultVirtualKey,
+    int DesktopIndex = 0);
 
 /// <summary>
 /// 全局快捷键纯逻辑（无 WinUI 依赖，便于单元测试）：
@@ -22,16 +23,65 @@ public static class HotkeyMath
     public const int ModWin = 0x0008;
     public const int AllowedModifiers = ModAlt | ModControl | ModShift | ModWin;
 
-    public static IReadOnlyList<HotkeyActionDefinition> Actions { get; } = new[]
+    /// <summary>检测不到虚拟桌面数量（或旧调用未传入）时回退的动作数量。</summary>
+    public const int DefaultDesktopActionCount = 4;
+    public const int MinDesktopActionCount = 1;
+    public const int MaxDesktopActionCount = 32;
+
+    private static readonly HotkeyActionDefinition[] FixedActions =
     {
-        new HotkeyActionDefinition("desktop1", "Settings.Hotkey.Desktop1", ModControl | ModAlt, 0x31),
-        new HotkeyActionDefinition("desktop2", "Settings.Hotkey.Desktop2", ModControl | ModAlt, 0x32),
-        new HotkeyActionDefinition("desktop3", "Settings.Hotkey.Desktop3", ModControl | ModAlt, 0x33),
-        new HotkeyActionDefinition("desktop4", "Settings.Hotkey.Desktop4", ModControl | ModAlt, 0x34),
-        new HotkeyActionDefinition("prev", "Settings.Hotkey.Prev", ModControl | ModAlt, 0x25),
-        new HotkeyActionDefinition("next", "Settings.Hotkey.Next", ModControl | ModAlt, 0x27),
-        new HotkeyActionDefinition("toggle", "Settings.Hotkey.Toggle", ModControl | ModAlt, 0x53),
+        new("prev", "Settings.Hotkey.Prev", ModControl | ModAlt, 0x25),
+        new("next", "Settings.Hotkey.Next", ModControl | ModAlt, 0x27),
+        new("toggle", "Settings.Hotkey.Toggle", ModControl | ModAlt, 0x53),
     };
+
+    /// <summary>兼容旧调用：按默认 4 个桌面返回动作列表（桌面数会由实际系统桌面数动态决定）。</summary>
+    public static IReadOnlyList<HotkeyActionDefinition> Actions => GetActions(DefaultDesktopActionCount);
+
+    /// <summary>把实际检测到的桌面数量归一化为可生成快捷键动作的数量；0/负数视为探测失败并回退默认值。</summary>
+    public static int NormalizeDesktopActionCount(int detectedCount)
+    {
+        if (detectedCount <= 0)
+        {
+            return DefaultDesktopActionCount;
+        }
+        return Math.Clamp(detectedCount, MinDesktopActionCount, MaxDesktopActionCount);
+    }
+
+    /// <summary>按当前虚拟桌面数量生成“切换到桌面 1..N”动作，再追加固定动作（上一个/下一个/显隐图标）。</summary>
+    public static IReadOnlyList<HotkeyActionDefinition> GetActions(int desktopCount)
+    {
+        var count = NormalizeDesktopActionCount(desktopCount);
+        var result = new List<HotkeyActionDefinition>(count + FixedActions.Length);
+        for (var i = 1; i <= count; i++)
+        {
+            result.Add(CreateDesktopAction(i));
+        }
+        result.AddRange(FixedActions);
+        return result;
+    }
+
+    public static HotkeyActionDefinition CreateDesktopAction(int desktopIndex)
+    {
+        if (desktopIndex < MinDesktopActionCount || desktopIndex > MaxDesktopActionCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(desktopIndex));
+        }
+        // 1–9 默认 Ctrl+Alt+数字；10 个及以上改用 Ctrl+Alt+F1..F23，避免按键数字越界冲突
+        var defaultKey = desktopIndex <= 9 ? 0x30 + desktopIndex : 0x70 + (desktopIndex - 10);
+        return new HotkeyActionDefinition(
+            $"desktop{desktopIndex}",
+            "Settings.Hotkey.SwitchToDesktop",
+            ModControl | ModAlt,
+            defaultKey,
+            desktopIndex);
+    }
+
+    /// <summary>按当前语言格式化动作说明（桌面切换动作动态带入序号）。</summary>
+    public static string DescribeAction(HotkeyActionDefinition action) =>
+        action.DesktopIndex > 0
+            ? LocalizationService.Format("Settings.Hotkey.SwitchToDesktop", action.DesktopIndex)
+            : LocalizationService.T(action.DescriptionKey);
 
     public static HotkeyActionDefinition? FindAction(string? actionKey)
     {
@@ -40,7 +90,15 @@ public static class HotkeyMath
             return null;
         }
         var trimmed = actionKey.Trim();
-        foreach (var action in Actions)
+        const string desktopPrefix = "desktop";
+        if (trimmed.StartsWith(desktopPrefix, StringComparison.OrdinalIgnoreCase) &&
+            int.TryParse(trimmed[desktopPrefix.Length..], out var index) &&
+            index >= MinDesktopActionCount && index <= MaxDesktopActionCount &&
+            string.Equals(trimmed, $"{desktopPrefix}{index}", StringComparison.OrdinalIgnoreCase))
+        {
+            return CreateDesktopAction(index);
+        }
+        foreach (var action in FixedActions)
         {
             if (string.Equals(action.ActionKey, trimmed, StringComparison.OrdinalIgnoreCase))
             {
@@ -132,7 +190,8 @@ public static class HotkeyMath
     /// </summary>
     public static Dictionary<string, HotkeyBinding> ResolveBindings(
         IReadOnlyDictionary<string, HotkeyBinding>? configured,
-        IReadOnlyDictionary<string, int>? legacyHotkeys = null)
+        IReadOnlyDictionary<string, int>? legacyHotkeys = null,
+        int desktopCount = DefaultDesktopActionCount)
     {
         // 不假设调用方传入的字典忽略大小写：统一复制为 OrdinalIgnoreCase 再查询
         var configuredLookup = configured is { Count: > 0 }
@@ -163,7 +222,7 @@ public static class HotkeyMath
         }
 
         var result = new Dictionary<string, HotkeyBinding>(StringComparer.OrdinalIgnoreCase);
-        foreach (var action in Actions)
+        foreach (var action in GetActions(desktopCount))
         {
             HotkeyBinding? chosen = null;
             if (configuredLookup is not null &&
@@ -286,23 +345,28 @@ public static class HotkeyMath
     }
 
     /// <summary>
-    /// 把桌面 1–4 的切换快捷键压缩为“Ctrl+Alt+1~4”形式；若修饰键不同或按键不是连续 1–4，
-    /// 返回 fallback（界面通常显示“自定义”，完整组合放到提示中）。
+    /// 把当前桌面数量下的切换快捷键压缩为“Ctrl+Alt+1~3”形式；只有一个桌面时显示单个组合，
+    /// 若修饰键不同、按键非默认连续数字或桌面数超过 9，则返回 fallback（完整组合放到提示中）。
     /// </summary>
     public static string FormatDesktopSwitchSummary(
         IReadOnlyDictionary<string, HotkeyBinding> bindings,
-        string fallback)
+        string fallback,
+        int desktopCount = DefaultDesktopActionCount)
     {
-        var keys = new[] { "desktop1", "desktop2", "desktop3", "desktop4" };
-        HotkeyBinding? first = null;
-        for (var i = 0; i < keys.Length; i++)
+        var count = NormalizeDesktopActionCount(desktopCount);
+        if (count > 9)
         {
-            if (!bindings.TryGetValue(keys[i], out var binding))
+            return fallback;
+        }
+        HotkeyBinding? first = null;
+        for (var i = 1; i <= count; i++)
+        {
+            if (!bindings.TryGetValue($"desktop{i}", out var binding))
             {
                 return fallback;
             }
             var normalized = Normalize(binding);
-            if (normalized is null || normalized.VirtualKey != 0x31 + i)
+            if (normalized is null || normalized.VirtualKey != 0x30 + i)
             {
                 return fallback;
             }
@@ -320,6 +384,7 @@ public static class HotkeyMath
             return fallback;
         }
         var modifiers = FormatModifiers(first.Modifiers);
-        return string.IsNullOrEmpty(modifiers) ? "1~4" : $"{modifiers}+1~4";
+        var keys = count == 1 ? "1" : $"1~{count}";
+        return string.IsNullOrEmpty(modifiers) ? keys : $"{modifiers}+{keys}";
     }
 }

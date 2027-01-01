@@ -16,7 +16,20 @@ public sealed class LocalizationServiceTests
     [InlineData("zh", "zh-CN")]
     [InlineData("zh-CN", "zh-CN")]
     [InlineData("zh-Hans", "zh-CN")]
-    [InlineData("fr-FR", "System")]
+    [InlineData("zh-TW", "zh-TW")]
+    [InlineData("zh-HK", "zh-TW")]
+    [InlineData("zh-Hant", "zh-TW")]
+    [InlineData("ja", "ja-JP")]
+    [InlineData("ja-JP", "ja-JP")]
+    [InlineData("ko-KR", "ko-KR")]
+    [InlineData("fr-FR", "fr-FR")]
+    [InlineData("es-MX", "es-ES")]
+    [InlineData("de_DE", "de-DE")]
+    [InlineData("pt-PT", "pt-BR")]
+    [InlineData("ar-SA", "ar-SA")]
+    [InlineData("hi-IN", "hi-IN")]
+    [InlineData("x-System", "System")]
+    [InlineData("eo", "System")]
     public void NormalizeAppLanguage_MapsExpectedValues(string? raw, string expected)
     {
         Assert.Equal(expected, LocalizationService.NormalizeAppLanguage(raw));
@@ -31,7 +44,12 @@ public sealed class LocalizationServiceTests
     [InlineData(null, "zh-CN", "en-US", "zh-CN")]
     [InlineData("", null, "zh-CN", "zh-CN")]
     [InlineData("", null, "en-US", "en-US")]
-    [InlineData("", null, "ja-JP", "en-US")]
+    [InlineData("", null, "ja-JP", "ja-JP")]
+    [InlineData("", null, "de-DE", "de-DE")]
+    [InlineData("System", null, "ar-SA", "ar-SA")]
+    [InlineData("", null, "eo", "en-US")]
+    [InlineData("fr-FR", "ja-JP", "zh-CN", "fr-FR")]
+    [InlineData("", "zh-TW", "en-US", "zh-TW")]
     public void ResolveEffectiveLanguage_RespectsPriorityOrder(
         string? configured,
         string? installerDefault,
@@ -67,24 +85,45 @@ public sealed class LocalizationServiceTests
     }
 
     [Fact]
-    public void TranslationDictionaries_HaveIdenticalKeysAndFormatPlaceholders()
+    public void SupportedLanguages_IncludeWorldMajorLanguagesWithNativeNames()
+    {
+        var codes = LocalizationService.SupportedLanguages.Select(l => l.Code).ToArray();
+        foreach (var expected in new[]
+                 {
+                     "zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "es-ES", "fr-FR", "de-DE",
+                     "pt-BR", "ru-RU", "ar-SA", "hi-IN", "it-IT", "id-ID", "tr-TR", "vi-VN", "th-TH",
+                 })
+        {
+            Assert.Contains(expected, codes);
+        }
+        Assert.Equal(codes.Length, codes.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.All(LocalizationService.SupportedLanguages, l => Assert.False(string.IsNullOrWhiteSpace(l.NativeName)));
+        Assert.Equal("zh-CN", LocalizationService.NormalizeAppLanguage(LocalizationService.LanguageZhCn));
+        Assert.True(LocalizationService.IsRightToLeftLanguage("ar-SA"));
+        Assert.True(LocalizationService.IsRightToLeftLanguage("ar"));
+        Assert.False(LocalizationService.IsRightToLeftLanguage("zh-CN"));
+        Assert.False(LocalizationService.IsRightToLeftLanguage("en-US"));
+    }
+
+    [Fact]
+    public void TranslationDictionaries_HaveIdenticalKeysAndFormatPlaceholdersForEveryLanguage()
     {
         var zhKeys = LocalizationService.GetKeys(LocalizationService.LanguageZhCn).ToHashSet(StringComparer.Ordinal);
-        var enKeys = LocalizationService.GetKeys(LocalizationService.LanguageEnUs).ToHashSet(StringComparer.Ordinal);
-
-        Assert.Equal(zhKeys, enKeys);
-
         var placeholderRegex = new Regex(@"\{\d+\}", RegexOptions.Compiled);
-        foreach (var key in zhKeys)
-        {
-            var zh = LocalizationService.GetTemplate(LocalizationService.LanguageZhCn, key)!;
-            var en = LocalizationService.GetTemplate(LocalizationService.LanguageEnUs, key)!;
-            Assert.False(string.IsNullOrWhiteSpace(zh), $"Empty zh-CN value for key '{key}'");
-            Assert.False(string.IsNullOrWhiteSpace(en), $"Empty en-US value for key '{key}'");
 
-            var zhPlaceholders = placeholderRegex.Matches(zh).Select(m => m.Value).OrderBy(v => v).ToArray();
-            var enPlaceholders = placeholderRegex.Matches(en).Select(m => m.Value).OrderBy(v => v).ToArray();
-            Assert.Equal(zhPlaceholders, enPlaceholders);
+        foreach (var language in LocalizationService.SupportedLanguages)
+        {
+            var keys = LocalizationService.GetKeys(language.Code).ToHashSet(StringComparer.Ordinal);
+            Assert.Equal(zhKeys, keys);
+            foreach (var key in zhKeys)
+            {
+                var zh = LocalizationService.GetTemplate(LocalizationService.LanguageZhCn, key)!;
+                var localized = LocalizationService.GetTemplate(language.Code, key)!;
+                Assert.False(string.IsNullOrWhiteSpace(localized), $"Empty {language.Code} value for key '{key}'");
+                var zhPlaceholders = placeholderRegex.Matches(zh).Select(m => m.Value).OrderBy(v => v).ToArray();
+                var localizedPlaceholders = placeholderRegex.Matches(localized).Select(m => m.Value).OrderBy(v => v).ToArray();
+                Assert.Equal(zhPlaceholders, localizedPlaceholders);
+            }
         }
     }
 }

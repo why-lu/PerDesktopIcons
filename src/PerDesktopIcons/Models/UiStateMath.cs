@@ -186,26 +186,28 @@ public static class UiStateMath
         return result;
     }
 
-    /// <summary>构建设置页全局快捷键列表，并与 TrayHost.FailedHotkeys 匹配冲突状态。</summary>
+    /// <summary>构建设置页全局快捷键列表（桌面切换动作按实际桌面数量生成），并与 TrayHost.FailedHotkeys 匹配冲突状态。</summary>
     public static IReadOnlyList<HotkeyDisplayItem> BuildHotkeyDisplayItems(
         IReadOnlyDictionary<string, HotkeyBinding>? customBindings,
         IReadOnlyList<string>? failedHotkeys,
-        IReadOnlyDictionary<string, int>? legacyHotkeys = null)
+        IReadOnlyDictionary<string, int>? legacyHotkeys = null,
+        int desktopCount = HotkeyMath.DefaultDesktopActionCount)
     {
         var failedSet = failedHotkeys is { Count: > 0 }
             ? new HashSet<string>(failedHotkeys, StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var effective = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys);
+        var actions = HotkeyMath.GetActions(desktopCount);
+        var effective = HotkeyMath.ResolveBindings(customBindings, legacyHotkeys, desktopCount);
 
-        var result = new List<HotkeyDisplayItem>(HotkeyMath.Actions.Count);
-        foreach (var action in HotkeyMath.Actions)
+        var result = new List<HotkeyDisplayItem>(actions.Count);
+        foreach (var action in actions)
         {
             var binding = effective[action.ActionKey];
             var label = HotkeyMath.FormatBinding(binding);
             var isCustomized = !HotkeyMath.AreEqual(binding, HotkeyMath.CreateDefault(action.ActionKey));
             result.Add(new HotkeyDisplayItem(
                 ActionKey: action.ActionKey,
-                Description: LocalizationService.T(action.DescriptionKey),
+                Description: HotkeyMath.DescribeAction(action),
                 ShortcutLabel: label,
                 IsConflicted: failedSet.Contains(label),
                 IsCustomized: isCustomized));
@@ -216,8 +218,9 @@ public static class UiStateMath
     /// <summary>兼容旧版仅虚拟键码（固定 Ctrl+Alt）的调用。</summary>
     public static IReadOnlyList<HotkeyDisplayItem> BuildHotkeyDisplayItems(
         IReadOnlyDictionary<string, int>? customHotkeys,
-        IReadOnlyList<string>? failedHotkeys) =>
-        BuildHotkeyDisplayItems(null, failedHotkeys, customHotkeys);
+        IReadOnlyList<string>? failedHotkeys,
+        int desktopCount = HotkeyMath.DefaultDesktopActionCount) =>
+        BuildHotkeyDisplayItems(null, failedHotkeys, customHotkeys, desktopCount);
 
     private static bool IsPathInsideDirectory(string filePath, string? directoryPath)
     {

@@ -41,15 +41,33 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          $csIsl = "C:\Program Files (x86)\Inno Setup 6\Languages\ChineseSimplified.isl"
-          if (-not (Test-Path $csIsl)) {
-            $unofficialIsl = "C:\Program Files (x86)\Inno Setup 6\Languages\Unofficial\ChineseSimplified.isl"
-            if (Test-Path $unofficialIsl) {
-              Copy-Item $unofficialIsl $csIsl -Force
-            } else {
-              New-Item -ItemType Directory -Force -Path (Split-Path $csIsl) | Out-Null
-              Invoke-WebRequest -Uri "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" -OutFile $csIsl
+          $langDir = "C:\Program Files (x86)\Inno Setup 6\Languages"
+          $requiredLanguages = @(
+            "ChineseSimplified.isl", "ChineseTraditional.isl", "Japanese.isl", "Korean.isl",
+            "Spanish.isl", "French.isl", "German.isl", "BrazilianPortuguese.isl", "Russian.isl",
+            "Arabic.isl", "Italian.isl", "Turkish.isl", "Thai.isl", "Indonesian.isl", "Vietnamese.isl"
+          )
+          New-Item -ItemType Directory -Force -Path $langDir | Out-Null
+          foreach ($file in $requiredLanguages) {
+            $target = Join-Path $langDir $file
+            if (Test-Path $target) { continue }
+            $localUnofficial = Join-Path $langDir "Unofficial\$file"
+            if (Test-Path $localUnofficial) {
+              Copy-Item $localUnofficial $target -Force
+              continue
             }
+            $downloaded = $false
+            foreach ($relative in @("Files/Languages/$file", "Files/Languages/Unofficial/$file")) {
+              try {
+                $url = "https://raw.githubusercontent.com/jrsoftware/issrc/main/$relative"
+                Invoke-WebRequest -Uri $url -OutFile $target -ErrorAction Stop
+                $downloaded = $true
+                break
+              } catch {
+                if (Test-Path $target) { Remove-Item $target -Force -ErrorAction SilentlyContinue }
+              }
+            }
+            if (-not $downloaded) { throw "Unable to download Inno Setup language file: $file" }
           }
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "packaging\PerDesktopIcons.iss"
           $hash = (Get-FileHash -Algorithm SHA256 -Path "dist/release/PerDesktopIcons-Setup.exe").Hash.ToLowerInvariant()

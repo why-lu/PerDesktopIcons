@@ -38,5 +38,6 @@
     <Compile Include="../../src/PerDesktopIcons/Services/ConfigService.cs" Link="ConfigService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/CustomWallpaperService.cs" Link="CustomWallpaperService.cs" />
     <Compile Include="../../src/PerDesktopIcons/Services/LocalizationService.cs" Link="LocalizationService.cs" />
+    <Compile Include="../../src/PerDesktopIcons/Services/Localization/*.cs" Link="Localization/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
