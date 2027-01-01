@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Media;
+using PerDesktopIcons.Services;
 
 namespace PerDesktopIcons.Models;
 
@@ -28,6 +29,9 @@ public sealed class WallpaperItem : INotifyPropertyChanged
             }
         }
     }
+
+    /// <summary>壁纸卡片“当前生效”角标的本地化提示文本。</summary>
+    public string ActiveTooltip => LocalizationService.T("Wallpaper.ActiveTileTooltip");
 
     /// <summary>该壁纸是否为当前桌面正在生效的壁纸（用于在壁纸墙上显示已生效角标）。</summary>
     public bool IsApplied

@@ -181,6 +181,10 @@ public sealed class UpdateMathTests
     [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1/", "v2.2.1")]
     [InlineData("/why-lu/PerDesktopIcons/releases/tag/v2.2.1?ref=latest", "v2.2.1")]
     [InlineData("https://github.com/why-lu/PerDesktopIcons/releases", null)]
+    [InlineData("https://evil.example/why-lu/PerDesktopIcons/releases/tag/v9.9.9", null)]
+    [InlineData("http://github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
+    [InlineData("https://github.com:8443/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
+    [InlineData("https://user@github.com/why-lu/PerDesktopIcons/releases/tag/v2.2.1", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
     public void ParseTagFromReleaseRedirectUrl_ExtractsTagSafely(string? location, string? expectedTag)
@@ -203,5 +207,48 @@ public sealed class UpdateMathTests
         const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         var content = "\uFEFF" + hash + "  PerDesktopIcons-Win11-x64.zip\r\n";
         Assert.Equal(hash, UpdateMath.ParseSha256(content, "PerDesktopIcons-Win11-x64.zip"));
+    }
+
+    [Fact]
+    public void ParseSha256_AcceptsSingleHashWithCommentAndBlankLines()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        // 单资产校验文件带注释头/空行时仍能解析
+        Assert.Equal(hash, UpdateMath.ParseSha256("# SHA256 checksums\r\n\r\n" + hash + "\r\n", "PerDesktopIcons-Win11-x64.zip"));
+        // 多个不同的裸哈希无法判定归属，必须拒绝而不是随便取第一个
+        Assert.Null(UpdateMath.ParseSha256(hash + "\r\n" + new string('f', 64) + "\r\n", "PerDesktopIcons-Win11-x64.zip"));
+        // 具名行（其它资产）不应被当成裸哈希兜底
+        Assert.Null(UpdateMath.ParseSha256("# note\r\n" + new string('a', 64) + "  other.zip\r\n", "PerDesktopIcons-Win11-x64.zip"));
+        // 重复的同一个裸哈希仍可解析
+        Assert.Equal(hash, UpdateMath.ParseSha256(hash + "\n" + hash.ToUpperInvariant() + "\n", "any.zip"));
+    }
+
+    [Theory]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/download/v2.8.2/PerDesktopIcons-Win11-x64.zip", true)]
+    [InlineData("https://GitHub.com/why-lu/PerDesktopIcons/releases/download/v2.8.2/PerDesktopIcons-Win11-x64.zip", true)]
+    [InlineData("http://github.com/why-lu/PerDesktopIcons/releases/download/v2.8.2/PerDesktopIcons-Win11-x64.zip", false)]
+    [InlineData("https://example.com/why-lu/PerDesktopIcons/releases/download/v2.8.2/PerDesktopIcons-Win11-x64.zip", false)]
+    [InlineData("https://github.com/other/PerDesktopIcons/releases/download/v2.8.2/PerDesktopIcons-Win11-x64.zip", false)]
+    [InlineData("https://github.com/why-lu/PerDesktopIcons/releases/tag/v2.8.2", false)]
+    [InlineData("https://github.com:8443/why-lu/PerDesktopIcons/releases/download/v2.8.2/a.zip", false)]
+    [InlineData("https://user@github.com/why-lu/PerDesktopIcons/releases/download/v2.8.2/a.zip", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsTrustedReleaseAssetUrl_OnlyAcceptsHttpsGithubReleaseDownloads(string? url, bool expected)
+    {
+        Assert.Equal(expected, UpdateMath.IsTrustedReleaseAssetUrl(url, "why-lu/PerDesktopIcons"));
+    }
+
+    [Fact]
+    public void ParseSha256_RejectsConflictingDuplicateHashesForSameAsset()
+    {
+        const string hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string other = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        Assert.Equal(hash, UpdateMath.ParseSha256(
+            $"{hash}  PerDesktopIcons-Win11-x64.zip\n{hash.ToUpperInvariant()} *PerDesktopIcons-Win11-x64.zip",
+            "PerDesktopIcons-Win11-x64.zip"));
+        Assert.Null(UpdateMath.ParseSha256(
+            $"{hash}  PerDesktopIcons-Win11-x64.zip\n{other}  PerDesktopIcons-Win11-x64.zip",
+            "PerDesktopIcons-Win11-x64.zip"));
     }
 }

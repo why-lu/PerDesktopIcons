@@ -68,11 +68,9 @@ public sealed partial class WallpaperTab : UserControl
     private void OnLanguageChanged()
     {
         if (_closed) return;
+        // 静态文案立即刷新；当前页签完整刷新由 MainWindow 的 LoadState 统一触发，
+        // 隐藏时避免重复扫描系统/WE/Lively/frame-rust 壁纸库。
         ApplyLocalization();
-        if (!string.IsNullOrEmpty(_currentKey))
-        {
-            RefreshState(_currentKey, _desktopDisplayName);
-        }
     }
 
     public void ApplyLocalization()
@@ -979,6 +977,13 @@ public sealed partial class WallpaperTab : UserControl
         try
         {
             var protectedPaths = _host.Config.Current.DesktopWallpapers.Values.ToList();
+            // 启动时记录的原始系统壁纸也可能来自 Bing 缓存（用户原本就用 Bing 壁纸）：
+            // 不加入保护会在缓存超过 40 张时被清理，退出恢复原壁纸时路径已失效。
+            var originalWallpaper = _host.Config.Current.OriginalWallpaper;
+            if (!string.IsNullOrEmpty(originalWallpaper))
+            {
+                protectedPaths.Add(originalWallpaper);
+            }
             var (fresh, error) = await BingWallpaperService.FetchResultAsync(8, protectedPaths);
             if (_closed) return;
             await LoadBingCachedAsync(fresh: fresh);
@@ -1015,6 +1020,18 @@ public sealed partial class WallpaperTab : UserControl
     }
 
     private async Task LoadBingCachedAsync(IEnumerable<WallpaperItem>? fresh = null)
+    {
+        try
+        {
+            await LoadBingCachedCoreAsync(fresh);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"加载 Bing 壁纸缓存失败：{ex.Message}");
+        }
+    }
+
+    private async Task LoadBingCachedCoreAsync(IEnumerable<WallpaperItem>? fresh = null)
     {
         var version = Interlocked.Increment(ref _bingVersion);
         var freshList = fresh?.ToList();

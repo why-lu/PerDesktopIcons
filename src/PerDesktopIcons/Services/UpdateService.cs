@@ -181,23 +181,29 @@ public sealed class UpdateService : IDisposable
                     var download = u.GetString() ?? string.Empty;
                     if (string.Equals(name, AssetName, StringComparison.OrdinalIgnoreCase))
                     {
-                        url = download;
+                        if (UpdateMath.IsTrustedReleaseAssetUrl(download, Repo))
+                        {
+                            url = download;
+                        }
                     }
                     else if (string.Equals(name, ChecksumAssetName, StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(name, AltChecksumAssetName, StringComparison.OrdinalIgnoreCase))
                     {
-                        sha256Url ??= download;
+                        if (UpdateMath.IsTrustedReleaseAssetUrl(download, Repo))
+                        {
+                            sha256Url ??= download;
+                        }
                     }
                 }
             }
             if (string.IsNullOrEmpty(url))
             {
-                AppLogger.Info("检查更新：最新 release 没有找到 zip 资产");
+                AppLogger.Info("检查更新：最新 release 没有找到可信的 zip 资产");
                 return null;
             }
             if (string.IsNullOrWhiteSpace(sha256Url))
             {
-                AppLogger.Warn("检查更新：最新 release 缺少 SHA-256 校验资产");
+                AppLogger.Warn("检查更新：最新 release 缺少可信的 SHA-256 校验资产");
                 return null;
             }
             return new UpdateInfo(UpdateMath.NormalizeVersion(tag), tag, url, page, body, sha256Url);
@@ -220,9 +226,11 @@ public sealed class UpdateService : IDisposable
         try
         {
             var checksumUrl = info.Sha256Url;
-            if (string.IsNullOrWhiteSpace(checksumUrl))
+            if (string.IsNullOrWhiteSpace(checksumUrl) ||
+                !UpdateMath.IsTrustedReleaseAssetUrl(checksumUrl, Repo) ||
+                !UpdateMath.IsTrustedReleaseAssetUrl(info.DownloadUrl, Repo))
             {
-                AppLogger.Error("更新缺少 SHA-256 校验文件，已拒绝安装");
+                AppLogger.Error("更新缺少 SHA-256 校验文件或下载地址不是可信的 GitHub 发布地址，已拒绝安装");
                 return false;
             }
             ValidateUpdatePaths();
@@ -390,7 +398,8 @@ public sealed class UpdateService : IDisposable
             UseShellExecute = false,
             WorkingDirectory = UpdateRoot,
         };
-        Process.Start(psi);
+        using var updater = Process.Start(psi)
+            ?? throw new InvalidOperationException("无法启动更新脚本进程。");
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ public static class BingWallpaperService
 {
     private const int MaxCachedWallpapers = 40;
     private const int MaxConcurrentDownloads = 4;
+    private const long MaxImageBytes = 64L * 1024 * 1024;
     private static readonly HttpClient Http = CreateClient();
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
@@ -20,6 +21,11 @@ public static class BingWallpaperService
         get
         {
             var dir = AppPaths.BingWallpapers;
+            // 缓存目录（含上级目录）被替换成目录联接时拒绝访问，避免管理员进程顺手清理/写入目录外文件。
+            if (!IconFileMover.IsPathChainFreeOfLinks(dir))
+            {
+                throw new InvalidOperationException("Bing 壁纸缓存目录含目录链接，已拒绝访问。");
+            }
             Directory.CreateDirectory(dir);
             return dir;
         }
@@ -61,6 +67,7 @@ public static class BingWallpaperService
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var offsets = new[] { 0, 7 };
         string? lastHttpError = null;
+        string? lastDownloadError = null;
         try
         {
             var cacheDir = CacheDirectory;
@@ -100,18 +107,7 @@ public static class BingWallpaperService
                 {
                     if (!File.Exists(job.LocalPath))
                     {
-                        var bytes = await Http.GetByteArrayAsync(job.FullUrl);
-                        var tmp = $"{job.LocalPath}.{Guid.NewGuid():N}.tmp";
-                        try
-                        {
-                            await File.WriteAllBytesAsync(tmp, bytes);
-                            File.Move(tmp, job.LocalPath, overwrite: true);
-                        }
-                        catch
-                        {
-                            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-                            throw;
-                        }
+                        await DownloadToFileAsync(job.FullUrl, job.LocalPath);
                     }
                     return new WallpaperItem
                     {
@@ -122,6 +118,7 @@ public static class BingWallpaperService
                 }
                 catch (Exception ex)
                 {
+                    Interlocked.CompareExchange(ref lastDownloadError, ex.Message, null);
                     AppLogger.Info($"Bing 壁纸下载失败：{ex.Message}");
                     return null;
                 }
@@ -133,8 +130,14 @@ public static class BingWallpaperService
 
             var downloaded = (await Task.WhenAll(tasks)).OfType<WallpaperItem>().ToList();
             PruneOldCache(cacheDir, protectedPaths);
+            // 清理也可能删除本次拉取列表里原本命中的旧缓存文件，过滤掉已不存在的路径，
+            // 避免界面展示点击后已失效的壁纸项。
+            downloaded = downloaded.Where(item => File.Exists(item.Path)).ToList();
             AppLogger.Info($"Bing 壁纸加载：{downloaded.Count} 张");
-            var err = downloaded.Count == 0 && !string.IsNullOrEmpty(lastHttpError) ? lastHttpError : null;
+            // 接口成功但图片全部下载失败时也要把错误告诉界面，否则会被误报为“已获取 0 张”
+            var err = downloaded.Count == 0
+                ? (lastHttpError ?? (jobs.Count > 0 ? (lastDownloadError ?? LocalizationService.T("Wallpaper.BingImageDownloadFailed")) : null))
+                : null;
             return (downloaded, err);
         }
         catch (Exception ex)
@@ -144,10 +147,52 @@ public static class BingWallpaperService
         }
     }
 
+    private static async Task DownloadToFileAsync(string url, string localPath)
+    {
+        // 流式写入磁盘并限制最大体积：避免 4 个并发任务同时把整张图片读入内存（或异常超大响应打爆内存）。
+        using var resp = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        resp.EnsureSuccessStatusCode();
+        if (resp.Content.Headers.ContentLength is long declared && declared > MaxImageBytes)
+        {
+            throw new InvalidDataException($"Bing 壁纸图片超过大小上限（{declared} 字节）");
+        }
+        var tmp = $"{localPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var src = await resp.Content.ReadAsStreamAsync())
+            await using (var dst = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                var buffer = new byte[81920];
+                long total = 0;
+                int n;
+                while ((n = await src.ReadAsync(buffer)) > 0)
+                {
+                    total += n;
+                    if (total > MaxImageBytes)
+                    {
+                        throw new InvalidDataException("Bing 壁纸图片超过大小上限");
+                    }
+                    await dst.WriteAsync(buffer.AsMemory(0, n));
+                }
+                await dst.FlushAsync();
+            }
+            File.Move(tmp, localPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            throw;
+        }
+    }
+
     private static void PruneOldCache(string cacheDir, IEnumerable<string>? protectedPaths = null)
     {
         try
         {
+            if (!IconFileMover.IsPathChainFreeOfLinks(cacheDir))
+            {
+                return;
+            }
             var files = Directory.GetFiles(cacheDir, "bing_*.jpg")
                 .Select(p => new FileInfo(p))
                 .OrderByDescending(f => f.LastWriteTimeUtc)

@@ -378,6 +378,25 @@ public class WallpaperSourceMathTests
     }
 
     [Fact]
+    public void BuildFrameRustWorkerArguments_AppendsReadyEventLast()
+    {
+        // 回归：桌面上存在最大化/全屏窗口时 frame-rust 会暂停渲染，必须像 frame-rust 管理器那样传 --ready-event，
+        // 让 worker 以隐藏窗口启动、首帧画完先显示再暂停；否则 worker 永远不绘制首帧，点击壁纸桌面不会切换。
+        var args = WallpaperSourceMath.BuildFrameRustWorkerArguments(
+            @"D:/wp/scene", "default", "per_monitor", "Local\\PerDesktopIcons-frame-rust-ready-1-1");
+        Assert.Equal(
+            new[]
+            {
+                "run-wallpaper", @"D:/wp/scene", "--no-tray", "--all-displays",
+                "--ready-event", "Local\\PerDesktopIcons-frame-rust-ready-1-1",
+            },
+            args);
+
+        var blank = WallpaperSourceMath.BuildFrameRustWorkerArguments(@"D:/wp/scene", "default", "per_monitor", "   ");
+        Assert.DoesNotContain("--ready-event", blank);
+    }
+
+    [Fact]
     public void ResolveSwitchPlan_FrameRustTarget_ClosesWeAndLivelyThenOpensFrameRust()
     {
         var plan = WallpaperSourceMath.ResolveSwitchPlan(
@@ -505,5 +524,33 @@ public class WallpaperSourceMathTests
         Assert.Null(plan.FrameRustWallpaperPath);
         Assert.False(plan.IsRestoringOriginalFrameRust);
         Assert.Equal(@"C:/Windows/Web/Wallpaper/img0.jpg", plan.StaticWallpaperPath);
+    }
+
+    [Fact]
+    public void ShouldRefreshOriginalWallpaper_KeepsStoredOriginalOnlyAfterUncleanSession()
+    {
+        Assert.True(WallpaperSourceMath.ShouldRefreshOriginalWallpaper(false, false, true, false));
+        Assert.True(WallpaperSourceMath.ShouldRefreshOriginalWallpaper(true, false, true, false));
+        Assert.True(WallpaperSourceMath.ShouldRefreshOriginalWallpaper(true, true, false, false));
+        Assert.True(WallpaperSourceMath.ShouldRefreshOriginalWallpaper(true, true, true, true));
+        Assert.False(WallpaperSourceMath.ShouldRefreshOriginalWallpaper(true, true, true, false));
+    }
+
+    [Fact]
+    public void SelectCacheFilesToPrune_NormalizesProtectedPathFormats()
+    {
+        var files = new[]
+        {
+            @"D://PerDesktopIcons//Wallpapers//Bing//bing_3.jpg",
+            @"D://PerDesktopIcons//Wallpapers//Bing//bing_2.jpg",
+            @"D://PerDesktopIcons//Wallpapers//Bing//bing_1.jpg",
+        };
+        // 配置里可能带正斜杠/相对路径段/不同大小写；规范化后仍应匹配受保护的旧壁纸。
+        var protectedPaths = new[] { "d:/PerDesktopIcons/Wallpapers/Bing/../Bing/bing_1.jpg" };
+
+        var toDelete = WallpaperSourceMath.SelectCacheFilesToPrune(files, maxCount: 1, protectedPaths);
+
+        Assert.DoesNotContain(files[2], toDelete);
+        Assert.Equal(new[] { files[1] }, toDelete);
     }
 }

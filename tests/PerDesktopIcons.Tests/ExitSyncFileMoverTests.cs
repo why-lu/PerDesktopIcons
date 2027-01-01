@@ -244,4 +244,17 @@ public sealed class ExitSyncFileMoverTests : IDisposable
             if (File.Exists(staleStoreCopy)) File.SetAttributes(staleStoreCopy, FileAttributes.Normal);
         }
     }
+
+    [Fact]
+    public void SyncOnExit_CopyFailure_LeavesNoTempFile()
+    {
+        StoreFile("key-2", DesktopSource.User, "blocked.lnk", "data");
+        // 同名目录占位会让临时文件改名就位失败（桌面扫描只看文件，所以仍会进入复制计划）
+        Directory.CreateDirectory(Path.Combine(_userDesktop, "blocked.lnk"));
+
+        _service.SyncOnExit("key-1", "key-2");
+
+        Assert.Empty(Directory.GetFiles(_userDesktop, "*.pdi-sync.tmp"));
+        Assert.Empty(_journal.Read());
+    }
 }

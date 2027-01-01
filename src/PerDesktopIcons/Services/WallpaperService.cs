@@ -20,6 +20,7 @@ public static class WallpaperService
     private const int MaxThumbCacheEntries = 200;
     private static readonly object ThumbCacheLock = new();
     private static readonly Dictionary<string, SoftwareBitmapSource> ThumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Queue<string> ThumbCacheOrder = new();
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -30,6 +31,16 @@ public static class WallpaperService
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SystemParametersInfoW(
         uint uiAction, uint uiParam, System.Text.StringBuilder pvParam, uint fWinIni);
+
+    /// <summary>设置窗口关闭后释放静态缩略图缓存，托盘常驻期间不再占用数十 MB 位图内存。</summary>
+    public static void ClearThumbnailCache()
+    {
+        lock (ThumbCacheLock)
+        {
+            ThumbCache.Clear();
+            ThumbCacheOrder.Clear();
+        }
+    }
 
     /// <summary>读取当前壁纸路径。</summary>
     public static string GetCurrent()
@@ -178,9 +189,16 @@ public static class WallpaperService
             {
                 lock (ThumbCacheLock)
                 {
-                    if (ThumbCache.Count >= MaxThumbCacheEntries)
+                    if (!ThumbCache.ContainsKey(cacheKey))
                     {
-                        ThumbCache.Clear();
+                        // 达到上限时按插入顺序淘汰最旧条目（而不是整表清空）：
+                        // 整表清空会让紧接着的列表刷新把全部缩略图重新解码，造成明显卡顿与内存尖峰。
+                        while (ThumbCache.Count >= MaxThumbCacheEntries && ThumbCacheOrder.Count > 0)
+                        {
+                            var oldest = ThumbCacheOrder.Dequeue();
+                            ThumbCache.Remove(oldest);
+                        }
+                        ThumbCacheOrder.Enqueue(cacheKey);
                     }
                     ThumbCache[cacheKey] = source;
                 }

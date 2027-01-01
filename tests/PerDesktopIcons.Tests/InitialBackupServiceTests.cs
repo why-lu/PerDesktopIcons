@@ -195,4 +195,32 @@ public sealed class InitialBackupServiceTests
             Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void CreateSnapshot_RejectsTargetBehindJunction()
+    {
+        var root = CreateTempDir();
+        var link = Path.Combine(root, "LinkedBackups");
+        var outside = Path.Combine(root, "Outside");
+        var createdLink = false;
+        try
+        {
+            var userDesktop = Path.Combine(root, "UserDesktop");
+            Directory.CreateDirectory(userDesktop);
+            Directory.CreateDirectory(outside);
+            File.WriteAllText(Path.Combine(userDesktop, "App.lnk"), "lnk");
+            if (!TestJunctions.TryCreate(link, outside)) return;
+            createdLink = true;
+            var targetDir = Path.Combine(link, "Manual-1");
+
+            Assert.Throws<InvalidOperationException>(() =>
+                InitialBackupService.CreateSnapshot(userDesktop, Path.Combine(root, "NoPublic"), targetDir));
+            Assert.Empty(Directory.GetFiles(outside, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            if (createdLink) TestJunctions.Remove(link);
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
 }

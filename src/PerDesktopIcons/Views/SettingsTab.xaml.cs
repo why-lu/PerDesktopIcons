@@ -49,11 +49,9 @@ public sealed partial class SettingsTab : UserControl
     private void OnLanguageChanged()
     {
         if (_closed) return;
+        // 静态文案立即刷新；当前页签的动态数据由 MainWindow 在语言变更后的 LoadState 中统一刷新，
+        // 隐藏时不再遍历备份目录/读取清单，等切回设置页时再刷新。
         ApplyLocalization();
-        if (_hasRefreshed)
-        {
-            RefreshState(_lastDisplaySignature, _lastVirtualDesktopAvailable, _lastOsVersionLabel, _lastOsBuild, _lastProbeError);
-        }
     }
 
     public void ApplyLocalization()
@@ -432,7 +430,11 @@ public sealed partial class SettingsTab : UserControl
     {
         try
         {
-            Directory.CreateDirectory(AppPaths.Backups);
+            // 备份目录被替换成目录联接时不在链接目标里创建目录
+            if (IconFileMover.IsPathChainFreeOfLinks(AppPaths.Backups))
+            {
+                Directory.CreateDirectory(AppPaths.Backups);
+            }
         }
         catch
         {

@@ -15,6 +15,10 @@ public static class WallpaperEngineService
 {
     private const string SteamAppId = "431960";
     private static readonly TimeSpan CliTimeout = TimeSpan.FromSeconds(10);
+    private static readonly object ListCacheLock = new();
+    private static List<WallpaperItem>? _listCache;
+    private static long _listCacheAtTicks;
+    private const long ListCacheTtlMs = 5000;
     private static readonly JsonDocumentOptions LenientJson = new()
     {
         AllowTrailingCommas = true,
@@ -73,15 +77,26 @@ public static class WallpaperEngineService
             if (!File.Exists(configPath)) return null;
             using var doc = JsonDocument.Parse(File.ReadAllText(configPath), LenientJson);
             var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
             foreach (var prop in root.EnumerateObject())
             {
                 if (prop.Name.StartsWith('?')) continue;
-                if (!prop.Value.TryGetProperty("general", out var general)) continue;
-                if (!general.TryGetProperty("wallpaperconfig", out var wc)) continue;
-                if (!wc.TryGetProperty("selectedwallpapers", out var sel)) continue;
+                // 配置里任意一个显示器/字段类型异常时跳过该分支，不能让整份 WE 配置解析失败。
+                if (prop.Value.ValueKind != JsonValueKind.Object ||
+                    !prop.Value.TryGetProperty("general", out var general) ||
+                    general.ValueKind != JsonValueKind.Object ||
+                    !general.TryGetProperty("wallpaperconfig", out var wc) ||
+                    wc.ValueKind != JsonValueKind.Object ||
+                    !wc.TryGetProperty("selectedwallpapers", out var sel) ||
+                    sel.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
                 foreach (var monitor in sel.EnumerateObject())
                 {
-                    if (monitor.Value.TryGetProperty("file", out var file))
+                    if (monitor.Value.ValueKind == JsonValueKind.Object &&
+                        monitor.Value.TryGetProperty("file", out var file) &&
+                        file.ValueKind == JsonValueKind.String)
                     {
                         var path = file.GetString();
                         if (!string.IsNullOrEmpty(path)) return path;
@@ -129,8 +144,37 @@ public static class WallpaperEngineService
     public static IReadOnlyList<string> ListWallpapers() =>
         ListWallpaperItems().Select(w => w.Path).ToList();
 
-    /// <summary>列出 WE 壁纸（带预览路径和标题），供设置窗口显示缩略图。</summary>
+    /// <summary>
+    /// 列出 WE 壁纸（带预览路径和标题），供设置窗口显示缩略图。
+    /// 扫描需要遍历全部创意工坊目录并读取每个 project.json，这里做 5 秒短缓存并返回副本：
+    /// 壁纸页刷新时 WE 与 frame-rust 两个来源会先后扫描同一批库，短时间内的重复/并发调用直接复用结果。
+    /// </summary>
     public static IReadOnlyList<WallpaperItem> ListWallpaperItems()
+    {
+        lock (ListCacheLock)
+        {
+            var now = Environment.TickCount64;
+            var age = now - _listCacheAtTicks;
+            if (_listCache is not null && age >= 0 && age < ListCacheTtlMs)
+            {
+                return CloneItems(_listCache);
+            }
+            var scanned = ScanWallpaperItems();
+            _listCache = scanned;
+            _listCacheAtTicks = now;
+            return CloneItems(scanned);
+        }
+    }
+
+    private static List<WallpaperItem> CloneItems(List<WallpaperItem> source) =>
+        source.Select(item => new WallpaperItem
+        {
+            Path = item.Path,
+            FileName = item.FileName,
+            PreviewPath = item.PreviewPath,
+        }).ToList();
+
+    private static List<WallpaperItem> ScanWallpaperItems()
     {
         var result = new List<WallpaperItem>();
         var dir = FindInstallDir();
@@ -143,36 +187,44 @@ public static class WallpaperEngineService
             {
                 foreach (var d in Directory.GetDirectories(root))
                 {
-                    var files = Directory.GetFiles(d);
-                    var main = files.FirstOrDefault(f =>
-                        Path.GetFileName(f).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
-                        ?? files.FirstOrDefault(f =>
-                        {
-                            var ext = Path.GetExtension(f);
-                            return (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
-                                    ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
-                                    ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) &&
-                                   !Path.GetFileName(f).StartsWith("preview", StringComparison.OrdinalIgnoreCase);
-                        });
-                    if (main is null) continue;
-
-                    var preview = files.FirstOrDefault(f =>
-                        Path.GetFileName(f).Equals("preview.gif", StringComparison.OrdinalIgnoreCase))
-                        ?? files.FirstOrDefault(f =>
-                        Path.GetFileName(f).Equals("preview.jpg", StringComparison.OrdinalIgnoreCase))
-                        ?? files.FirstOrDefault(f =>
-                        Path.GetFileName(f).Equals("preview.png", StringComparison.OrdinalIgnoreCase))
-                        ?? string.Empty;
-
-                    var title = ReadProjectTitle(Path.Combine(d, "project.json"))
-                                ?? Path.GetFileName(d);
-
-                    result.Add(new WallpaperItem
+                    try
                     {
-                        Path = main,
-                        PreviewPath = preview,
-                        FileName = title,
-                    });
+                        var files = Directory.GetFiles(d);
+                        var main = files.FirstOrDefault(f =>
+                            Path.GetFileName(f).Equals("scene.pkg", StringComparison.OrdinalIgnoreCase))
+                            ?? files.FirstOrDefault(f =>
+                            {
+                                var ext = Path.GetExtension(f);
+                                return (ext.Equals(".mp4", StringComparison.OrdinalIgnoreCase) ||
+                                        ext.Equals(".png", StringComparison.OrdinalIgnoreCase) ||
+                                        ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)) &&
+                                       !Path.GetFileName(f).StartsWith("preview", StringComparison.OrdinalIgnoreCase);
+                            });
+                        if (main is null) continue;
+
+                        var preview = files.FirstOrDefault(f =>
+                            Path.GetFileName(f).Equals("preview.gif", StringComparison.OrdinalIgnoreCase))
+                            ?? files.FirstOrDefault(f =>
+                                Path.GetFileName(f).Equals("preview.jpg", StringComparison.OrdinalIgnoreCase))
+                            ?? files.FirstOrDefault(f =>
+                                Path.GetFileName(f).Equals("preview.png", StringComparison.OrdinalIgnoreCase))
+                            ?? string.Empty;
+
+                        var title = ReadProjectTitle(Path.Combine(d, "project.json"))
+                                    ?? Path.GetFileName(d);
+
+                        result.Add(new WallpaperItem
+                        {
+                            Path = main,
+                            PreviewPath = preview,
+                            FileName = title,
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        // 单个创意工坊目录瞬时不可读（权限/占用）不应中断其余壁纸的列出
+                        AppLogger.Info($"列 WE 壁纸目录失败 {Path.GetFileName(d)}：{ex.Message}");
+                    }
                 }
             }
             catch (Exception ex)
@@ -263,6 +315,7 @@ public static class WallpaperEngineService
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 CreateNoWindow = true,
                 WorkingDirectory = dir,
             };
@@ -274,9 +327,11 @@ public static class WallpaperEngineService
                 return false;
             }
             using var cts = new CancellationTokenSource(CliTimeout);
-            var drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            // 同时排空 stdout/stderr，避免 CLI 往未读取的 stderr 写满管道缓冲区后阻塞到超时。
+            var drainOut = proc.StandardOutput.ReadToEndAsync();
+            var drainErr = proc.StandardError.ReadToEndAsync();
             await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-            _ = await drainOut.ConfigureAwait(false);
+            await Task.WhenAll(drainOut, drainErr).ConfigureAwait(false);
             var ok = proc.ExitCode == 0;
             AppLogger.Info($"WE 退让桌面（closeWallpaper）命令送达={ok}");
             return ok;
@@ -330,6 +385,7 @@ public static class WallpaperEngineService
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 CreateNoWindow = true,
                 WorkingDirectory = dir,
             };
@@ -345,9 +401,10 @@ public static class WallpaperEngineService
                 return false;
             }
             using var cts = new CancellationTokenSource(CliTimeout);
-            var drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            var drainOut = proc.StandardOutput.ReadToEndAsync();
+            var drainErr = proc.StandardError.ReadToEndAsync();
             await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-            _ = await drainOut.ConfigureAwait(false);
+            await Task.WhenAll(drainOut, drainErr).ConfigureAwait(false);
             var ok = proc.ExitCode == 0;
             AppLogger.Info($"WE 切换壁纸：{Path.GetFileName(wallpaperPath)} 命令送达={ok}（原先运行={running}）");
             return ok;
@@ -381,6 +438,7 @@ public static class WallpaperEngineService
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 CreateNoWindow = true,
                 WorkingDirectory = dir,
             };
@@ -390,12 +448,15 @@ public static class WallpaperEngineService
             psi.ArgumentList.Add("0");
             using var proc = Process.Start(psi);
             if (proc is null) return null;
+            // 同时读取 stdout/stderr，避免 CLI 把错误输出写到未排空的 stderr 管道时阻塞
             var readTask = proc.StandardOutput.ReadToEndAsync();
+            var errorTask = proc.StandardError.ReadToEndAsync();
             if (!proc.WaitForExit(3000))
             {
                 try { proc.Kill(entireProcessTree: true); } catch { }
                 return null;
             }
+            if (errorTask.Wait(1000)) _ = errorTask.Result;
             var output = readTask.Wait(1000) ? readTask.Result.Trim() : string.Empty;
             return string.IsNullOrEmpty(output) ? null : output;
         }

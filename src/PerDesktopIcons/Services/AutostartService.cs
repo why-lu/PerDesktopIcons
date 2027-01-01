@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
@@ -140,13 +141,38 @@ public static class AutostartService
         var tempXml = Path.Combine(Path.GetTempPath(), $"pdi-autostart-{Guid.NewGuid():N}.xml");
         try
         {
-            File.WriteAllText(tempXml, xml, Encoding.Unicode);
-            var r = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{tempXml}\" /F");
-            if (r.Success)
+            // 先写入 UTF-16 LE（含 BOM）XML 并关闭写句柄。
+            var encoding = Encoding.Unicode;
+            var preamble = encoding.GetPreamble();
+            var body = encoding.GetBytes(xml);
+            var xmlBytes = new byte[preamble.Length + body.Length];
+            Buffer.BlockCopy(preamble, 0, xmlBytes, 0, preamble.Length);
+            Buffer.BlockCopy(body, 0, xmlBytes, preamble.Length, body.Length);
+            using (var stream = new FileStream(tempXml, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                return true;
+                stream.Write(xmlBytes, 0, xmlBytes.Length);
+                stream.Flush(flushToDisk: true);
             }
-            AppLogger.Warn($"XML 导入创建自启任务失败，回退命令行方式：{r.Text.Trim()}");
+
+            // 重新以“只读 + FileShare.Read”打开并保持到 schtasks 结束：
+            // 只允许其他进程读取（schtasks 可正常打开），拒绝任何进程改写/替换/删除/改名；
+            // 打开后先校验文件内容哈希，挡住关闭写句柄后、重新打开前被掉包的竞态。
+            // %TEMP% 同用户低完整性进程可访问，否则任务 XML 可能被篡改成提权任务的载荷。
+            using (var verify = new FileStream(tempXml, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var expectedHash = SHA256.HashData(xmlBytes);
+                var actualHash = SHA256.HashData(verify);
+                if (!CryptographicOperations.FixedTimeEquals(expectedHash, actualHash))
+                {
+                    throw new InvalidOperationException("临时任务 XML 在导入前被其他进程修改，已中止创建自启任务。");
+                }
+                var r = RunSchtasks($"/Create /TN \"{TaskName}\" /XML \"{tempXml}\" /F");
+                if (r.Success)
+                {
+                    return true;
+                }
+                AppLogger.Warn($"XML 导入创建自启任务失败，回退命令行方式：{r.Text.Trim()}");
+            }
         }
         finally
         {

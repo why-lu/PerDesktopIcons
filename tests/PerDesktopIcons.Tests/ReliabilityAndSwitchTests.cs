@@ -268,4 +268,40 @@ public sealed class ReliabilityAndSwitchTests
         Assert.False(config.VirtualItemPositions.ContainsKey("\u0001V|x"));
         Assert.True(config.VirtualItemPositions.ContainsKey("\u0001V|y"));
     }
+
+    [Fact]
+    public async Task ConfigService_SerializeCurrent_RetriesWhileOtherThreadMutatesConfig()
+    {
+        var service = new ConfigService();
+        service.Current.NormalizeDictionaries();
+        using var cts = new CancellationTokenSource();
+        var mutator = Task.Run(() =>
+        {
+            var i = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                service.Current.DesktopWallpapers["k" + (i % 40)] = "C://wall" + i + ".jpg";
+                if (i % 3 == 0)
+                {
+                    service.Current.DesktopWallpapers.Remove("k" + ((i + 7) % 40));
+                }
+                service.Current.Hotkeys["h" + (i % 10)] = i;
+                i++;
+                Thread.Sleep(1);
+            }
+        });
+        try
+        {
+            for (var n = 0; n < 30; n++)
+            {
+                var json = service.SerializeCurrent();
+                Assert.Contains("DesktopWallpapers", json);
+            }
+        }
+        finally
+        {
+            cts.Cancel();
+            await mutator.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    }
 }

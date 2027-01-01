@@ -81,6 +81,11 @@ public static class InitialBackupService
         long maxFileSizeBytes = DefaultMaxFileSizeBytes,
         string kind = "Initial")
     {
+        // 备份由高权限进程写入：目标目录（或它的上级）若是目录链接，文件会被写到目录外
+        if (!IconFileMover.IsPathChainFreeOfLinks(targetDir))
+        {
+            throw new InvalidOperationException("备份目标目录含目录链接，已拒绝写入。");
+        }
         Directory.CreateDirectory(targetDir);
         var manifest = new DesktopBackupManifest
         {
@@ -105,7 +110,7 @@ public static class InitialBackupService
         try
         {
             var path = Path.Combine(snapshotDir, ManifestFileName);
-            if (!File.Exists(path))
+            if (!File.Exists(path) || IconFileMover.IsLinkFile(path))
             {
                 return null;
             }
@@ -181,6 +186,13 @@ public static class InitialBackupService
             }
             try
             {
+                // 不跟随符号链接复制目标内容：管理员进程的自动冷备份不能成为读取目录外文件的通道
+                //（OneDrive 按需占位文件的 LinkTarget 为 null，仍按普通文件备份）。
+                if (IconFileMover.IsLinkFile(file))
+                {
+                    manifest.FailedFiles.Add($"{label}/{name}: symbolic link skipped");
+                    continue;
+                }
                 var info = new FileInfo(file);
                 if (maxFileSizeBytes > 0 && info.Length > maxFileSizeBytes)
                 {

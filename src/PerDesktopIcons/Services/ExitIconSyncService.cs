@@ -159,6 +159,11 @@ public sealed class ExitIconSyncService
     private List<ExitSyncMath.ExitSyncIcon> ScanStoredIcons()
     {
         var candidates = new List<ExitSyncMath.ExitSyncIcon>();
+        if (!IconFileMover.IsPathChainFreeOfLinks(_mover.StoreRoot))
+        {
+            AppLogger.Warn("退出同步：图标存储目录含目录链接，已跳过扫描以保护目录外文件。");
+            return candidates;
+        }
         string[] keyDirs;
         try
         {
@@ -183,7 +188,14 @@ public sealed class ExitIconSyncService
                     if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) continue;
                     foreach (var name in IconFileMover.ScanDesktop(folder))
                     {
-                        candidates.Add(new ExitSyncMath.ExitSyncIcon(key, source == DesktopSource.Public, name, Path.Combine(folder, name)));
+                        var storedPath = Path.Combine(folder, name);
+                        // 不把存储目录里的符号链接文件（可能指向目录外文件）复制到系统桌面
+                        if (IconFileMover.IsLinkFile(storedPath))
+                        {
+                            AppLogger.Warn($"退出同步：跳过符号链接文件 {name}");
+                            continue;
+                        }
+                        candidates.Add(new ExitSyncMath.ExitSyncIcon(key, source == DesktopSource.Public, name, storedPath));
                     }
                 }
             }
@@ -201,12 +213,12 @@ public sealed class ExitIconSyncService
         var copied = new List<ExitSyncEntry>();
         foreach (var item in plans)
         {
+            var tempPath = TempPathFor(item.DestinationPath);
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(item.DestinationPath)!);
                 // 先复制到同目录临时文件再原子改名就位：若复制途中崩溃/断电，桌面上只会留下被扫描忽略的
                 // .tmp 临时文件，不会出现半截同名文件被下次启动误判为“用户修改过的文件”而保留下来。
-                var tempPath = TempPathFor(item.DestinationPath);
                 if (File.Exists(tempPath))
                 {
                     IconFileMover.DeleteFileForce(tempPath);
@@ -259,10 +271,13 @@ public sealed class ExitIconSyncService
             catch (IOException) when (File.Exists(item.DestinationPath))
             {
                 // 复制途中桌面出现了同名文件：按“不覆盖已有文件”跳过
+                TryDeleteTemp(tempPath);
                 AppLogger.Info($"退出同步：跳过已存在的桌面文件 {item.Entry.Name}");
             }
             catch (Exception ex)
             {
+                // 复制中途失败（源文件被占用/磁盘不足等）会留下半截 .tmp，必须立即清理而不是等下次启动
+                TryDeleteTemp(tempPath);
                 AppLogger.Warn($"退出同步：复制 {item.Entry.Name} 到系统桌面失败：{ex.Message}");
             }
         }
@@ -368,6 +383,18 @@ public sealed class ExitIconSyncService
     }
 
     private static string TempPathFor(string destinationPath) => destinationPath + ".pdi-sync.tmp";
+
+    private static void TryDeleteTemp(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath)) IconFileMover.DeleteFileForce(tempPath);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"退出同步：清理临时文件失败 {Path.GetFileName(tempPath)}：{ex.Message}");
+        }
+    }
 
     private static string EntryKey(ExitSyncEntry entry) =>
         $"{(entry.IsPublic ? "P" : "U")}|{entry.Name}";

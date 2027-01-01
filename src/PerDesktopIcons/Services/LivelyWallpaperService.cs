@@ -140,7 +140,9 @@ public static class LivelyWallpaperService
                 try
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(info));
-                    if (doc.RootElement.TryGetProperty("Title", out var t))
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("Title", out var t) &&
+                        t.ValueKind == JsonValueKind.String)
                     {
                         title = t.GetString() ?? title;
                     }
@@ -212,7 +214,9 @@ public static class LivelyWallpaperService
             {
                 foreach (var item in doc.RootElement.EnumerateArray())
                 {
-                    if (item.TryGetProperty("FilePath", out var fp))
+                    if (item.ValueKind == JsonValueKind.Object &&
+                        item.TryGetProperty("FilePath", out var fp) &&
+                        fp.ValueKind == JsonValueKind.String)
                     {
                         var path = fp.GetString();
                         if (!string.IsNullOrEmpty(path) && (File.Exists(path) || Directory.Exists(path)))

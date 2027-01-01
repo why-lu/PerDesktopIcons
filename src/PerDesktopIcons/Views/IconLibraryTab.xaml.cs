@@ -107,9 +107,28 @@ public sealed partial class IconLibraryTab : UserControl
 
     private async Task LoadLibraryAsync()
     {
+        try
+        {
+            await LoadLibraryCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"加载图标库失败：{ex.Message}");
+        }
+    }
+
+    private async Task LoadLibraryCoreAsync()
+    {
         var version = Interlocked.Increment(ref _loadVersion);
-        var infos = _host.Icons?.GetManagedIcons(_desktops) ?? Array.Empty<ManagedIconInfo>();
-        var snapshot = infos.ToList();
+        var desktopsSnapshot = _desktops;
+        // GetManagedIcons 需要扫描桌面与全部分组目录，放到后台线程避免打开图标库时 UI 线程被 IO 卡住。
+        var snapshot = await Task.Run(() =>
+        {
+            IReadOnlyList<ManagedIconInfo> infos = _host.Icons?.GetManagedIcons(desktopsSnapshot)
+                                                   ?? Array.Empty<ManagedIconInfo>();
+            return infos.ToList();
+        });
+        if (_closed || version != _loadVersion) return;
         AppLogger.Info($"图标库加载：共 {snapshot.Count} 项");
 
         UiStateMath.SyncCollection(

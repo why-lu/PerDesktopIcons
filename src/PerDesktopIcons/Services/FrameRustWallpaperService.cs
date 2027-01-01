@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Win32;
 using PerDesktopIcons.Models;
+using PerDesktopIcons.Native;
 
 namespace PerDesktopIcons.Services;
 
@@ -16,6 +17,7 @@ public static class FrameRustWallpaperService
 {
     private static readonly object Gate = new();
     private static Process? _worker;
+    private static int _readyEventSeq;
     private static readonly string[] VideoExts = { ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".wmv" };
     private static readonly string[] ImageExts = { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp" };
 
@@ -567,7 +569,7 @@ public static class FrameRustWallpaperService
     /// （frame-tools run-wallpaper &lt;path&gt; --no-tray [--all-displays|--monitor]）拉起新 worker。
     /// 不写 --save，不修改用户原本保存的 frame-rust 设置。
     /// </summary>
-    public static async Task<bool> ApplyWallpaperAsync(string wallpaperPath)
+    public static async Task<bool> ApplyWallpaperAsync(string wallpaperPath, Func<bool>? stillWanted = null)
     {
         var workerExe = FindWorkerExe();
         string fullPath = string.Empty;
@@ -591,11 +593,25 @@ public static class FrameRustWallpaperService
         }
 
         await Task.Run(TerminateWorkers).ConfigureAwait(false);
+        if (stillWanted is not null && !stillWanted())
+        {
+            // 终止旧 worker 期间已有更新的壁纸请求或程序开始退出：不再拉起新 worker。
+            AppLogger.Info("frame-rust 切换取消：已有更新的壁纸请求或程序正在退出");
+            return false;
+        }
 
         Process? proc = null;
+        var readyEvent = IntPtr.Zero;
         try
         {
             var settings = ReadSettings();
+            // 必传 --ready-event（与 frame-rust 自己的管理器一致）：桌面上只要存在最大化/全屏窗口，
+            // frame-rust 就会按 pause_on_maximized / pause_on_fullscreen 暂停渲染；此时不带 --ready-event 启动的
+            // worker 窗口一开始就是可见态，暂停分支不会绘制任何帧，桌面会一直停在上一个壁纸（点击壁纸看起来“不切换”）。
+            // 带 --ready-event 时 worker 以隐藏窗口启动，暂停态下也会先渲染首帧、显示窗口再进入暂停，
+            // 首帧完成后还会置位该事件，便于这里确认“确实已经切过去了”。
+            var readyEventName = $"Local\\PerDesktopIcons-frame-rust-ready-{Environment.ProcessId}-{Interlocked.Increment(ref _readyEventSeq)}";
+            readyEvent = NativeMethods.CreateEventW(IntPtr.Zero, true, false, readyEventName);
             // 不能重定向 worker 的 stdout/stderr：frame-tools 运行期间会持续 println!/eprintln!（启动横幅、加载统计、告警），
             // 输出一旦接到本进程持有的匿名管道，本进程退出/崩溃后管道读端关闭，Rust 打印会因 broken pipe panic，
             // 把退出时刚恢复、本应继续常驻的原 frame-rust 壁纸 worker 一起杀掉。
@@ -607,15 +623,47 @@ public static class FrameRustWallpaperService
                 WorkingDirectory = Path.GetDirectoryName(workerExe)!,
             };
             foreach (var arg in WallpaperSourceMath.BuildFrameRustWorkerArguments(
-                         fullPath, settings.DefaultMonitor, settings.DisplayMode))
+                         fullPath, settings.DefaultMonitor, settings.DisplayMode, readyEventName))
             {
                 psi.ArgumentList.Add(arg);
             }
             proc = Process.Start(psi);
             if (proc is null) return false;
 
-            // 给 worker 初始化窗口/解码器的时间；若立即退出说明路径或解析失败
-            await Task.Delay(800).ConfigureAwait(false);
+            // 等首帧就绪事件（或进程提前退出）：事件由 worker 在首帧渲染并显示窗口后置位。
+            // 超时仍未置位只说明场景还在加载（大场景首次解码较慢），保留进程继续加载，不按失败处理。
+            var firstFrameReady = false;
+            var deadline = Environment.TickCount64 + 1200;
+            while (Environment.TickCount64 < deadline)
+            {
+                if (stillWanted is not null && !stillWanted())
+                {
+                    CancelStartedWorker(proc);
+                    proc = null;
+                    AppLogger.Info("frame-rust 切换已取消（更新的壁纸请求或程序正在退出），已结束刚启动的 worker");
+                    return false;
+                }
+                if (proc.HasExited) break;
+                if (readyEvent != IntPtr.Zero)
+                {
+                    if (NativeMethods.WaitForSingleObject(readyEvent, 100u) == 0)
+                    {
+                        firstFrameReady = true;
+                        break;
+                    }
+                }
+                else
+                {
+                    await Task.Delay(100).ConfigureAwait(false);
+                }
+            }
+            if (stillWanted is not null && !stillWanted())
+            {
+                CancelStartedWorker(proc);
+                proc = null;
+                AppLogger.Info("frame-rust 切换已取消（更新的壁纸请求或程序正在退出），已结束刚启动的 worker");
+                return false;
+            }
             if (proc.HasExited)
             {
                 AppLogger.Warn($"frame-rust 切换失败：worker 提前退出 code={proc.ExitCode}");
@@ -627,7 +675,10 @@ public static class FrameRustWallpaperService
             {
                 _worker = proc;
             }
-            AppLogger.Info($"frame-rust 切换壁纸：{Path.GetFileName(fullPath.TrimEnd('\\', '/'))} worker=PID {proc.Id}");
+            var wallpaperName = Path.GetFileName(fullPath.TrimEnd('\\', '/'));
+            AppLogger.Info(firstFrameReady
+                ? $"frame-rust 切换壁纸：{wallpaperName} 首帧已就绪 worker=PID {proc.Id}"
+                : $"frame-rust 切换壁纸：{wallpaperName} 已启动（加载中）worker=PID {proc.Id}");
             return true;
         }
         catch (Exception ex)
@@ -636,6 +687,33 @@ public static class FrameRustWallpaperService
             proc?.Dispose();
             AppLogger.Info($"frame-rust 切换失败：{ex.Message}");
             return false;
+        }
+        finally
+        {
+            if (readyEvent != IntPtr.Zero)
+            {
+                NativeMethods.CloseHandle(readyEvent);
+            }
+        }
+    }
+
+    private static void CancelStartedWorker(Process? proc)
+    {
+        try
+        {
+            if (proc is not null && !proc.HasExited)
+            {
+                proc.Kill(entireProcessTree: true);
+                proc.WaitForExit(1500);
+            }
+        }
+        catch
+        {
+            // 进程可能已退出
+        }
+        finally
+        {
+            proc?.Dispose();
         }
     }
 

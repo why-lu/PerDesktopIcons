@@ -42,7 +42,7 @@
                             Margin="0,6,6,0"
                             Background="{ThemeResource GeekAccentBrush}"
                             Visibility="{x:Bind IsApplied, Mode=OneWay}"
-                            ToolTipService.ToolTip="当前桌面正在使用">
+                            ToolTipService.ToolTip="{x:Bind ActiveTooltip}">
                         <FontIcon Glyph="&#xE73E;" FontSize="11" FontWeight="Bold"
                                   Foreground="{ThemeResource GeekOnAccentTextBrush}"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />

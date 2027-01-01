@@ -23,6 +23,7 @@ public sealed partial class DesktopIconsTab : UserControl
     private bool _isSyncing;
     private bool _applying;
     private bool _adding;
+    private bool _removing;
     private string _currentKey = string.Empty;
     private string _syncMessage = string.Empty;
     private bool _syncingSelection;
@@ -114,11 +115,11 @@ public sealed partial class DesktopIconsTab : UserControl
     {
         _isSyncing = syncing;
         _applying = applying;
-        var enabled = !syncing && !applying;
+        var enabled = !syncing && !applying && !_removing;
         IconsList.IsEnabled = IconsGrid.IsEnabled = OverlayToggle.IsEnabled = enabled;
         AddButton.IsEnabled = enabled && !_adding;
         BrowseLibraryButton.IsEnabled = enabled;
-        DesktopList.IsEnabled = !applying;
+        DesktopList.IsEnabled = !applying && !_removing;
         UndoButton.IsEnabled = enabled && _host.Icons?.CanUndo == true;
         _syncMessage = syncing ? (message ?? LocalizationService.T("Desktop.SyncingDefault")) : string.Empty;
         SyncProgressBar.Visibility = syncing ? Visibility.Visible : Visibility.Collapsed;
@@ -181,7 +182,7 @@ public sealed partial class DesktopIconsTab : UserControl
         a.IsPublic == b.IsPublic &&
         string.Equals(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
 
-    public void UpdateUndoEnabled(bool canUndo) => UndoButton.IsEnabled = canUndo && !_applying && !_isSyncing;
+    public void UpdateUndoEnabled(bool canUndo) => UndoButton.IsEnabled = canUndo && !_applying && !_isSyncing && !_removing;
 
     private void IconSearchBox_TextChanged(object sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -363,8 +364,8 @@ public sealed partial class DesktopIconsTab : UserControl
             MotionHelper.AnimateFadeIn(hasSelection ? SelectionActionBar : DesktopIdleBar, MotionHelper.MicroMs);
         }
 
-        var enabled = !_isSyncing && !_applying;
-        SelectedCountText.Text = _applying
+        var enabled = !_isSyncing && !_applying && !_removing;
+        SelectedCountText.Text = _applying || _removing
             ? LocalizationService.T("Desktop.Organizing")
             : LocalizationService.Format("Desktop.SelectedCount", count);
         var index = count == 1 && ActiveSelector.SelectedItem is ManagedIconInfo info
@@ -428,7 +429,7 @@ public sealed partial class DesktopIconsTab : UserControl
         {
             return;
         }
-        RemoveFromCurrent(new[] { info });
+        _ = RemoveFromCurrentAsync(new[] { info });
     }
 
     private void ClearSelectionButton_Click(object sender, RoutedEventArgs e)
@@ -544,19 +545,41 @@ public sealed partial class DesktopIconsTab : UserControl
     }
 
     private void RemoveButton_Click(object sender, RoutedEventArgs e) =>
-        RemoveFromCurrent(ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList());
+        _ = RemoveFromCurrentAsync(ActiveSelector.SelectedItems.OfType<ManagedIconInfo>().ToList());
 
-    private void RemoveFromCurrent(IReadOnlyList<ManagedIconInfo> selected)
+    private async Task RemoveFromCurrentAsync(IReadOnlyList<ManagedIconInfo> selected)
     {
-        if (_closed || _applying || _isSyncing || selected.Count == 0) return;
-        var removed = _host.Icons?.RemoveIcons(selected.Select(i => i.Name), _currentKey) ?? 0;
-        StateRefreshRequested?.Invoke();
-        var detail = selected.Count == 1
-            ? LocalizationService.Format("Actions.SubjectSingle", selected[0].DisplayName)
-            : $"{removed} {LocalizationService.T("Desktop.CountUnit")}";
-        StatusMessage?.Invoke(removed == selected.Count
-            ? LocalizationService.Format("Desktop.Status.RemovedAll", detail)
-            : LocalizationService.Format("Desktop.Status.RemovedPartial", removed, selected.Count - removed));
+        if (_closed || _applying || _isSyncing || _removing || selected.Count == 0) return;
+        var key = _currentKey;
+        var targets = selected.Select(i => (i.FileName, i.IsPublic)).ToList();
+        _removing = true;
+        UpdateSelectionBar();
+        try
+        {
+            // 删除前要先把全部受管理文件写入恢复快照，放到后台线程避免删除图标时界面无响应。
+            var removed = await Task.Run(() => _host.Icons?.RemoveIcons(targets, key) ?? 0);
+            if (_closed) return;
+            StateRefreshRequested?.Invoke();
+            var detail = selected.Count == 1
+                ? LocalizationService.Format("Actions.SubjectSingle", selected[0].DisplayName)
+                : $"{removed} {LocalizationService.T("Desktop.CountUnit")}";
+            StatusMessage?.Invoke(removed == selected.Count
+                ? LocalizationService.Format("Desktop.Status.RemovedAll", detail)
+                : LocalizationService.Format("Desktop.Status.RemovedPartial", removed, selected.Count - removed));
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Info($"删除桌面图标异常：{ex.Message}");
+            if (!_closed)
+            {
+                StatusMessage?.Invoke(LocalizationService.Format("Desktop.Status.RemovedPartial", 0, selected.Count));
+            }
+        }
+        finally
+        {
+            _removing = false;
+            if (!_closed) UpdateSelectionBar();
+        }
     }
 
     private void UndoButton_Click(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();

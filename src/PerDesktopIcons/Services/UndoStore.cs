@@ -65,6 +65,15 @@ public sealed class UndoStore
         {
             try
             {
+                // 撤销根目录被替换成目录联接时不能信任其中的 undo.json/备份路径，
+                // 否则高权限进程可能顺着链接读取并恢复目录外文件。
+                if (!IconFileMover.IsPathChainFreeOfLinks(_undoRoot) ||
+                    !IconFileMover.IsPathChainFreeOfLinks(_undoFilePath))
+                {
+                    _stack.Clear();
+                    AppLogger.Warn("撤销备份根目录或撤销清单含目录链接，已跳过加载撤销记录。");
+                    return;
+                }
                 if (File.Exists(_undoFilePath))
                 {
                     var json = File.ReadAllText(_undoFilePath);
@@ -75,6 +84,8 @@ public sealed class UndoStore
                         _stack.AddRange(items.Where(i =>
                             i is not null &&
                             !string.IsNullOrEmpty(i.BackupPath) && File.Exists(i.BackupPath) &&
+                            IsInsideUndoRoot(i.BackupPath) &&
+                            IconFileMover.IsPathChainFreeOfLinks(i.BackupPath) &&
                             IconSyncMath.IsValidDesktopKey(i.DesktopKey) &&
                             IconSyncMath.IsSafeIconFileName(i.Name)));
                     }
@@ -95,11 +106,23 @@ public sealed class UndoStore
     /// <summary>把即将删除的文件备份到批次专属目录，避免快速循环内 Ticks 撞名。</summary>
     public string BackupFile(string existingPath, string batchId, string fileName)
     {
+        if (!IconFileMover.IsPathChainFreeOfLinks(_undoRoot))
+        {
+            throw new InvalidOperationException("撤销备份目录含目录链接，已拒绝写入。");
+        }
         var batchFolder = string.IsNullOrWhiteSpace(batchId)
             ? Guid.NewGuid().ToString("N")
             : batchId;
         var backupDir = Path.Combine(_undoRoot, batchFolder);
         Directory.CreateDirectory(backupDir);
+        if (!IconFileMover.IsPathChainFreeOfLinks(backupDir))
+        {
+            throw new InvalidOperationException("撤销备份批次目录含目录链接，已拒绝写入。");
+        }
+        if (IconFileMover.IsLinkFile(existingPath))
+        {
+            throw new InvalidOperationException("拒绝将符号链接文件复制到撤销备份。");
+        }
         var backupPath = Path.Combine(backupDir, fileName);
         if (File.Exists(backupPath))
         {
@@ -155,12 +178,23 @@ public sealed class UndoStore
             {
                 return;
             }
+            // 备份根目录若是目录链接，删除旧目录会穿透链接删到目录外文件
+            if (!IconFileMover.IsPathChainFreeOfLinks(_undoRoot))
+            {
+                AppLogger.Warn("撤销备份根目录是目录链接，跳过自动清理以保护目录外文件。");
+                return;
+            }
             var cutoff = DateTime.UtcNow.AddDays(-7);
             var removed = 0;
             foreach (var dir in Directory.GetDirectories(_undoRoot))
             {
                 try
                 {
+                    // 链接目录自身绝不递归进入（DeleteDirectoryForce 会跟随链接遍历到目录外）
+                    if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        continue;
+                    }
                     if (new DirectoryInfo(dir).CreationTimeUtc < cutoff)
                     {
                         DeleteDirectoryForce(dir);
@@ -211,6 +245,22 @@ public sealed class UndoStore
             File.SetAttributes(directory, attributes & ~FileAttributes.ReadOnly);
         }
         Directory.Delete(directory, recursive: false);
+    }
+
+    /// <summary>撤销记录里的备份路径必须位于撤销备份根目录内，防止被篡改的 undo.json 让高权限进程复制/恢复任意文件。</summary>
+    private bool IsInsideUndoRoot(string path)
+    {
+        try
+        {
+            var fullRoot = Path.GetFullPath(_undoRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                           + Path.DirectorySeparatorChar;
+            var fullPath = Path.GetFullPath(path);
+            return fullPath.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void SaveLocked()

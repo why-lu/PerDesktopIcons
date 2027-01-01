@@ -161,4 +161,54 @@ public sealed class StoreLinkSecurityTests : IDisposable
         Assert.Equal("outside", File.ReadAllText(outsideFile));
         Assert.Single(Directory.GetFiles(_outside));
     }
+
+    [Fact]
+    public void IsStoreFolderSafe_RejectsJunctionAncestorOfStoreRoot()
+    {
+        var link = Path.Combine(_root, "LinkedData");
+        Assert.True(TestJunctions.TryCreate(link, _outside));
+        _junctions.Add(link);
+        var storeRoot = Path.Combine(link, "Store");
+        Directory.CreateDirectory(storeRoot);
+        var mover = new IconFileMover(storeRoot, _userDesktop, _publicDesktop);
+        const string key = "ffffeeeeffffddddffffeeeeffffdddd";
+
+        Assert.False(IconFileMover.IsPathChainFreeOfLinks(storeRoot));
+        Assert.False(mover.IsStoreFolderSafe(key, DesktopSource.User));
+        Assert.True(IconFileMover.IsPathChainFreeOfLinks(_userDesktop));
+    }
+
+    [Fact]
+    public void AtomicFileStore_RefusesJunctionTargetDirectory_AndDoesNotTouchOutside()
+    {
+        var outside = Path.Combine(_outside, "atomic");
+        Directory.CreateDirectory(outside);
+        var link = Path.Combine(_root, "LinkedConfig");
+        Assert.True(TestJunctions.TryCreate(link, outside));
+        _junctions.Add(link);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            AtomicFileStore.WriteAllTextAtomic(Path.Combine(link, "config.json"), "{}"));
+        Assert.Throws<InvalidOperationException>(() =>
+            AtomicFileStore.WriteAllTextAtomic(Path.Combine(link, "Sub", "config.json"), "{}"));
+
+        Assert.Empty(Directory.GetFiles(outside));
+        Assert.False(Directory.Exists(Path.Combine(outside, "Sub")));
+    }
+
+    [Fact]
+    public void ConstructAndEnsureFolder_DoNotCreateDirectoriesBehindJunctionStoreRoot()
+    {
+        var link = Path.Combine(_root, "LinkedStore");
+        Assert.True(TestJunctions.TryCreate(link, _outside));
+        _junctions.Add(link);
+        const string key = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        var storeRoot = Path.Combine(link, "DesktopIcons");
+
+        var mover = new IconFileMover(storeRoot, _userDesktop, _publicDesktop);
+        mover.EnsureFolder(key, DesktopSource.User);
+
+        Assert.False(Directory.Exists(Path.Combine(_outside, "DesktopIcons")));
+        Assert.False(mover.IsStoreFolderSafe(key, DesktopSource.User));
+    }
 }

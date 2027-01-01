@@ -24,7 +24,25 @@ public sealed class IconFileMover
         StoreRoot = storeRoot;
         UserDesktop = userDesktop;
         PublicDesktop = publicDesktop;
-        Directory.CreateDirectory(StoreRoot);
+        // 建目录前先校验目录链：存储根（或上级数据目录）被替换成目录联接时，
+        // Directory.CreateDirectory 本身就会顺着链接在目录外创建目录。
+        try
+        {
+            if (IsPathChainFreeOfLinks(StoreRoot))
+            {
+                Directory.CreateDirectory(StoreRoot);
+            }
+            else
+            {
+                AppLogger.Warn($"图标存储根目录含目录链接，已跳过创建并禁用写入：{StoreRoot}");
+            }
+        }
+        catch (Exception ex)
+        {
+            // 存储盘被移除、只读或无权限时不应让构造失败拖垮整个程序启动；
+            // 后续搬移/扫描各自会捕获 IO 异常并记录日志。
+            AppLogger.Warn($"创建图标存储根目录失败（后续操作会重试）：{ex.Message}");
+        }
     }
 
     public string RealDesktopFor(DesktopSource source) =>
@@ -37,8 +55,15 @@ public sealed class IconFileMover
         return Path.Combine(StoreRoot, key.Trim(), source == DesktopSource.User ? "User" : "Public");
     }
 
-    public void EnsureFolder(string key, DesktopSource source) =>
+    public void EnsureFolder(string key, DesktopSource source)
+    {
+        // 所有建分组目录的路径统一经过链接校验，避免启动/切换时绕过 IsStoreFolderSafe 在目录外建目录。
+        if (!IsStoreFolderSafe(key, source))
+        {
+            return;
+        }
         Directory.CreateDirectory(FolderFor(key, source));
+    }
 
     public static string Sanitize(string key)
     {
@@ -54,33 +79,85 @@ public sealed class IconFileMover
     }
 
     /// <summary>
-    /// 校验分组存储路径（StoreRoot / 桌面 key 目录 / User|Public 子目录）中没有目录链接/联接点：
-    /// 本程序以管理员权限运行，若存储目录被替换成指向系统目录的 junction，搬移/覆盖文件会波及目录外文件。
+    /// 校验分组存储路径（StoreRoot / 桌面 key 目录 / User|Public 子目录）及其所有上级目录中没有目录链接/联接点：
+    /// 本程序以管理员权限运行，若存储目录（或它的上级数据目录）被替换成指向系统目录的 junction，
+    /// 搬移/覆盖/删除文件会波及目录外文件。
     /// </summary>
     public bool IsStoreFolderSafe(string key, DesktopSource source)
     {
         if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         try
         {
-            var dirs = new[]
+            var folder = FolderFor(key, source);
+            // FolderFor 的上级链已包含 StoreRoot 与 key 目录；同时显式检查 StoreRoot，便于日志指出根目录问题
+            if (!IsPathChainFreeOfLinks(StoreRoot) || !IsPathChainFreeOfLinks(folder))
             {
-                StoreRoot,
-                Path.Combine(StoreRoot, key.Trim()),
-                FolderFor(key, source),
-            };
-            foreach (var dir in dirs)
-            {
-                if (Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
-                {
-                    AppLogger.Warn($"拒绝通过目录链接访问图标存储目录：{dir}");
-                    return false;
-                }
+                AppLogger.Warn($"拒绝通过目录链接访问图标存储目录：{folder}");
+                return false;
             }
             return true;
         }
         catch (Exception ex)
         {
             AppLogger.Warn($"校验图标存储目录失败（{key}）：{ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 判断路径自身（存在时）及其所有已存在的上级目录都不含目录链接/符号链接/联接点。
+    /// 高权限进程在写入、覆盖或递归删除前用它挡住被 junction 重定向到目录外的情况。
+    /// </summary>
+    public static bool IsPathChainFreeOfLinks(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var current = Path.GetFullPath(path);
+            while (!string.IsNullOrEmpty(current))
+            {
+                // 用 GetAttributes 而不是 Exists：悬空（目标已删除）的目录联接/符号链接
+                // Directory.Exists/File.Exists 都返回 false，旧写法会漏检并放行。
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        return false;
+                    }
+                }
+                catch (FileNotFoundException) { }
+                catch (DirectoryNotFoundException) { }
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+                current = parent;
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 判断单个文件本身是否是符号链接/目录联接等链接型重解析点（不跟随目标）。
+    /// 与普通 ReparsePoint 区分：OneDrive 按需文件等云占位符也带 ReparsePoint，但 LinkTarget 为 null，
+    /// 不应把它们当成恶意符号链接拒绝备份。
+    /// </summary>
+    public static bool IsLinkFile(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path)) return false;
+            var info = new FileInfo(path);
+            if ((info.Attributes & FileAttributes.ReparsePoint) == 0) return false;
+            return info.LinkTarget is not null;
+        }
+        catch
+        {
             return false;
         }
     }
@@ -299,7 +376,8 @@ public sealed class IconFileMover
         }
 
         if (Directory.Exists(legacyExeDriveStoreRoot) &&
-            (File.GetAttributes(legacyExeDriveStoreRoot) & FileAttributes.ReparsePoint) != 0)
+            (!IsPathChainFreeOfLinks(legacyExeDriveStoreRoot) ||
+             (File.GetAttributes(legacyExeDriveStoreRoot) & FileAttributes.ReparsePoint) != 0))
         {
             AppLogger.Warn($"跳过通过目录链接指向的旧版图标目录：{legacyExeDriveStoreRoot}");
             return;

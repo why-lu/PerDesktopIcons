@@ -20,6 +20,7 @@ public static class FileIconService
     private const int MaxCacheEntries = 256;
     private static readonly object CacheLock = new();
     private static readonly Dictionary<string, SoftwareBitmapSource> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Queue<string> IconCacheOrder = new();
 
     [ComImport]
     [Guid("000214F9-0000-0000-C000-000000000046")]
@@ -49,6 +50,16 @@ public static class FileIconService
     [ComImport]
     [Guid("00021401-0000-0000-C000-000000000046")]
     private class ShellLink { }
+
+    /// <summary>设置窗口关闭后释放静态图标缓存，避免托盘常驻期间长期保留已不再使用的位图。</summary>
+    public static void ClearIconCache()
+    {
+        lock (CacheLock)
+        {
+            IconCache.Clear();
+            IconCacheOrder.Clear();
+        }
+    }
 
     /// <summary>取文件路径的真实图标（带基于修改时间的内存缓存），失败返回 null。</summary>
     public static async Task<SoftwareBitmapSource?> GetIconAsync(string path, int size = 32)
@@ -115,9 +126,15 @@ public static class FileIconService
             {
                 lock (CacheLock)
                 {
-                    if (IconCache.Count >= MaxCacheEntries)
+                    if (!IconCache.ContainsKey(cacheKey))
                     {
-                        IconCache.Clear();
+                        // 达到上限时按插入顺序淘汰最旧条目，避免整表清空后整页图标同时重新解码闪烁。
+                        while (IconCache.Count >= MaxCacheEntries && IconCacheOrder.Count > 0)
+                        {
+                            var oldest = IconCacheOrder.Dequeue();
+                            IconCache.Remove(oldest);
+                        }
+                        IconCacheOrder.Enqueue(cacheKey);
                     }
                     IconCache[cacheKey] = source;
                 }

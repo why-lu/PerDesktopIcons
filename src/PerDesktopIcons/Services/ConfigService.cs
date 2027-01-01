@@ -34,6 +34,14 @@ public sealed class ConfigService
     {
         lock (_ioLock)
         {
+            // 配置目录或 config.json 被替换为目录联接/符号链接时拒绝读取/写入，避免高权限进程读写目录外文件。
+            if (!IconFileMover.IsPathChainFreeOfLinks(ConfigDirectory) ||
+                !IconFileMover.IsPathChainFreeOfLinks(ConfigPath))
+            {
+                Current = new AppConfig();
+                Current.NormalizeDictionaries();
+                return;
+            }
             try
             {
                 Directory.CreateDirectory(ConfigDirectory);
@@ -80,29 +88,41 @@ public sealed class ConfigService
     {
         lock (_ioLock)
         {
+            if (!IconFileMover.IsPathChainFreeOfLinks(ConfigDirectory) ||
+                !IconFileMover.IsPathChainFreeOfLinks(ConfigPath))
+            {
+                AppLogger.Error("配置目录或配置文件含目录链接，已拒绝保存配置。");
+                return;
+            }
             try
             {
                 Directory.CreateDirectory(ConfigDirectory);
-                string? json = null;
-                // 图标操作在后台线程保存时，UI 线程可能同时修改壁纸/热键等字典；
-                // JsonSerializer 枚举被并发修改的字典会抛 InvalidOperationException，
-                // 这里短暂重试几次，避免整次保存静默失败导致设置丢失。
-                for (var attempt = 0; attempt < 5 && json is null; attempt++)
-                {
-                    try
-                    {
-                        json = JsonSerializer.Serialize(Current, JsonOptions);
-                    }
-                    catch (InvalidOperationException) when (attempt < 4)
-                    {
-                        Thread.Sleep(15);
-                    }
-                }
-                AtomicFileStore.WriteAllTextAtomic(ConfigPath, json!);
+                var json = SerializeCurrent();
+                AtomicFileStore.WriteAllTextAtomic(ConfigPath, json);
             }
             catch (Exception ex)
             {
                 AppLogger.Error($"保存配置失败：{ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 线程安全地序列化当前配置快照：图标服务在后台线程生成恢复快照时会调用它，
+    /// 同时 UI 线程可能正在修改壁纸/热键等字典，JsonSerializer 枚举被并发修改的字典会抛
+    /// InvalidOperationException，这里短暂重试避免把整次备份或保存误判为失败。
+    /// </summary>
+    public string SerializeCurrent()
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return JsonSerializer.Serialize(Current, JsonOptions);
+            }
+            catch (InvalidOperationException) when (attempt < 9)
+            {
+                Thread.Sleep(20);
             }
         }
     }

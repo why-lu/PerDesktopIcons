@@ -66,7 +66,7 @@ public static class WallpaperSourceMath
             {
                 if (!string.IsNullOrWhiteSpace(p))
                 {
-                    protectedSet.Add(p.Trim());
+                    protectedSet.Add(NormalizeCachePath(p));
                 }
             }
         }
@@ -75,7 +75,9 @@ public static class WallpaperSourceMath
         var kept = 0;
         foreach (var path in orderedNewestFirst)
         {
-            if (protectedSet.Contains(path))
+            // 配置里的壁纸路径可能带正斜杠、相对段或不同大小写，比较前统一规范化为完整路径，
+            // 否则受保护的桌面壁纸会被误判为未受保护而删除。
+            if (protectedSet.Contains(NormalizeCachePath(path)))
             {
                 kept++;
                 continue;
@@ -88,6 +90,37 @@ public static class WallpaperSourceMath
             result.Add(path);
         }
         return result;
+    }
+
+    private static string NormalizeCachePath(string path)
+    {
+        var trimmed = path.Trim();
+        try
+        {
+            return Path.GetFullPath(trimmed);
+        }
+        catch
+        {
+            return trimmed;
+        }
+    }
+
+    /// <summary>
+    /// 判断启动时是否应把当前系统壁纸重新记录为“原壁纸”：
+    /// 首次运行、原壁纸文件已失效、静态壁纸同步未开启，或上次为正常退出（无遗留会话日志）时刷新；
+    /// 上次异常退出时保留配置中的原壁纸，避免把程序自己设置的桌面壁纸误认为用户原壁纸。
+    /// </summary>
+    public static bool ShouldRefreshOriginalWallpaper(
+        bool hasStoredOriginal,
+        bool storedOriginalExists,
+        bool enableDesktopWallpaper,
+        bool previousSessionClean)
+    {
+        if (!hasStoredOriginal || !storedOriginalExists || !enableDesktopWallpaper)
+        {
+            return true;
+        }
+        return previousSessionClean;
     }
 
     /// <summary>切换桌面时对动态壁纸引擎（WE / Lively / frame-rust）的调度动作。</summary>
@@ -192,8 +225,15 @@ public static class WallpaperSourceMath
     /// <summary>
     /// 构造 frame-rust 的 CLI 参数：frame-tools run-wallpaper &lt;path&gt; --no-tray
     /// 并按 settings 的默认显示器配置追加 --all-displays（可叠加 --span）或 --monitor &lt;name&gt;。
+    /// 传入 readyEventName 时追加 --ready-event：worker 会以隐藏窗口启动，等首帧真正渲染完成后再显示窗口。
+    /// 这很关键——桌面上存在最大化/全屏窗口时 frame-rust 会暂停渲染（pause_on_maximized / pause_on_fullscreen），
+    /// 不带 --ready-event 启动的 worker 在暂停态下永远不会绘制首帧，桌面会一直停在上一个壁纸上（表现为“点了壁纸不切换”）。
     /// </summary>
-    public static IReadOnlyList<string> BuildFrameRustWorkerArguments(string wallpaperPath, string? defaultMonitor, string? displayMode)
+    public static IReadOnlyList<string> BuildFrameRustWorkerArguments(
+        string wallpaperPath,
+        string? defaultMonitor,
+        string? displayMode,
+        string? readyEventName = null)
     {
         var args = new List<string>
         {
@@ -214,6 +254,11 @@ public static class WallpaperSourceMath
         {
             args.Add("--monitor");
             args.Add(monitor);
+        }
+        if (!string.IsNullOrWhiteSpace(readyEventName))
+        {
+            args.Add("--ready-event");
+            args.Add(readyEventName.Trim());
         }
         return args;
     }

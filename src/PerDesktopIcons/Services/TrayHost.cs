@@ -190,6 +190,21 @@ public sealed class TrayHost : IDisposable
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        // 原生窗口过程回调中抛出的托管异常无法被 WinUI 的 UnhandledException 捕获，
+        // 会直接终止进程；这里统一兜底记录并回退默认窗口过程。
+        try
+        {
+            return WndProcCore(hWnd, msg, wParam, lParam);
+        }
+        catch (Exception ex)
+        {
+            try { AppLogger.Error($"托盘窗口消息处理异常 msg=0x{msg:X}：{ex.Message}"); } catch { }
+            try { return NativeMethods.DefWindowProcW(hWnd, msg, wParam, lParam); } catch { return IntPtr.Zero; }
+        }
+    }
+
+    private IntPtr WndProcCore(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    {
         // Explorer 重启后会广播 TaskbarCreated，收到后自动重建托盘图标避免“图标失踪”
         if (_taskbarCreatedMsg != 0 && msg == _taskbarCreatedMsg)
         {
@@ -320,6 +335,8 @@ public sealed class TrayHost : IDisposable
             NativeMethods.TPM_RETURNCMD | NativeMethods.TPM_RIGHTBUTTON | NativeMethods.TPM_NONOTIFY,
             point.X, point.Y, 0, _hwnd, IntPtr.Zero);
         NativeMethods.DestroyMenu(menu);
+        // 标准托盘菜单收尾：投递空消息让前台窗口归位，避免下一次右键菜单无法弹出。
+        try { NativeMethods.PostMessageW(_hwnd, 0, IntPtr.Zero, IntPtr.Zero); } catch { }
 
         if (command != 0)
         {
@@ -340,6 +357,34 @@ public sealed class TrayHost : IDisposable
                     case 2: RequestToggleOverlay?.Invoke(); break;
                     case 3: RequestExit?.Invoke(); break;
                 }
+            }
+        }
+    }
+
+    /// <summary>语言切换后刷新托盘图标悬停提示文本。</summary>
+    public void RefreshTooltip()
+    {
+        lock (_trayLock)
+        {
+            if (_disposed || _hwnd == IntPtr.Zero)
+            {
+                return;
+            }
+            try
+            {
+                var data = new NativeMethods.NOTIFYICONDATAW
+                {
+                    cbSize = (uint)Marshal.SizeOf<NativeMethods.NOTIFYICONDATAW>(),
+                    hWnd = _hwnd,
+                    uID = 1,
+                    uFlags = NativeMethods.NIF_TIP,
+                    szTip = LocalizationService.T("Tray.Tooltip"),
+                };
+                NativeMethods.Shell_NotifyIconW(NativeMethods.NIM_MODIFY, ref data);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Info($"刷新托盘提示失败：{ex.Message}");
             }
         }
     }

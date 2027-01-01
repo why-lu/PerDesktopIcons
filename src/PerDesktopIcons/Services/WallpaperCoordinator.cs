@@ -10,6 +10,9 @@ namespace PerDesktopIcons.Services;
 public sealed class WallpaperCoordinator
 {
     private readonly ConfigService _config;
+    // 配置里的壁纸字典会被 UI 线程（选择/清除壁纸）与切换线程（ExecuteSwitchAsync 调用 ApplyForDesktop）
+    // 同时读写；Dictionary 并发读写没有线程安全保证，这里统一加锁保护。
+    private readonly object _configLock = new();
     private readonly string _originalWallpaper;
     private readonly SemaphoreSlim _dynamicGate = new(1, 1);
     private string? _originalWeWallpaper;
@@ -30,18 +33,22 @@ public sealed class WallpaperCoordinator
     {
         _config = config;
         var current = WallpaperService.GetCurrent();
-        // 首次运行、原壁纸路径已失效、或静态每桌面壁纸功能未开启时，刷新为用户当前真实壁纸，
-        // 避免在功能关闭期间用户更换系统壁纸后，退出仍还原到很久以前的旧壁纸。
-        if (string.IsNullOrEmpty(_config.Current.OriginalWallpaper) ||
-            !File.Exists(_config.Current.OriginalWallpaper) ||
-            !_config.Current.EnableDesktopWallpaper)
+        var storedOriginal = _config.Current.OriginalWallpaper;
+        var hasStoredOriginal = !string.IsNullOrWhiteSpace(storedOriginal);
+        var storedOriginalExists = hasStoredOriginal && File.Exists(storedOriginal);
+        // 上次正常退出会删除 session.json；若它仍存在说明上次异常退出，
+        // 此时配置里的原壁纸才是恢复基线，不能拿当前（可能是程序设置的）壁纸覆盖它。
+        var previousSessionClean = !File.Exists(Path.Combine(_config.ConfigDirectory, "session.json"));
+        // 首次运行、原壁纸路径已失效、静态功能未开启、或上次正常退出时，刷新为用户当前真实壁纸：
+        // 修复“正常退出期间用户换了系统壁纸，下次启动仍沿用旧路径，退出时又把新壁纸覆盖掉”的问题。
+        if (!string.IsNullOrEmpty(current) &&
+            WallpaperSourceMath.ShouldRefreshOriginalWallpaper(
+                hasStoredOriginal, storedOriginalExists,
+                _config.Current.EnableDesktopWallpaper, previousSessionClean) &&
+            !string.Equals(storedOriginal, current, StringComparison.OrdinalIgnoreCase))
         {
-            if (!string.IsNullOrEmpty(current) &&
-                !string.Equals(_config.Current.OriginalWallpaper, current, StringComparison.OrdinalIgnoreCase))
-            {
-                _config.Current.OriginalWallpaper = current;
-                _config.Save();
-            }
+            _config.Current.OriginalWallpaper = current;
+            _config.Save();
         }
         _originalWallpaper = _config.Current.OriginalWallpaper;
     }
@@ -53,21 +60,23 @@ public sealed class WallpaperCoordinator
             return;
         }
 
-        var enableWe = _config.Current.EnableWallpaperEngineSync;
-        var enableLively = _config.Current.EnableLivelySync;
-        var enableFrameRust = _config.Current.EnableFrameRustSync;
-        var enableStatic = _config.Current.EnableDesktopWallpaper;
-
-        _config.Current.DesktopWeWallpapers.TryGetValue(key, out var wpWe);
+        bool enableWe, enableLively, enableFrameRust, enableStatic;
+        string? wpWe, wpLively, wpFrameRust, wpStatic;
+        lock (_configLock)
+        {
+            var cfg = _config.Current;
+            enableWe = cfg.EnableWallpaperEngineSync;
+            enableLively = cfg.EnableLivelySync;
+            enableFrameRust = cfg.EnableFrameRustSync;
+            enableStatic = cfg.EnableDesktopWallpaper;
+            cfg.DesktopWeWallpapers.TryGetValue(key, out wpWe);
+            cfg.DesktopLivelyWallpapers.TryGetValue(key, out wpLively);
+            cfg.DesktopFrameRustWallpapers.TryGetValue(key, out wpFrameRust);
+            cfg.DesktopWallpapers.TryGetValue(key, out wpStatic);
+        }
         var wePath = ResolveExistingPath(wpWe, allowDirectory: false);
-
-        _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var wpLively);
         var livelyPath = ResolveExistingPath(wpLively, allowDirectory: true);
-
-        _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var wpFrameRust);
         var frameRustPath = ResolveExistingPath(wpFrameRust, allowDirectory: true);
-
-        _config.Current.DesktopWallpapers.TryGetValue(key, out var wpStatic);
         var staticPath = ResolveExistingImage(wpStatic);
 
         // 静态壁纸同步立即生效（若该桌面不是动态壁纸桌面）
@@ -229,7 +238,9 @@ public sealed class WallpaperCoordinator
                     {
                         CaptureOriginalFrameRustOnce(FrameRustWallpaperService.IsRunning());
                     }
-                    if (await FrameRustWallpaperService.ApplyWallpaperAsync(plan.FrameRustWallpaperPath).ConfigureAwait(false))
+                    if (await FrameRustWallpaperService.ApplyWallpaperAsync(
+                            plan.FrameRustWallpaperPath,
+                            () => version == Volatile.Read(ref _dynamicOpVersion)).ConfigureAwait(false))
                     {
                         _frameRustSuppressedByUs = false;
                         _frameRustControlledByUs = !plan.IsRestoringOriginalFrameRust;
@@ -339,7 +350,10 @@ public sealed class WallpaperCoordinator
         if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
-            _config.Current.DesktopWallpapers.Remove(key);
+            lock (_configLock)
+            {
+                _config.Current.DesktopWallpapers.Remove(key);
+            }
             _config.Save();
             if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -350,11 +364,14 @@ public sealed class WallpaperCoordinator
 
         var fullPath = ResolveExistingImage(path);
         if (fullPath is null) return false;
-        _config.Current.DesktopWallpapers[key] = fullPath;
-        // 同一桌面单源互斥：选择静态/Bing 壁纸时清除该桌面旧的动态壁纸绑定，避免被动态引擎顶掉
-        _config.Current.DesktopWeWallpapers.Remove(key);
-        _config.Current.DesktopLivelyWallpapers.Remove(key);
-        _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        lock (_configLock)
+        {
+            _config.Current.DesktopWallpapers[key] = fullPath;
+            // 同一桌面单源互斥：选择静态/Bing 壁纸时清除该桌面旧的动态壁纸绑定，避免被动态引擎顶掉
+            _config.Current.DesktopWeWallpapers.Remove(key);
+            _config.Current.DesktopLivelyWallpapers.Remove(key);
+            _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        }
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -363,15 +380,23 @@ public sealed class WallpaperCoordinator
         return true;
     }
 
-    public string? GetWallpaper(string key) =>
-        _config.Current.DesktopWallpapers.TryGetValue(key, out var p) ? p : null;
+    public string? GetWallpaper(string key)
+    {
+        lock (_configLock)
+        {
+            return _config.Current.DesktopWallpapers.TryGetValue(key, out var p) ? p : null;
+        }
+    }
 
     public bool SetWeWallpaper(string key, string? path, string currentKey)
     {
         if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
-            _config.Current.DesktopWeWallpapers.Remove(key);
+            lock (_configLock)
+            {
+                _config.Current.DesktopWeWallpapers.Remove(key);
+            }
             _config.Save();
             if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -382,10 +407,13 @@ public sealed class WallpaperCoordinator
 
         var fullPath = ResolveExistingPath(path, allowDirectory: false);
         if (fullPath is null) return false;
-        _config.Current.DesktopWeWallpapers[key] = fullPath;
-        _config.Current.DesktopWallpapers.Remove(key);
-        _config.Current.DesktopLivelyWallpapers.Remove(key);
-        _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        lock (_configLock)
+        {
+            _config.Current.DesktopWeWallpapers[key] = fullPath;
+            _config.Current.DesktopWallpapers.Remove(key);
+            _config.Current.DesktopLivelyWallpapers.Remove(key);
+            _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        }
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -394,15 +422,23 @@ public sealed class WallpaperCoordinator
         return true;
     }
 
-    public string? GetWeWallpaper(string key) =>
-        _config.Current.DesktopWeWallpapers.TryGetValue(key, out var p) ? p : null;
+    public string? GetWeWallpaper(string key)
+    {
+        lock (_configLock)
+        {
+            return _config.Current.DesktopWeWallpapers.TryGetValue(key, out var p) ? p : null;
+        }
+    }
 
     public bool SetLivelyWallpaper(string key, string? path, string currentKey)
     {
         if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
-            _config.Current.DesktopLivelyWallpapers.Remove(key);
+            lock (_configLock)
+            {
+                _config.Current.DesktopLivelyWallpapers.Remove(key);
+            }
             _config.Save();
             if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -413,10 +449,13 @@ public sealed class WallpaperCoordinator
 
         var fullPath = ResolveExistingPath(path, allowDirectory: true);
         if (fullPath is null) return false;
-        _config.Current.DesktopLivelyWallpapers[key] = fullPath;
-        _config.Current.DesktopWallpapers.Remove(key);
-        _config.Current.DesktopWeWallpapers.Remove(key);
-        _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        lock (_configLock)
+        {
+            _config.Current.DesktopLivelyWallpapers[key] = fullPath;
+            _config.Current.DesktopWallpapers.Remove(key);
+            _config.Current.DesktopWeWallpapers.Remove(key);
+            _config.Current.DesktopFrameRustWallpapers.Remove(key);
+        }
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -425,15 +464,23 @@ public sealed class WallpaperCoordinator
         return true;
     }
 
-    public string? GetLivelyWallpaper(string key) =>
-        _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var p) ? p : null;
+    public string? GetLivelyWallpaper(string key)
+    {
+        lock (_configLock)
+        {
+            return _config.Current.DesktopLivelyWallpapers.TryGetValue(key, out var p) ? p : null;
+        }
+    }
 
     public bool SetFrameRustWallpaper(string key, string? path, string currentKey)
     {
         if (!IconSyncMath.IsValidDesktopKey(key)) return false;
         if (path is null)
         {
-            _config.Current.DesktopFrameRustWallpapers.Remove(key);
+            lock (_configLock)
+            {
+                _config.Current.DesktopFrameRustWallpapers.Remove(key);
+            }
             _config.Save();
             if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
             {
@@ -444,10 +491,13 @@ public sealed class WallpaperCoordinator
 
         var fullPath = ResolveExistingPath(path, allowDirectory: true);
         if (fullPath is null) return false;
-        _config.Current.DesktopFrameRustWallpapers[key] = fullPath;
-        _config.Current.DesktopWallpapers.Remove(key);
-        _config.Current.DesktopWeWallpapers.Remove(key);
-        _config.Current.DesktopLivelyWallpapers.Remove(key);
+        lock (_configLock)
+        {
+            _config.Current.DesktopFrameRustWallpapers[key] = fullPath;
+            _config.Current.DesktopWallpapers.Remove(key);
+            _config.Current.DesktopWeWallpapers.Remove(key);
+            _config.Current.DesktopLivelyWallpapers.Remove(key);
+        }
         _config.Save();
         if (string.Equals(key, currentKey, StringComparison.OrdinalIgnoreCase))
         {
@@ -456,19 +506,26 @@ public sealed class WallpaperCoordinator
         return true;
     }
 
-    public string? GetFrameRustWallpaper(string key) =>
-        _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var p) ? p : null;
+    public string? GetFrameRustWallpaper(string key)
+    {
+        lock (_configLock)
+        {
+            return _config.Current.DesktopFrameRustWallpapers.TryGetValue(key, out var p) ? p : null;
+        }
+    }
 
-    public void RestoreOriginal()
+    public bool RestoreOriginal()
     {
         Interlocked.Increment(ref _dynamicOpVersion);
 
         // 先排空动态壁纸操作，再设置静态壁纸，避免在途 CLI 覆盖恢复结果。
-        var acquired = _dynamicGate.Wait(TimeSpan.FromSeconds(1));
+        // 在途的 frame-rust 首帧等待/引擎退让通常 1~3 秒才结束（版本号已递增会让其尽快收尾），
+        // 等待过短（原来 1 秒）会直接放弃恢复，导致退出后残留本程序拉起的动态壁纸 worker。
+        var acquired = _dynamicGate.Wait(TimeSpan.FromSeconds(5));
         if (!acquired)
         {
             AppLogger.Warn("退出：动态壁纸操作未在超时内完成，跳过恢复以避免 CLI 并发。");
-            return;
+            return false;
         }
         try
         {
@@ -505,7 +562,7 @@ public sealed class WallpaperCoordinator
                             WallpaperService.Set(_originalWallpaper);
                             AppLogger.Info("退出：已恢复原壁纸");
                         }
-                        return;
+                        return true;
                     }
                     // 命令失败时不能当作已恢复并直接返回：继续尝试恢复其它被改动的壁纸引擎与静态原壁纸。
                     AppLogger.Warn("退出：恢复原 Wallpaper Engine 壁纸未成功");
@@ -647,6 +704,7 @@ public sealed class WallpaperCoordinator
                 WallpaperService.Set(_originalWallpaper);
                 AppLogger.Info("退出：已恢复原壁纸");
             }
+            return true;
         }
         finally
         {

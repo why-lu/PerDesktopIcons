@@ -49,6 +49,18 @@ public static class UpdateMath
             return null;
         }
         var clean = location.Trim();
+        // 绝对地址只接受 GitHub 官方域名的 HTTPS 默认端口链接（GitHub 也可能返回 "/owner/repo/releases/tag/vX" 相对地址）：
+        // 防止被代理/劫持的重定向把任意主机的路径当成版本号来源。
+        if (Uri.TryCreate(clean, UriKind.Absolute, out var locationUri))
+        {
+            if (!string.Equals(locationUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(locationUri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+                !locationUri.IsDefaultPort ||
+                !string.IsNullOrEmpty(locationUri.UserInfo))
+            {
+                return null;
+            }
+        }
         var queryIdx = clean.IndexOfAny(new[] { '?', '#' });
         if (queryIdx >= 0)
         {
@@ -72,6 +84,31 @@ public static class UpdateMath
     /// <summary>拼接 GitHub Release 资产直链。</summary>
     public static string BuildReleaseAssetUrl(string repo, string tag, string assetName) =>
         $"https://github.com/{repo.Trim('/')}/releases/download/{Uri.EscapeDataString(tag.Trim())}/{Uri.EscapeDataString(assetName.Trim())}";
+
+    /// <summary>
+    /// 校验更新资产下载地址：必须是 HTTPS、主机为 github.com、使用默认端口且路径位于指定仓库的
+    /// releases/download 下，避免被篡改的接口响应或配置把下载/校验请求引向第三方地址。
+    /// </summary>
+    public static bool IsTrustedReleaseAssetUrl(string? url, string repo)
+    {
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(repo))
+        {
+            return false;
+        }
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+        var prefix = "/" + repo.Trim('/') + "/releases/download/";
+        return uri.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// latest 是否严格新于 current。任一侧不是合法版本号时返回 false（不因异常数据误报更新）。
@@ -98,6 +135,8 @@ public static class UpdateMath
         }
 
         string? singleHashFallback = null;
+        string? matchedHash = null;
+        var multipleHashOnlyLines = false;
         var lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (var rawLine in lines)
         {
@@ -114,17 +153,35 @@ public static class UpdateMath
             }
             if (parts.Length == 1)
             {
-                singleHashFallback ??= parts[0].ToLowerInvariant();
+                // 只有哈希的清单文件：允许前后带注释/空行；若出现多个不同的裸哈希则无法判定归属
+                if (singleHashFallback is null)
+                {
+                    singleHashFallback = parts[0].ToLowerInvariant();
+                }
+                else if (!string.Equals(singleHashFallback, parts[0], StringComparison.OrdinalIgnoreCase))
+                {
+                    multipleHashOnlyLines = true;
+                }
                 continue;
             }
             var filePart = parts[1].TrimStart('*');
             var fileName = Path.GetFileName(filePart);
             if (string.Equals(fileName, assetName, StringComparison.OrdinalIgnoreCase))
             {
-                return parts[0].ToLowerInvariant();
+                var normalized = parts[0].ToLowerInvariant();
+                if (matchedHash is not null && !string.Equals(matchedHash, normalized, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 同一资产出现两条不同的校验值：校验文件被拼接或篡改，拒绝而不是取第一条。
+                    return null;
+                }
+                matchedHash = normalized;
             }
         }
-        return lines.Length == 1 ? singleHashFallback : null;
+        if (matchedHash is not null)
+        {
+            return matchedHash;
+        }
+        return multipleHashOnlyLines ? null : singleHashFallback;
     }
 
     public static bool VerifySha256(string actualHex, string expectedHex) =>

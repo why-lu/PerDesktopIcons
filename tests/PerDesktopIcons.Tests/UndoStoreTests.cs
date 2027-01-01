@@ -58,4 +58,97 @@ public sealed class UndoStoreTests : IDisposable
         Assert.True(Directory.Exists(batch));
         Assert.False(store.CanUndo);
     }
+
+    [Fact]
+    public void Load_IgnoresUndoEntryWhoseBackupLiesOutsideUndoRoot()
+    {
+        var outside = Path.Combine(_root, "Outside");
+        Directory.CreateDirectory(outside);
+        var outsideFile = Path.Combine(outside, "secret.txt");
+        File.WriteAllText(outsideFile, "not-a-backup");
+        var undoFile = Path.Combine(ConfigDir, "undo.json");
+        File.WriteAllText(undoFile,
+            "[{\"BatchId\":\"b1\",\"DesktopKey\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"icon.lnk\"," +
+            "\"SourceName\":\"User\",\"BackupPath\":" +
+            System.Text.Json.JsonSerializer.Serialize(outsideFile) + "}]");
+
+        var store = new UndoStore(ConfigDir, UndoRoot);
+        store.Load();
+
+        Assert.False(store.CanUndo);
+    }
+
+    [Fact]
+    public void BackupFile_RejectsJunctionUndoRoot()
+    {
+        var outside = Path.Combine(_root, "Outside");
+        Directory.CreateDirectory(outside);
+        Directory.Delete(UndoRoot, true);
+        if (!TestJunctions.TryCreate(UndoRoot, outside)) return;
+        try
+        {
+            var source = Path.Combine(_root, "source.lnk");
+            File.WriteAllText(source, "data");
+            var store = new UndoStore(ConfigDir, UndoRoot);
+
+            Assert.Throws<InvalidOperationException>(() => store.BackupFile(source, "batch1", "source.lnk"));
+            Assert.Empty(Directory.GetFiles(outside, "*", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            TestJunctions.Remove(UndoRoot);
+        }
+    }
+
+    [Fact]
+    public void Load_DoesNotDeleteOldFoldersBehindJunctionUndoRoot()
+    {
+        var outside = Path.Combine(_root, "Outside");
+        var victim = Path.Combine(outside, "victim");
+        Directory.CreateDirectory(victim);
+        File.WriteAllText(Path.Combine(victim, "keep.txt"), "important");
+        Directory.SetCreationTimeUtc(victim, DateTime.UtcNow.AddDays(-30));
+        Directory.Delete(UndoRoot, true);
+        if (!TestJunctions.TryCreate(UndoRoot, outside)) return;
+        try
+        {
+            var store = new UndoStore(ConfigDir, UndoRoot);
+            store.Load();
+
+            Assert.True(File.Exists(Path.Combine(victim, "keep.txt")));
+        }
+        finally
+        {
+            TestJunctions.Remove(UndoRoot);
+        }
+    }
+
+    [Fact]
+    public void Load_RejectsEntriesWhenUndoRootIsJunction()
+    {
+        var outside = Path.Combine(_root, "Outside");
+        var batch = Path.Combine(outside, "batch1");
+        Directory.CreateDirectory(batch);
+        File.WriteAllText(Path.Combine(batch, "icon.lnk"), "secret");
+        var backup = Path.Combine(UndoRoot, "batch1", "icon.lnk");
+        Directory.Delete(UndoRoot, true);
+        if (!TestJunctions.TryCreate(UndoRoot, outside)) return;
+        try
+        {
+            var undoFile = Path.Combine(ConfigDir, "undo.json");
+            File.WriteAllText(undoFile,
+                "[{\"BatchId\":\"b1\",\"DesktopKey\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"icon.lnk\"," +
+                "\"SourceName\":\"User\",\"BackupPath\":" +
+                System.Text.Json.JsonSerializer.Serialize(backup) + "}]");
+            var store = new UndoStore(ConfigDir, UndoRoot);
+
+            store.Load();
+
+            Assert.False(store.CanUndo);
+        }
+        finally
+        {
+            TestJunctions.Remove(UndoRoot);
+        }
+    }
 }

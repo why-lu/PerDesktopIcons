@@ -347,6 +347,8 @@ public sealed class IconSyncMathTests
 
     [Theory]
     [InlineData("11111111222222223333333344444444", true)]
+    [InlineData(" 11111111222222223333333344444444", false)]
+    [InlineData("11111111222222223333333344444444 ", false)]
     [InlineData("unknown", false)]
     [InlineData("UNKNOWN", false)]
     [InlineData(" unknown ", false)]

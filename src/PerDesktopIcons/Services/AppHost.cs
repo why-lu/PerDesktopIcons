@@ -31,6 +31,7 @@ public sealed class AppHost
     private Action? _onExited;
     private int _exiting;
     private int _openingSettings;
+    private Func<string>? _updateStatusProvider;
 
     public void Start(Action? onExited = null)
     {
@@ -59,7 +60,17 @@ public sealed class AppHost
             AutostartService.SyncExistingTaskOnStartup();
         });
 
-        Icons = new DesktopIconSyncService(Config, Desktops);
+        try
+        {
+            Icons = new DesktopIconSyncService(Config, Desktops);
+        }
+        catch (Exception ex)
+        {
+            // 初始化失败（如 COM 异常、存储目录不可用）时保留托盘与设置窗口可用并记录日志，
+            // 避免启动阶段直接崩溃循环。
+            Icons = null;
+            AppLogger.Error($"初始化桌面图标服务失败，本次以仅托盘模式运行：{ex}");
+        }
 
         Tray = new TrayHost(Desktops, Config.Current.Hotkeys);
         Tray.RequestSettings += OpenSettings;
@@ -76,12 +87,31 @@ public sealed class AppHost
             var path = paths.FirstOrDefault(Directory.Exists) ?? paths.FirstOrDefault();
             if (path is null) return;
             Directory.CreateDirectory(path);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+            psi.ArgumentList.Add(path);
+            using var _ = Process.Start(psi);
         }
         catch (Exception ex) { AppLogger.Warn($"打开桌面文件夹失败：{ex.Message}"); }
     }
 
     public void OpenSettings() => _ = OpenSettingsAsync();
+
+    /// <summary>更新状态文案统一经提供器生成，切换语言后可按当前语言重新求值。</summary>
+    private void SetUpdateStatus(Func<string> provider)
+    {
+        _updateStatusProvider = provider;
+        UpdateStatusText = provider();
+    }
+
+    /// <summary>语言切换后刷新更新状态文案（否则界面会残留切换前的语言）。</summary>
+    public void RefreshUpdateStatusForLanguage()
+    {
+        var provider = _updateStatusProvider;
+        if (provider is not null)
+        {
+            UpdateStatusText = provider();
+        }
+    }
 
     public async Task OpenSettingsAsync()
     {
@@ -181,7 +211,7 @@ public sealed class AppHost
         IsCheckingUpdate = true;
         if (!silent)
         {
-            UpdateStatusText = LocalizationService.T("Update.Checking");
+            SetUpdateStatus(() => LocalizationService.T("Update.Checking"));
         }
         UpdateStateChanged?.Invoke();
 
@@ -191,18 +221,19 @@ public sealed class AppHost
             if (info is null)
             {
                 AvailableUpdate = null;
-                UpdateStatusText = silent ? string.Empty : LocalizationService.T("Update.CheckFailedOrLatest");
+                SetUpdateStatus(() => silent ? string.Empty : LocalizationService.T("Update.CheckFailedOrLatest"));
                 return;
             }
             if (UpdateMath.IsNewer(info.Version, UpdateService.CurrentVersion))
             {
                 AvailableUpdate = info;
-                UpdateStatusText = LocalizationService.Format("Update.Available", info.Version);
+                var version = info.Version;
+                SetUpdateStatus(() => LocalizationService.Format("Update.Available", version));
             }
             else
             {
                 AvailableUpdate = null;
-                UpdateStatusText = silent ? string.Empty : LocalizationService.T("Update.UpToDate");
+                SetUpdateStatus(() => silent ? string.Empty : LocalizationService.T("Update.UpToDate"));
             }
         }
         catch (Exception ex)
@@ -210,7 +241,7 @@ public sealed class AppHost
             AppLogger.Info($"检查更新异常：{ex.Message}");
             if (!silent)
             {
-                UpdateStatusText = LocalizationService.T("Update.CheckFailed");
+                SetUpdateStatus(() => LocalizationService.T("Update.CheckFailed"));
             }
         }
         finally
@@ -229,7 +260,7 @@ public sealed class AppHost
         var target = AvailableUpdate;
         IsInstallingUpdate = true;
         UpdateProgress = 0;
-        UpdateStatusText = LocalizationService.T("Update.Downloading");
+        SetUpdateStatus(() => LocalizationService.T("Update.Downloading"));
         UpdateStateChanged?.Invoke();
 
         var launchedUpdater = false;
@@ -243,7 +274,7 @@ public sealed class AppHost
         {
             if (!await Update.PrepareAsync(target, progress))
             {
-                UpdateStatusText = LocalizationService.T("Update.DownloadFailed");
+                SetUpdateStatus(() => LocalizationService.T("Update.DownloadFailed"));
                 return;
             }
             if (Volatile.Read(ref _exiting) != 0)
@@ -251,7 +282,7 @@ public sealed class AppHost
                 return;
             }
             UpdateProgress = 100;
-            UpdateStatusText = LocalizationService.T("Update.Installing");
+            SetUpdateStatus(() => LocalizationService.T("Update.Installing"));
             UpdateStateChanged?.Invoke();
             // 替换文件前先弹出原生提示（旧实现写在更新脚本里调用隐藏编码命令，会被杀软启发式误报拦截）
             UpdateService.ShowRestartNotice();
@@ -266,7 +297,7 @@ public sealed class AppHost
         catch (Exception ex)
         {
             AppLogger.Info($"安装更新失败：{ex.Message}");
-            UpdateStatusText = LocalizationService.T("Update.InstallFailed");
+            SetUpdateStatus(() => LocalizationService.T("Update.InstallFailed"));
         }
         finally
         {
@@ -300,13 +331,15 @@ public sealed class AppHost
         {
             return false;
         }
-        return await Icons.AddIconAsync(path);
+        // 添加前备份会把全部受管理图标写入恢复快照，耗时可能在数百毫秒~数秒，放后台线程避免 UI 冻结。
+        return await Task.Run(() => Icons.AddIconAsync(path));
     }
 
     /// <summary>撤销上一次误删的图标。</summary>
     public async Task<bool> UndoRemoveAsync()
     {
-        return Icons is not null && await Icons.UndoLastRemoveAsync();
+        // 撤销同样会先创建恢复快照并恢复文件/坐标，移出 UI 线程避免删除大图标后卡顿。
+        return Icons is not null && await Task.Run(() => Icons.UndoLastRemoveAsync());
     }
 
     /// <summary>
@@ -324,7 +357,7 @@ public sealed class AppHost
         {
             return false;
         }
-        return await Icons.AddIconAsync(path);
+        return await Task.Run(() => Icons.AddIconAsync(path));
     }
 
     public void Exit()

@@ -173,6 +173,9 @@ public static class IconSyncMath
     {
         if (string.IsNullOrWhiteSpace(key)) return false;
         var value = key.Trim();
+        // 不接受前后带空白：FolderFor 会用 Trim 后的值建目录、配置字典却按原始 key 存，
+        // 放行 " key " 会造成目录与配置条目错位。
+        if (!string.Equals(key, value, StringComparison.Ordinal)) return false;
         if (value is "." or ".." || string.Equals(value, "unknown", StringComparison.OrdinalIgnoreCase)) return false;
         if (value.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return false;
         return Path.GetFileName(value).Equals(value, StringComparison.Ordinal);

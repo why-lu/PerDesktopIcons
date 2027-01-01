@@ -12,6 +12,12 @@ public static class AtomicFileStore
 
     public static void WriteAllTextAtomic(string path, string content, Encoding? encoding = null)
     {
+        // 高权限进程写文件前拒绝目标路径（自身或任何上级目录）被目录联接/符号链接重定向，
+        // 避免配置、会话、撤销记录或更新脚本被写到目录外。
+        if (!IconFileMover.IsPathChainFreeOfLinks(path))
+        {
+            throw new InvalidOperationException("目标路径含目录链接，已拒绝写入：" + path);
+        }
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
         {
@@ -68,6 +74,10 @@ public static class AtomicFileStore
     {
         try
         {
+            if (!IconFileMover.IsPathChainFreeOfLinks(path))
+            {
+                return null;
+            }
             if (!File.Exists(path))
             {
                 return null;

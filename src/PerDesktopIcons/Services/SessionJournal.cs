@@ -41,6 +41,11 @@ public sealed class SessionJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    AppLogger.Warn("会话日志路径含目录链接，已拒绝写入。");
+                    return;
+                }
                 var state = new State
                 {
                     LastWriteUtc = DateTime.UtcNow,
@@ -67,6 +72,11 @@ public sealed class SessionJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    AppLogger.Warn("会话日志路径含目录链接，已拒绝读取。");
+                    return null;
+                }
                 if (!File.Exists(_path))
                 {
                     return null;
@@ -94,6 +104,10 @@ public sealed class SessionJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    return;
+                }
                 if (File.Exists(_path)) File.Delete(_path);
             }
             catch (Exception ex)

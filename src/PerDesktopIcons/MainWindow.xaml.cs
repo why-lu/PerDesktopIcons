@@ -35,6 +35,13 @@ public sealed partial class MainWindow : Window
     private bool _undoing;
     private bool _applyingIcons;
     private bool _syncingDesktop;
+    private string _stateCurrentKey = string.Empty;
+    private string _stateDesktopLabel = string.Empty;
+    private string _stateDisplaySig = "default";
+    private bool _stateProbeAvailable = true;
+    private string _stateProbeError = string.Empty;
+    private string _stateVersionLabel = string.Empty;
+    private int _stateOsBuild;
 
     public MainWindow()
     {
@@ -243,6 +250,9 @@ public sealed partial class MainWindow : Window
         IconLibraryView.OnHostClosed();
         WallpaperView.OnHostClosed();
         SettingsView.OnHostClosed();
+        // 窗口关闭后释放全局静态位图缓存，托盘常驻期间不再保留壁纸缩略图与文件图标。
+        WallpaperService.ClearThumbnailCache();
+        FileIconService.ClearIconCache();
     }
 
     private void CancelPendingSwitchRefresh()
@@ -419,6 +429,8 @@ public sealed partial class MainWindow : Window
 
         if (_navInitialized && destination.Index != previousIndex)
         {
+            // 隐藏页签不再随每次图标/桌面变化做全量扫描；切到该页签时再按最新共享状态刷新一次。
+            RefreshActiveView();
             MotionHelper.AnimatePeerEnter(destination.View, forward: destination.Index > previousIndex);
         }
     }
@@ -470,7 +482,9 @@ public sealed partial class MainWindow : Window
     {
         if (_closed) return;
         ApplyLocalization();
+        _host.Tray?.RefreshTooltip();
         LoadState();
+        _host.RefreshUpdateStatusForLanguage();
         SyncUpdateUi();
     }
 
@@ -549,10 +563,39 @@ public sealed partial class MainWindow : Window
             SupportErrorBar.IsOpen = true;
         }
 
-        DesktopIconsView.RefreshState(_desktopSummaries, currentKey);
-        IconLibraryView.RefreshState(_desktopSummaries, currentKey);
-        WallpaperView.RefreshState(currentKey, desktopLabel);
-        SettingsView.RefreshState(displaySig, probe.Available, versionLabel, build, probe.Error);
+        _stateCurrentKey = currentKey;
+        _stateDesktopLabel = desktopLabel;
+        _stateDisplaySig = displaySig;
+        _stateProbeAvailable = probe.Available;
+        _stateProbeError = probe.Error;
+        _stateVersionLabel = versionLabel;
+        _stateOsBuild = build;
+        RefreshActiveView();
+    }
+
+    /// <summary>
+    /// 只刷新当前可见页签。此前每次 LoadState（桌面切换、图标增删、窗口刷新）都会同时刷新
+    /// 图标库、壁纸库与设置页：图标库会扫描全部分组目录，壁纸页会重扫系统/WE/Lively/frame-rust 壁纸库，
+    /// 设置页会遍历全部备份目录，即使这些页面当时完全隐藏也会造成明显的后台 IO 与 UI 卡顿。
+    /// </summary>
+    private void RefreshActiveView()
+    {
+        if (_closed) return;
+        switch (_activeNavIndex)
+        {
+            case 1:
+                IconLibraryView.RefreshState(_desktopSummaries, _stateCurrentKey);
+                break;
+            case 2:
+                WallpaperView.RefreshState(_stateCurrentKey, _stateDesktopLabel);
+                break;
+            case 3:
+                SettingsView.RefreshState(_stateDisplaySig, _stateProbeAvailable, _stateVersionLabel, _stateOsBuild, _stateProbeError);
+                break;
+            default:
+                DesktopIconsView.RefreshState(_desktopSummaries, _stateCurrentKey);
+                break;
+        }
     }
 
     private void ShowStatus(string message)

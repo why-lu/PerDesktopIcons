@@ -32,6 +32,11 @@ public sealed class ExitSyncJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    AppLogger.Warn("退出同步清单路径含目录链接，已拒绝写入。");
+                    return false;
+                }
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
                 var state = new State
                 {
@@ -56,6 +61,11 @@ public sealed class ExitSyncJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    AppLogger.Warn("退出同步清单路径含目录链接，已拒绝读取。");
+                    return Array.Empty<ExitSyncEntry>();
+                }
                 if (!File.Exists(_path))
                 {
                     return Array.Empty<ExitSyncEntry>();
@@ -78,6 +88,10 @@ public sealed class ExitSyncJournal
         {
             try
             {
+                if (!IconFileMover.IsPathChainFreeOfLinks(_path))
+                {
+                    return;
+                }
                 if (File.Exists(_path)) File.Delete(_path);
             }
             catch (Exception ex)
